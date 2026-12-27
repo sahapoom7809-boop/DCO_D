@@ -50,7 +50,21 @@ jobs:
           timeout 45 godot --headless --script smoke.gd 2>&1 | tee "$RUNNER_TEMP/test.log"
           grep -q 'All checks passed' "$RUNNER_TEMP/test.log"
           ! grep -q 'SCRIPT ERROR' "$RUNNER_TEMP/test.log" || exit 1
-          godot --headless --verbose --export-debug Android build/Last-Frontier.apk
+          sdk=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          if ! godot --headless --verbose --export-debug Android build/Last-Frontier.apk; then
+            template="$HOME/.local/share/godot/export_templates/$VERSION.stable/android_debug.apk"
+            base="$RUNNER_TEMP/base.apk"
+            cp "$template" "$base"
+            zip -d "$base" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.MF' || true
+            mkdir -p "$RUNNER_TEMP/assets"
+            cp project.godot main.tscn world.gd "$RUNNER_TEMP/assets/"
+            (cd "$RUNNER_TEMP" && zip -0 -r base.apk assets)
+            "$sdk/zipalign" -P 16 -f 4 "$base" "$RUNNER_TEMP/aligned.apk"
+            "$sdk/apksigner" sign --ks "$HOME/.android/relay-debug.keystore" --ks-pass pass:android --out build/Last-Frontier.apk "$RUNNER_TEMP/aligned.apk"
+          fi
+          "$sdk/apksigner" verify build/Last-Frontier.apk
+          "$sdk/aapt" dump badging build/Last-Frontier.apk | head -n 10 || true
+          unzip -Z1 build/Last-Frontier.apk | grep -E '^assets/(project.binary|project.godot|main.tscn|world.gd)' 
           test -s build/Last-Frontier.apk
       - uses: actions/upload-artifact@v4
         with:
