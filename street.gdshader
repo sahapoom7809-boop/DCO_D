@@ -1,0 +1,44 @@
+shader_type spatial;
+render_mode cull_disabled;
+varying vec2 ground;
+void vertex(){ground=(MODEL_MATRIX*vec4(VERTEX,1.)).xz;}
+float hash(vec2 p){
+ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
+ q+=dot(q,q.yzx+19.19);
+ return fract((q.x+q.y)*q.z);
+}
+float noise(vec2 p){
+ vec2 i=floor(p),f=fract(p);
+ f=f*f*(3.-2.*f);
+ return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);
+}
+void fragment(){
+ vec2 p=ground;
+ vec2 d=min(abs(p),min(abs(abs(p)-11.),abs(abs(p)-20.)));
+ float edge=min(d.x,d.y), side=max(d.x,d.y);
+ vec2 local=d.x<d.y?vec2(d.x,p.y):vec2(d.y,p.x);
+ float grain=noise(p*32.);
+ float dirt=noise(p*.84)*.5+noise(p*4.)*.33+grain*.17;
+ vec3 col=vec3(.085,.103,.102)*(.38+dirt);
+ float crack=abs(noise(p*1.7+noise(p*7.)*.22)-.52);
+ col*=1.-.58*(1.-smoothstep(.002,.022,crack))*step(.49,dirt);
+ float paint=step(.30,dirt)*smoothstep(.15,.55,grain);
+ if(side>2.3){
+  if((abs(edge-.085)<.033 && mod(local.y,2.)<1.44)||abs(edge-1.91)<.037)
+   col=mix(col,vec3(.85,.59,.21),paint*.78);
+  if(side>2.47 && side<3.04 && edge<1.74 && mod(edge,.44)<.26)
+   col=mix(col,vec3(.69,.65,.50),paint);
+  col*=1.-.20*(1.-smoothstep(.02,.15,abs(abs(edge-1.)-.46)));
+ }
+ if(edge>2.06){
+  col=vec3(.24,.237,.19)*(.54+dirt);
+  if(fract(local.y*.92)<.025||abs(edge-2.21)<.025) col*=.45;
+  if(edge<2.18) col*=1.38;
+ }
+ if(edge>2.68+(dirt-.5)*.68)col=vec3(.145,.173,.073)*(.18+dirt*1.4);
+ if(edge<2.06)col*=1.-.45*smoothstep(1.75,2.07,edge);
+ float pond=smoothstep(.63,.695,dirt-.07*grain)*(1.-step(1.93,edge));
+ col=mix(col,vec3(.123,.166,.17),pond*.83);
+ ROUGHNESS=mix(.93,.22,pond);
+ ALBEDO=col*(.69+.55*grain);
+}
