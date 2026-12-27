@@ -32,7 +32,7 @@ func test():
 	finger.index = 1
 	finger.position = Vector2(990,410)
 	game._input(finger)
-	assert(game.roofs.size()==8 and game.caches.size()==36)
+	assert(game.roofs.size()==32 and game.caches.size()>=132)
 	for room in game.roofs:
 		assert(game.grid.get_point_path(Vector2i(game.HOME),Vector2i(room)).size()>1)
 		assert(game.clear_at(room+Vector2(0,3)))
@@ -62,7 +62,7 @@ func test():
 			assert(not game.boxes.has(destination+Vector2(0,-2)))
 	for roof in game.roofs.values(): assert(roof.visible)
 	print(game.result," hp=",game.hp," remaining=",game.boxes.size())
-	assert(game.result=="SIGNAL RESTORED")
+	assert(game.relay_online and game.result=="")
 	game.queue_free()
 	var g = load("res://main.tscn").instantiate()
 	g.auto_save = false
@@ -107,7 +107,7 @@ func test():
 	g.aid(1)
 	assert(g.recruited and g.hp==95)
 	print("Loot, touch inventory, clinic and medic passed")
-	assert(g.grid.region.size==Vector2i(49,49))
+	assert(g.grid.region.size==Vector2i(401,401))
 	for room in g.roofs:
 		g.player = room+Vector2(0,4)
 		for step in 40: g.player = g.move_actor(g.player,Vector2(0,-.1))
@@ -206,7 +206,8 @@ func test():
 	assert(ai.hp<100)
 	ai.enemies.clear()
 	for guard in ai.guards: guard.hp = 100
-	for i in 900: ai.defend(.033)
+	for i in 900:
+		ai.defend(.033)
 	print("Visits ",ai.guards.map(func(guard):return guard.visited.size()))
 	assert(ai.guards[0].visited.size()>0)
 	ai.spawn(Vector2(10,11))
@@ -223,5 +224,24 @@ func test():
 	ai._physics_process(.02)
 	assert(ai.searching==null and ai.opened==null)
 	print("Vehicle collision, AI and interrupted search passed")
+	assert(ai.shelters.size()==6)
+	ai.shooting = false
+	ai.enemies.clear()
+	ai.parts = 12
+	for p in ai.shelters:
+		ai.player = p
+		ai.follow()
+		ai.interact()
+		assert(ai.camp==p and ai.flag.visible)
+	assert(ai.parts==0)
+	ai.slot = "user://island-test.save"
+	ai.checkpoint()
+	var reload_game = load("res://main.tscn").instantiate()
+	reload_game.slot = ai.slot
+	root.add_child(reload_game)
+	reload_game.auto_save = false
+	assert(reload_game.camp==ai.camp and reload_game.flag.visible)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ai.slot))
+	print("Island, shelters, move and restore passed")
 	print("All checks passed")
 	quit()
