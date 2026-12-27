@@ -32,12 +32,26 @@ func test():
 	finger.index = 1
 	finger.position = Vector2(990,410)
 	game._input(finger)
-	for goal in [Vector2(-11,10),Vector2(-11,5),Vector2(-11,-11),Vector2(0,-11),Vector2(11,-11),Vector2(11,1),Vector2(11,10),Vector2(0,10)]:
-		for i in 500:
-			if game.player.distance_to(goal)<.16 or game.result!="":
-				break
-			game.fingers[0] = {"left":true,"start":Vector2.ZERO,"at":game.player.direction_to(goal).rotated(game.YAW)*76}
-			game._physics_process(1.0/60)
+	assert(game.roofs.size()==8 and game.caches.size()==36)
+	for room in game.roofs:
+		assert(game.grid.get_point_path(Vector2i(game.HOME),Vector2i(room)).size()>1)
+		assert(game.clear_at(room+Vector2(0,3)))
+		assert(not game.clear_at(room+Vector2(1,3)))
+		assert(not game.clear_line(room+Vector2(1,1),room+Vector2(1,4)))
+	for destination in game.CELL_ROOMS+[game.HOME]:
+		var goal = destination if destination==game.HOME else destination+Vector2(0,-1)
+		var route = game.grid.get_point_path(Vector2i(game.player.round()),Vector2i(goal))
+		for step in route:
+			for i in 45:
+				if game.player.distance_to(step)<.09 or game.result!="": break
+				game.fingers[0] = {"left":true,"start":Vector2.ZERO,"at":game.player.direction_to(step).rotated(game.YAW)*76}
+				game._physics_process(1.0/60)
+		if destination!=game.HOME:
+			assert(game.current_room==destination and not game.roofs[destination].visible)
+			assert(game.nearby_action()=="SEARCH POWER BANK")
+			game.interact()
+			assert(not game.boxes.has(destination+Vector2(0,-2)))
+	for roof in game.roofs.values(): assert(roof.visible)
 	print(game.result," hp=",game.hp," remaining=",game.boxes.size())
 	assert(game.result=="SIGNAL RESTORED")
 	game.queue_free()
@@ -46,12 +60,21 @@ func test():
 	root.add_child(g)
 	g.set_physics_process(false)
 	finger.position = g.action_button().get_center()
-	g.player = Vector2(-5,11)
-	g._input(finger)
-	g.interact()
-	assert(g.parts==1 and g.kits==1)
-	g.player = Vector2(0,4)
-	g.interact()
+	assert(g.guards.size()==4)
+	g.defend(1)
+	assert(g.guards[0].beam>0)
+	var count = g.enemies.size()
+	g.defend(1)
+	assert(g.enemies.size()<count)
+	g.player = Vector2(6,10)
+	assert(g.nearest_loot()==null)
+	for room in [Vector2(6,6),Vector2(-6,-6)]:
+		g.player = room+Vector2(2,-1)
+		g._input(finger)
+		g.interact()
+		g.player = room+Vector2(-1,1)
+		g.interact()
+		g.interact()
 	assert(g.parts==2 and g.kits==2)
 	g.hp = 40
 	finger.position = g.pack_button().get_center()
@@ -72,15 +95,15 @@ func test():
 	assert(g.recruited and g.hp==95)
 	print("Loot, touch inventory, clinic and medic passed")
 	assert(g.grid.region.size==Vector2i(49,49))
-	for x in [-16,16]:
-		for z in [-6,6]:
-			var route = g.grid.get_point_path(Vector2i(g.HOME),Vector2i(x,z))
-			assert(route.size()>1)
-			assert(not g.clear_at(Vector2(x,z+3)))
-	g.player = Vector2(-11,6)
-	for i in range(50):
-		g.player = g.move_actor(g.player,Vector2(-.1,0))
-	assert(g.player.distance_to(g.ARMORY)<.1)
+	for room in g.roofs:
+		g.player = room+Vector2(0,4)
+		for step in 40: g.player = g.move_actor(g.player,Vector2(0,-.1))
+		g.update_roofs()
+		assert(g.current_room==room and not g.roofs[room].visible)
+		g.player = room+Vector2(0,4)
+		g.update_roofs()
+		assert(g.roofs[room].visible)
+	g.player = g.ARMORY+Vector2(0,1)
 	g.interact()
 	assert(g.unlocked and g.rifle and not g.caches.has(g.ARMORY))
 	finger.position = g.weapon_button().get_center()
