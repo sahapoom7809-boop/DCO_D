@@ -41,4 +41,21 @@ void fragment(){
  col=mix(col,vec3(.123,.166,.17),pond*.83);
  ROUGHNESS=mix(.93,.22,pond);
  ALBEDO=col*(.69+.55*grain);
+ if(max(abs(p.x),abs(p.y))>22.0){
+  float a=atan(p.y,p.x);
+  float coast=165.+13.*sin(a*3.+.7)+8.*sin(a*7.)+5.*cos(a*11.)-length(p);
+  float climate=noise(p*.037)*.75+noise(p*.21)*.25;
+  vec3 grass=mix(vec3(.052,.112,.058),vec3(.36,.309,.096),smoothstep(.19,.89,climate));
+  grass*=.48+dirt*.83+grain*.18;
+  vec3 sand=vec3(.69,.54,.30)*(.68+.45*dirt);
+  col=mix(sand,grass,smoothstep(2.,7.,coast+noise(p*.65)*2.));
+  if(coast<0.){
+   float ripple=sin(coast*4.+TIME*1.5+noise(p*.7)*4.);
+   col=mix(vec3(.026,.123,.164),vec3(.075,.46,.45),smoothstep(-10.,0.,coast));
+   col+=vec3(.56,.75,.69)*smoothstep(.72,1.,ripple)*smoothstep(-4.,0.,coast)*.6;
+   col+=.032*noise(p*vec2(.8,4.)+TIME*.25);
+  }
+  ALBEDO=col;
+  ROUGHNESS=.86;
+ }
 }
