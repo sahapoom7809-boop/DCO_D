@@ -55,11 +55,11 @@ func spawn(p):
 	enemies.append({"body":actor(p,false),"p":p,"hp":2,"delay":0.0,"target":p})
 
 func _ready():
-	grid.region = Rect2i(-15,-15,31,31)
+	grid.region = Rect2i(-24,-24,49,49)
 	grid.cell_size = Vector2.ONE
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	grid.update()
-	var sun = DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-52,-32,0)
 	sun.shadow_enabled = true
@@ -77,10 +77,10 @@ func _ready():
 	camera.size = 16
 	camera.rotation_degrees.x = -59
 	block(self,Vector3(0,-.2,0),Vector3(68,.36,68),"52654d")
-	for i in [-11,0,11]:
-		block(self,Vector3(i,-.01,0),Vector3(5,.02,40),"414b50")
-		block(self,Vector3(0,0,i),Vector3(40,.02,5),"414b50")
-		for j in range(-16,17,2):
+	for i in [-20,-11,0,11,20]:
+		block(self,Vector3(i,-.01,0),Vector3(5,.02,52),"414b50")
+		block(self,Vector3(0,0,i),Vector3(52,.02,5),"414b50")
+		for j in range(-24,25,2):
 			block(self,Vector3(i,.018,j),Vector3(.085,.01,.88),"cebb80")
 			block(self,Vector3(j,.018,i),Vector3(.88,.01,.085),"cebb80")
 	for x in [-6,6]:
@@ -94,8 +94,8 @@ func _ready():
 			block(self,Vector3(x-1,2.37,z),Vector3(1.6,.53,1.3),"a9b1a9")
 			for i in [-2,0,2]:
 				block(self,Vector3(x+i,1.03,z+3.14),Vector3(1.15,.85,.06),"20343b")
-	for i in range(-18,19,2):
-		for p in [Vector2(i,17),Vector2(i,-17),Vector2(17,i),Vector2(-17,i)]:
+	for i in range(-26,27,2):
+		for p in [Vector2(i,26),Vector2(i,-26),Vector2(26,i),Vector2(-26,i)]:
 			block(self,pos(p,1),Vector3(.45,2,.45),"624d39")
 			block(self,pos(p,2.2),Vector3(1.9,randf_range(1.7,3.5),1.9),"254e41")
 	block(self,pos(HOME,.04),Vector3(3,.05,3),"219573")
@@ -107,19 +107,23 @@ func _ready():
 		boxes[p] = crate
 	hero = actor(player,true)
 	setup_supplies()
+	setup_district()
 	for p in [Vector2(-11,2),Vector2(11,5),Vector2(2,-9),Vector2(-4,11),Vector2(0,0),Vector2(7,-11)]:
 		spawn(p)
 	add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.draw.connect(draw_hud)
+	if auto_save: restore()
+	apply_light()
+	equip(rifle)
 	follow()
 
 func follow():
 	camera.position = pos(player,20)+Vector3(0,0,12.017)
 
 func clear_at(p):
-	return abs(p.x)<=15 and abs(p.y)<=15 and not grid.is_point_solid(Vector2i(p.round()))
+	return abs(p.x)<=24 and abs(p.y)<=24 and not grid.is_point_solid(Vector2i(p.round()))
 
 func move_actor(p,d):
 	for step in [Vector2(d.x,0),Vector2(0,d.y)]:
@@ -153,7 +157,8 @@ func _input(e):
 		shooting = e.pressed
 
 func _notification(what):
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		if auto_save and is_node_ready() and result=="": checkpoint()
 		fingers.clear()
 		shooting = false
 
@@ -161,7 +166,7 @@ func aim_world(v):
 	return Vector2(v.x,v.y/0.857).normalized()
 
 func fire(direction):
-	var distance = 10.0
+	var distance = 14.0 if rifle else 10.0
 	var victim = null
 	for enemy in enemies:
 		var delta_p = enemy.p-player
@@ -180,26 +185,28 @@ func fire(direction):
 			distance = length_p
 	if victim:
 		direction = player.direction_to(victim.p)
-		victim.hp -= 1
+		victim.hp -= 2 if rifle else 1
 		if victim.hp<=0:
 			victim.body.queue_free()
 			enemies.erase(victim)
 	elif direction==Vector2.ZERO:
 		return
 	else:
-		for i in range(1,61):
+		for i in range(1,int(distance*6)+1):
 			if not clear_at(player+direction*i/6.0):
 				distance = i/6.0
 				break
 	hero.rotation.y = atan2(-direction.x,-direction.y)
 	trace = player+direction*distance
 	beam = .075
-	cooldown = .22
+	cooldown = .36 if rifle else .22
 
 func _physics_process(dt):
 	if pack: return
 	if result!="":
 		return
+	clock = fmod(clock+dt,240.0)
+	apply_light()
 	cooldown -= dt
 	grace -= dt
 	beam -= dt
@@ -229,7 +236,7 @@ func _physics_process(dt):
 					fire(aim_world(axis) if axis.length()>.2 else Vector2.ZERO)
 					break
 	if wave<=0 and enemies.size()<26:
-		wave = 4.0
+		wave = 2.7 if night() else 4.0
 		spawn([Vector2(-15,0),Vector2(15,0),Vector2(0,-15),Vector2(0,15)].pick_random())
 	for e in enemies:
 		e.delay -= dt
@@ -248,6 +255,13 @@ func _physics_process(dt):
 			if hp<=0:
 				result = "SIGNAL LOST"
 	hud.queue_redraw()
+
+	if auto_save:
+		save_timer -= dt
+		if result!="":
+			if FileAccess.file_exists(slot): DirAccess.remove_absolute(ProjectSettings.globalize_path(slot))
+			auto_save = false
+		elif save_timer<=0: checkpoint()
 
 func label_at(p,txt,size,color):
 	hud.draw_string(ThemeDB.fallback_font,p,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
@@ -314,7 +328,7 @@ func setup_supplies():
 func nearby_action():
 	for p in caches:
 		if player.distance_to(p)<2:
-			return "SEARCH"
+			return "TAKE RIFLE" if p==ARMORY else "SEARCH"
 	if not recruited and player.distance_to(RESCUE)<2:
 		return "RESCUE"
 	if not clinic and player.distance_to(HOME)<2 and parts>=2:
@@ -323,11 +337,14 @@ func nearby_action():
 
 func interact():
 	match nearby_action():
-		"SEARCH":
+		"SEARCH", "TAKE RIFLE":
 			for p in caches.keys():
 				if player.distance_to(p)<2:
 					caches[p].queue_free()
 					caches.erase(p)
+					if p==ARMORY:
+						unlocked = true
+						equip(true)
 					kits += 1
 					parts += 1
 					break
@@ -336,10 +353,13 @@ func interact():
 			trail.append(player)
 		"BUILD CLINIC":
 			parts -= 2
-			clinic = true
-			var signpost = block(self,pos(HOME+Vector2(1.4,1),2.45),Vector3(1,.95,.2),"12634c")
-			block(signpost,Vector3.ZERO,Vector3(.72,.21,.24),"ffffff")
-			block(signpost,Vector3.ZERO,Vector3(.21,.72,.24),"ffffff")
+			install_clinic()
+
+func install_clinic():
+	clinic = true
+	var signpost = block(self,pos(HOME+Vector2(1.4,1),2.45),Vector3(1,.95,.2),"12634c")
+	block(signpost,Vector3.ZERO,Vector3(.72,.21,.24),"ffffff")
+	block(signpost,Vector3.ZERO,Vector3(.21,.72,.24),"ffffff")
 
 func aid(dt):
 	if recruited:
@@ -369,6 +389,7 @@ func use_kit():
 
 func toggle_pack():
 	pack = not pack
+	save_status = "SAVE"
 	shooting = false
 	fingers.clear()
 	hud.queue_redraw()
@@ -377,7 +398,7 @@ func pack_button():
 	return Rect2(308,22,175,76)
 
 func use_button():
-	return Rect2(hud.size/2+Vector2(-168,83),Vector2(336,77))
+	return Rect2(hud.size/2+Vector2(-264,83),Vector2(251,77))
 
 func action_button():
 	return Rect2(Vector2(hud.size.x/2-145,hud.size.y-112),Vector2(290,82))
@@ -385,12 +406,21 @@ func action_button():
 func handle_ui(e):
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
+			KEY_1: equip(false)
+			KEY_2: equip(true)
 			KEY_TAB, KEY_ESCAPE: toggle_pack()
 			KEY_H: use_kit()
 			KEY_E:
 				if not pack: interact()
 		hud.queue_redraw()
 	if (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)) and e.pressed:
+		if weapon_button().has_point(e.position):
+			equip(not rifle)
+			return true
+		if pack and save_button().has_point(e.position):
+			if auto_save: checkpoint()
+			hud.queue_redraw()
+			return true
 		if pack_button().has_point(e.position):
 			toggle_pack()
 			return true
@@ -410,7 +440,7 @@ func chip(rect,txt):
 func draw_supplies():
 	var mint = Color("9affdf")
 	for p in caches:
-		label_at(camera.unproject_position(pos(p,1.2))-Vector2(30,0),"GEAR",19,mint)
+		label_at(camera.unproject_position(pos(p,1.2))-Vector2(30,0),"RIFLE" if p==ARMORY else "GEAR",19,mint)
 	label_at(camera.unproject_position(medic.position+Vector3.UP*1.8)-Vector2(33,0),"MEDIC" if recruited else "HELP",19,mint)
 	if nearby_action()!="":
 		chip(action_button(),"[E]  "+nearby_action())
@@ -418,8 +448,120 @@ func draw_supplies():
 		var origin = hud.size/2
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("081925b8"))
 		hud.draw_rect(Rect2(origin-Vector2(295,205),Vector2(590,410)),Color("142933"))
-		var lines = ["LAST FRONTIER    /    PACK","Medkits   %d      Parts   %d      Cells   %d/3"%[kits,parts,3-boxes.size()],"Medic     "+("Following" if recruited else "Find HELP in the northwest"),"Clinic     "+("Online" if clinic else "Build at Relay with 2 parts"),"Search teal GEAR crates for kits and parts."]
+		var lines = ["LAST FRONTIER    /    PACK","Medkits   %d      Parts   %d      Cells   %d/3"%[kits,parts,3-boxes.size()],"Medic     "+("Following" if recruited else "Find HELP in the northwest"),"Clinic     "+("Online" if clinic else "Build at Relay with 2 parts"),"Rifle equipped [2]" if rifle else ("Pistol [1]   /   Rifle [2]" if unlocked else "Rifle at west depot   /   west of Relay")]
 		for i in lines.size():
 			label_at(origin+Vector2(-258,-149+i*47),lines[i],22,mint if i==0 else Color.WHITE)
 		chip(use_button(),"[H]  HEAL +40" if kits and hp<100 else ("FULL HEALTH" if hp==100 else "NO MEDKITS"))
+	var hour = int(clock/10)
+	label_at(Vector2(510,65),"%02d:%02d  %s"%[hour,int(clock*6)%60,"NIGHT" if night() else "DAY"],23,Color.WHITE)
+	if pack: chip(save_button(),save_status)
+	chip(weapon_button(),"RIFLE  [2]" if rifle else "PISTOL  [1]")
 	chip(pack_button(),"CLOSE" if pack else "PACK  [TAB]")
+
+const ARMORY = Vector2(-16,6)
+var unlocked = false
+var rifle = false
+var sun
+var lamp = OmniLight3D.new()
+var clock = 160.0
+var auto_save = true
+var slot = "user://relay03.save"
+var save_timer = 15.0
+var save_status = "SAVE"
+
+func weapon_button():
+	return Rect2(hud.size.x-270,110,246,72)
+
+func save_button():
+	return Rect2(hud.size/2+Vector2(13,83),Vector2(251,77))
+
+func equip(use_rifle):
+	if use_rifle and not unlocked: return
+	rifle = use_rifle
+	var weapon = hero.get_child(7)
+	weapon.scale.z = 1.35 if rifle else .52
+	weapon.position.z = -.85 if rifle else -.48
+	hud.queue_redraw()
+
+func night():
+	return clock>=180 or clock<60
+
+func apply_light():
+	var daylight = smoothstep(-.24,.24,-cos(clock*TAU/240))
+	sun.light_energy = .13+daylight*1.22
+	camera.environment.ambient_light_energy = .32+daylight*.3
+	camera.environment.ambient_light_color = Color("7998db").lerp(Color("d0e4ff"),daylight)
+	lamp.light_energy = (1.0-daylight)*3.4
+
+func setup_district():
+	hero.add_child(lamp)
+	lamp.position.y = 2.4
+	lamp.omni_range = 8
+	lamp.light_color = Color("ffe8bc")
+	for x in [-16,16]:
+		for z in [-6,6]:
+			var site = Vector2(x,z)
+			block(self,pos(site,.04),Vector3(7,.08,7),"887966")
+			for i in range(-3,4):
+				for j in range(-3,4):
+					if abs(i)!=3 and abs(j)!=3: continue
+					if i==-3*sign(x) and abs(j)<=1: continue
+					var tile = site+Vector2(i,j)
+					grid.set_point_solid(Vector2i(tile))
+					var h = .65 if j==3 else 1.6
+					block(self,pos(tile,h/2),Vector3(1,h,1),"456370" if site==ARMORY else "8f5140")
+			var chest = block(self,pos(site,.45),Vector3(1.6,.8,.8),"b65524" if site==ARMORY else "275561")
+			block(chest,Vector3(0,.44,0),Vector3(1.62,.11,.84),"ffca64" if site==ARMORY else "6ad3cc")
+			caches[site] = chest
+			spawn(Vector2(x,0 if z>0 else -11))
+
+func checkpoint():
+	var foes = []
+	for e in enemies:
+		foes.append([e.p,e.hp])
+	var state = [3,player,hp,kits,parts,clinic,recruited,medic.position,trail,
+		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer]
+	save_timer = 15.0
+	save_status = "SAVE FAILED"
+	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
+	if not file: return
+	file.store_var(state)
+	file.flush()
+	var error = file.get_error()
+	file.close()
+	if error==OK and DirAccess.rename_absolute(ProjectSettings.globalize_path(slot+".tmp"),ProjectSettings.globalize_path(slot))==OK:
+		save_status = "SAVED"
+
+func restore():
+	if not FileAccess.file_exists(slot): return
+	var file = FileAccess.open(slot,FileAccess.READ)
+	if not file: return
+	var state = file.get_var(false)
+	if not state is Array or state.size()!=17 or state[0]!=3: return
+	player = state[1]
+	hero.position = pos(player)
+	hp = state[2]
+	kits = state[3]
+	parts = state[4]
+	if state[5]: install_clinic()
+	recruited = state[6]
+	medic.position = state[7]
+	trail = state[8]
+	clock = state[9]
+	unlocked = state[10]
+	rifle = state[11]
+	for p in boxes.keys():
+		if p not in state[12]:
+			boxes[p].queue_free()
+			boxes.erase(p)
+	for p in caches.keys():
+		if p not in state[13]:
+			caches[p].queue_free()
+			caches.erase(p)
+	for e in enemies: e.body.queue_free()
+	enemies.clear()
+	for foe in state[14]:
+		spawn(foe[0])
+		enemies.back().hp = foe[1]
+	wave = state[15]
+	heal_timer = state[16]
