@@ -2,7 +2,7 @@ extends Node3D
 
 const YAW = 0.51
 const HOME = Vector2(0,10)
-const SUPPLIES = [Vector2(-11,5),Vector2(11,1),Vector2(0,-11)]
+const CELL_ROOMS = [Vector2(-6,6),Vector2(6,-6),Vector2(16,6)]
 var player = HOME
 var hero
 var camera = Camera3D.new()
@@ -43,30 +43,7 @@ func actor(p,ally):
 	n.position = pos(p)
 	var jacket = "24736d" if ally else ["7e4031","493930","5b6548","815337"].pick_random()
 	var skin = "db9e74" if ally else "a2a07e"
-	for side in [-1,1]:
-		var leg = oval(n,Vector3(side*.133,.385,0),Vector3(.226,.76,.254),"233039")
-		oval(leg,Vector3(0,-.277,-.06),Vector3(.234,.224,.36),"191e21")
-		var arm = oval(n,Vector3(side*.302,.994,-.146),Vector3(.202,.234,.54),jacket)
-		arm.rotation.x = -.32 if ally else .24
-		oval(arm,Vector3(-side*.055,0,-.265),Vector3(.154,.159,.258),skin)
-	oval(n,Vector3(0,.91,0),Vector3(.613,.715,.426),jacket)
-	oval(n,Vector3(0,1.36,-.06),Vector3(.385,.464,.399),skin)
-	oval(n,Vector3(0,.70,0),Vector3(.579,.18,.42),"342c29")
-	if ally:
-		oval(n,Vector3(0,1.51,-.058),Vector3(.438,.265,.471),"23353c")
-		oval(n,Vector3(0,1.47,-.245),Vector3(.377,.05,.304),"212e36")
-		oval(n,Vector3(0,1.14,0),Vector3(.563,.164,.517),"d88936")
-		var gun = block(n,Vector3(.16,1,-.64),Vector3(.116,.14,.96),"20242a")
-		gun.name = "Gun"
-		block(gun,Vector3(0,0,-.53),Vector3(.068,.07,.21),"25282c")
-		oval(n,Vector3(0,.933,.226),Vector3(.56,.626,.352),"775133")
-		for side in [-1,1]:
-			block(n,Vector3(side*.16,.98,.362),Vector3(.055,.426,.07),"342d26")
-	else:
-		n.rotation.x = -.21
-		oval(n,Vector3(.044,1.519,-.04),Vector3(.315,.138,.38),"4b4538")
-		for side in [-1,1]:
-			oval(n,Vector3(.082*side,1.38,-.242),Vector3(.065,.048,.036),"ff8c45")
+	build_body(n,jacket,skin,ally)
 	return n
 
 func spawn(p):
@@ -99,22 +76,15 @@ func _ready():
 	asphalt.shader = preload("res://street.gdshader")
 	road.material_override = asphalt
 	seed(741)
-	for x in [-6,6]:
+	for x in [-16,-6,6,16]:
 		for z in [-6,6]:
-			for a in range(x-3,x+4):
-				for b in range(z-3,z+4):
-					grid.set_point_solid(Vector2i(a,b))
 			storefront(x,z)
 	landscape()
-	for p in SUPPLIES:
-		var crate = block(self,pos(p,.48),Vector3(1.1,.92,.85),"ffae29")
-		block(crate,Vector3.ZERO,Vector3(.24,.97,.9),"553929")
-		boxes[p] = crate
 	hero = actor(player,true)
 	setup_supplies()
 	make_truck()
 	setup_district()
-	for p in [Vector2(-11,2),Vector2(11,5),Vector2(2,-9),Vector2(-4,11),Vector2(0,0),Vector2(7,-11)]:
+	for p in [Vector2(-11,2),Vector2(11,5),Vector2(2,-9),Vector2(-5,11),Vector2(0,0),Vector2(7,-11)]:
 		spawn(p)
 	add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -126,6 +96,7 @@ func _ready():
 	follow()
 
 func follow():
+	update_roofs()
 	camera.position = pos(player,.32)+camera.basis.z*28
 
 func clear_at(p):
@@ -231,10 +202,8 @@ func _physics_process(dt):
 	follow()
 	if walk.length()>.1 and cooldown<0:
 		hero.rotation.y = atan2(-walk.x,-walk.y)
-	for p in boxes.keys():
-		if not driving and player.distance_to(p)<1.35:
-			boxes[p].queue_free()
-			boxes.erase(p)
+	notice_time -= dt
+	defend(dt)
 	if not driving and boxes.is_empty() and player.distance_to(HOME)<1.5:
 		result = "SIGNAL RESTORED"
 	if cooldown<=0:
@@ -250,19 +219,32 @@ func _physics_process(dt):
 					break
 	if wave<=0 and enemies.size()<26:
 		wave = 2.7 if night() else 4.0
-		spawn([Vector2(-15,0),Vector2(15,0),Vector2(0,-15),Vector2(0,15)].pick_random())
+		spawn([Vector2(-21,0),Vector2(21,0),Vector2(0,-15),Vector2(0,15)].pick_random())
 	for e in enemies:
+		var focus = player
+		var prey = null
+		for g in guards:
+			if g.hp>0 and g.body.visible and e.p.distance_to(g.p)<minf(7,e.p.distance_to(focus)):
+				focus = g.p
+				prey = g
 		e.delay -= dt
 		if e.delay<=0 or e.p.distance_to(e.target)<.12:
-			var path = grid.get_point_path(Vector2i(e.p.round()),Vector2i(player.round()))
-			e.target = path[1] if path.size()>1 else player
+			var path = grid.get_point_path(Vector2i(e.p.round()),Vector2i(focus.round()))
+			e.target = path[1] if path.size()>1 else focus
 			e.delay = .32
 		var axis = e.p.direction_to(e.target)
-		if e.p.distance_to(player)>.8:
+		if e.p.distance_to(focus)>.82 or not clear_line(e.p,focus):
 			e.p = move_actor(e.p,axis*dt*1.85)
 			e.body.position = pos(e.p)
 			stride(e.body,dt,axis.length())
 			e.body.rotation.y = atan2(-axis.x,-axis.y)
+		elif prey!=null:
+			if prey.hit<=0:
+				prey.hp -= 15
+				prey.hit = .9
+				if prey.hp<=0:
+					prey.body.visible = false
+					prey.down = 18.0
 		elif grace<=0 and result=="":
 			hp -= 4 if driving else 10
 			grace = .75
@@ -290,8 +272,10 @@ func draw_hud():
 	for p in boxes:
 		if target==HOME or player.distance_to(p)<player.distance_to(target):
 			target = p
-		label_at(camera.unproject_position(pos(p,1.6))-Vector2(26,0),"CELL",21,gold)
-	label_at(camera.unproject_position(pos(HOME,1.9))-Vector2(34,0),"RELAY",21,mint)
+		if current_room==null:
+			label_at(camera.unproject_position(pos(boxes[p]+Vector2(0,3),2.6))-Vector2(40,0),"POWER",18,gold)
+	if current_room==null: label_at(camera.unproject_position(pos(HOME,1.9))-Vector2(34,0),"RELAY",21,mint)
+	if boxes.has(target) and current_room!=boxes[target]: target = boxes[target]+Vector2(0,3.3)
 	var v = (camera.unproject_position(pos(target))-center).normalized()
 	var tip = center+v*102
 	var tint = mint if boxes.is_empty() else gold
@@ -336,18 +320,15 @@ var heal_timer = 0.0
 
 func setup_supplies():
 	medic = actor(RESCUE,true)
-	for p in [Vector2(-5,11),Vector2(0,4),Vector2(11,-6),Vector2(6,0)]:
-		var chest = block(self,pos(p,.35),Vector3(1.35,.68,.72),"275561")
-		block(chest,Vector3(0,.31,0),Vector3(1.42,.14,.8),"6ad3cc")
-		block(chest,Vector3(0,.4,0),Vector3(.16,.05,.78),"edf8dd")
-		caches[p] = chest
+	for p in [Vector2(-2,11),Vector2(11,-2),Vector2(-11,2)]:
+		add_guard(p,["NOK","KAI","MIN"][guards.size()])
+	add_guard(RESCUE,"DOC",medic)
 
 func nearby_action():
 	if driving: return "EXIT TRUCK"
-	for p in caches:
-		if player.distance_to(p)<2:
-			return "TAKE RIFLE" if p==ARMORY else "SEARCH"
-	if not recruited and player.distance_to(RESCUE)<2:
+	var p = nearest_loot()
+	if p!=null: return "SEARCH "+caches[p].kind
+	if not recruited and medic.visible and player.distance_to(RESCUE)<2:
 		return "RESCUE"
 	if not clinic and player.distance_to(HOME)<2 and parts>=2:
 		return "BUILD CLINIC"
@@ -355,25 +336,15 @@ func nearby_action():
 	return ""
 
 func interact():
+	var selected = nearest_loot()
+	if not driving and selected!=null:
+		search_item(selected)
+		return
 	match nearby_action():
 		"DRIVE","EXIT TRUCK":
 			driving = not driving
 			if driving: player = car_pos
 			sync_car()
-		"SEARCH", "TAKE RIFLE":
-			for p in caches.keys():
-				if player.distance_to(p)<2:
-					caches[p].queue_free()
-					caches.erase(p)
-					if p==ARMORY:
-						unlocked = true
-						equip(true)
-					kits += 1
-					meals += 1
-					reserve[0] += 12
-					reserve[1] += 8
-					parts += 1
-					break
 		"RESCUE":
 			recruited = true
 			trail.append(player)
@@ -388,7 +359,7 @@ func install_clinic():
 	block(signpost,Vector3.ZERO,Vector3(.21,.72,.24),"ffffff")
 
 func aid(dt):
-	if recruited and not stationed and not driving:
+	if recruited and not stationed and not driving and medic.visible:
 		var here = Vector2(medic.position.x,medic.position.z)
 		if trail.is_empty() or trail.back().distance_to(player)>.35:
 			trail.append(player)
@@ -400,11 +371,11 @@ func aid(dt):
 			if here.distance_to(trail.front())<.05:
 				trail.pop_front()
 	heal_timer -= dt
-	if heal_timer<=0 and hp<100:
-		if (clinic or stationed) and player.distance_to(HOME)<3:
+	if heal_timer<=0 and hp<100 and (clinic or medic.visible):
+		if (clinic or (stationed and medic.visible)) and player.distance_to(HOME)<3:
 			hp = min(100,hp+10)
 			heal_timer = .6
-		elif recruited and not driving and medic.position.distance_to(hero.position)<3:
+		elif recruited and medic.visible and not driving and medic.position.distance_to(hero.position)<3:
 			hp = min(100,hp+5)
 			heal_timer = 3
 
@@ -427,7 +398,7 @@ func use_button():
 	return Rect2(hud.size/2+Vector2(-264,83),Vector2(251,77))
 
 func action_button():
-	return Rect2(Vector2(hud.size.x/2-145,hud.size.y-112),Vector2(290,82))
+	return Rect2(Vector2(hud.size.x/2-200,hud.size.y-112),Vector2(400,82))
 
 func handle_ui(e):
 	if extra_input(e): return true
@@ -468,9 +439,7 @@ func chip(rect,txt):
 
 func draw_supplies():
 	var mint = Color("9affdf")
-	for p in caches:
-		label_at(camera.unproject_position(pos(p,1.2))-Vector2(30,0),"RIFLE" if p==ARMORY else "GEAR",19,mint)
-	label_at(camera.unproject_position(medic.position+Vector3.UP*1.8)-Vector2(33,0),"MEDIC" if recruited else "HELP",19,mint)
+	draw_people()
 	if nearby_action()!="":
 		chip(action_button(),"[E]  "+nearby_action())
 	if pack:
@@ -487,14 +456,14 @@ func draw_supplies():
 	chip(weapon_button(),"RIFLE  [2]" if rifle else "PISTOL  [1]")
 	chip(pack_button(),"CLOSE" if pack else "PACK  [TAB]")
 
-const ARMORY = Vector2(-16,6)
+const ARMORY = Vector2(-14,4)
 var unlocked = false
 var rifle = false
 var sun
 var lamp = OmniLight3D.new()
 var clock = 160.0
 var auto_save = true
-var slot = "user://relay03.save"
+var slot = "user://relay06.save"
 var save_timer = 15.0
 var save_status = "SAVE"
 
@@ -509,7 +478,7 @@ func equip(use_rifle):
 	rifle = use_rifle
 	var weapon = hero.get_node("Gun")
 	weapon.scale.z = 1.35 if rifle else .52
-	weapon.position.z = -.85 if rifle else -.48
+	weapon.position.z = -.69 if rifle else -.48
 	hud.queue_redraw()
 
 func night():
@@ -528,29 +497,16 @@ func setup_district():
 	lamp.omni_range = 8
 	lamp.light_color = Color("ffe8bc")
 	for x in [-16,16]:
-		for z in [-6,6]:
-			var site = Vector2(x,z)
-			block(self,pos(site,.04),Vector3(7,.08,7),"887966")
-			for i in range(-3,4):
-				for j in range(-3,4):
-					if abs(i)!=3 and abs(j)!=3: continue
-					if i==-3*sign(x) and abs(j)<=1: continue
-					var tile = site+Vector2(i,j)
-					grid.set_point_solid(Vector2i(tile))
-					var h = .65 if j==3 else 1.6
-					block(self,pos(tile,h/2),Vector3(1,h,1),"456370" if site==ARMORY else "8f5140")
-			var chest = block(self,pos(site,.45),Vector3(1.6,.8,.8),"b65524" if site==ARMORY else "275561")
-			block(chest,Vector3(0,.44,0),Vector3(1.62,.11,.84),"ffca64" if site==ARMORY else "6ad3cc")
-			caches[site] = chest
-			spawn(Vector2(x,0 if z>0 else -11))
+		spawn(Vector2(x,0))
+		spawn(Vector2(x,-11))
 
 func checkpoint():
 	var foes = []
 	for e in enemies:
 		foes.append([e.p,e.hp])
-	var state = [3,player,hp,kits,parts,clinic,recruited,medic.position,trail,
+	var state = [6,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed]]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.route])]
 	save_timer = 15.0
 	save_status = "SAVE FAILED"
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
@@ -567,7 +523,7 @@ func restore():
 	var file = FileAccess.open(slot,FileAccess.READ)
 	if not file: return
 	var state = file.get_var(false)
-	if not state is Array or state.size() not in [17,18] or state[0]!=3: return
+	if not state is Array or state.size()!=19 or state[0]!=6: return
 	player = state[1]
 	hero.position = pos(player)
 	hp = state[2]
@@ -582,11 +538,10 @@ func restore():
 	rifle = state[11]
 	for p in boxes.keys():
 		if p not in state[12]:
-			boxes[p].queue_free()
 			boxes.erase(p)
 	for p in caches.keys():
 		if p not in state[13]:
-			caches[p].queue_free()
+			open_drawer(p)
 			caches.erase(p)
 	for e in enemies: e.body.queue_free()
 	enemies.clear()
@@ -595,7 +550,7 @@ func restore():
 		enemies.back().hp = foe[1]
 	wave = state[15]
 	heal_timer = state[16]
-	if state.size()==18:
+	if state.size()==19:
 		var more = state[17]
 		rounds = more[0]
 		reserve = more[1]
@@ -606,7 +561,17 @@ func restore():
 		energy = more[6]
 		meals = more[7]
 		stationed = more[8]
-		sync_car()
+		truck.position = pos(car_pos)
+		hero.visible = not driving
+		for i in guards.size():
+			var entry = state[18][i]
+			var g = guards[i]
+			g.p = entry[0]
+			g.hp = entry[1]
+			g.down = entry[2]
+			g.route = entry[3]
+			if g.body!=medic: g.body.position = pos(g.p)
+			g.body.visible = g.hp>0 and not (g.body==medic and driving and recruited and not stationed)
 
 var rounds = [12,20]
 var reserve = [48,40]
@@ -640,15 +605,15 @@ func make_truck():
 			wheel(side*.73,z,.352,.25,"182027")
 			wheel(side*.86,z,.178,.04,"aaa295")
 	detail_truck()
-	block(medic,Vector3(0,1.66,0),Vector3(.12,.05,.37),"ffffff")
+	block(medic,Vector3(0,1.86,0),Vector3(.12,.05,.37),"ffffff")
 	detail_truck()
-	block(medic,Vector3(0,1.66,0),Vector3(.37,.05,.12),"ffffff")
+	block(medic,Vector3(0,1.86,0),Vector3(.37,.05,.12),"ffffff")
 
 func sync_car():
 	truck.position = pos(car_pos)
 	hero.visible = not driving
 	medic.visible = not (driving and recruited and not stationed)
-	if recruited and not stationed and not driving:
+	if recruited and not stationed and not driving and medic.visible:
 		trail.clear()
 		medic.position = pos(player)
 	hero.position = pos(player)
@@ -656,8 +621,10 @@ func sync_car():
 func stride(body,dt,speed):
 	var phase = body.get_meta("gait",0.0)+dt*speed*9
 	body.set_meta("gait",phase)
-	for i in [0,2]:
-		body.get_child(i).rotation.x = sin(phase)*speed*(.52 if i==0 else -.52)
+	for i in [0,1]:
+		var leg = body.get_child(i)
+		leg.rotation.x = sin(phase)*speed*(.52 if i==0 else -.52)
+		leg.get_child(1).rotation.x = maxf(0,-leg.rotation.x)*.8
 
 func travel(axis,dt):
 	if loading>0:
@@ -689,7 +656,7 @@ func travel(axis,dt):
 func road_clear(point):
 	for x in [-1.22,0,1.22]:
 		for y in [-1.22,0,1.22]:
-			if not clear_at(point+Vector2(x,y)): return false
+			if not clear_at(point+Vector2(x,y)) or room_at(point+Vector2(x,y))!=null: return false
 	return true
 
 func eat():
@@ -759,7 +726,7 @@ func draw_extras():
 		var index = int(rifle)
 		var status = "RELOADING" if loading>0 else "[R]   %d  /  %d"%[rounds[index],reserve[index]]
 		chip(reload_rect(),"MELEE" if rounds[index]+reserve[index]==0 else status)
-		label_at(camera.unproject_position(pos(car_pos,1.95))-Vector2(34,0),"TRUCK",20,mint)
+		if current_room==null: label_at(camera.unproject_position(pos(car_pos,1.95))-Vector2(34,0),"TRUCK",20,mint)
 	else:
 		label_at(hud.size/2+Vector2(-68,85),"DRIVING",22,mint)
 	hud.draw_rect(Rect2(24,309,186,64),ink)
@@ -785,12 +752,14 @@ func draw_extras():
 	for x in [-16,-6,6,16]:
 		for z in [-6,6]:
 			var room = Rect2(origin+(Vector2(x,z)-Vector2(3,3))*scale_px,Vector2(6,6)*scale_px)
-			hud.draw_rect(room,Color("637376"),abs(x)==6,-1.0 if abs(x)==6 else scale_px)
-			if abs(x)==16:
-				hud.draw_rect(Rect2(origin+(Vector2(x-sign(x)*3,z)-Vector2(.6,1.5))*scale_px,Vector2(1.2,3)*scale_px),Color("142d30"))
+			hud.draw_rect(room,Color("637376"),false,scale_px)
+			hud.draw_rect(Rect2(origin+(Vector2(x,z+3)-Vector2(.65,.6))*scale_px,Vector2(1.3,1.2)*scale_px),Color("142d30"))
+	for g in guards:
+		if g.hp>0: hud.draw_circle(origin+g.p*scale_px,5 if map_open else 3,Color("98ee98"))
 	for e in enemies: hud.draw_circle(origin+e.p*scale_px,4 if map_open else 2,Color(legend.Enemy))
 	for p in boxes: hud.draw_circle(origin+p*scale_px,8 if map_open else 4,Color(legend.Cell))
-	for p in caches: hud.draw_circle(origin+p*scale_px,6 if map_open else 3,Color(legend.Gear))
+	for p in caches:
+		if caches[p].room==current_room and not boxes.has(p): hud.draw_circle(origin+p*scale_px,6 if map_open else 3,Color(legend.Gear))
 	hud.draw_circle(origin+HOME*scale_px,10 if map_open else 6,Color(legend.Relay))
 	hud.draw_circle(origin+car_pos*scale_px,7 if map_open else 4,Color(legend.Truck))
 	hud.draw_circle(origin+Vector2(medic.position.x,medic.position.z)*scale_px,6 if map_open else 3,Color(legend.Medic))
@@ -856,42 +825,6 @@ func prop(p,s,c,rot=Vector3.ZERO,round_shape=false):
 		scenery[k] = [mm,[]]
 	scenery[k][1].append(Transform3D(Basis.from_euler(rot)*Basis.from_scale(s),p))
 
-func storefront(x,z):
-	var origin = Vector3(x,0,z)
-	var trim = "973b2a" if x*z>0 else "2a625e"
-	var stone = "a17f60" if x*z>0 else "8a9680"
-	prop(origin+Vector3.UP*1.22,Vector3(6.26,2.44,6.26),stone)
-	prop(origin+Vector3.UP*.29,Vector3(6.42,.58,6.42),"514b40")
-	prop(origin+Vector3.UP*2.49,Vector3(6.57,.2,6.57),"3a403c")
-	for i in range(-5,6):
-		prop(origin+Vector3(i*.551,2.61,0),Vector3(.54,.07,6.1),"64655e")
-	for side in [-1,1]:
-		prop(origin+Vector3(side*3.16,2.68,0),Vector3(.17,.27,6.45),"aaa083")
-		prop(origin+Vector3(0,2.68,side*3.16),Vector3(6.45,.27,.17),"aaa083")
-		for j in [-2,0,2]:
-			prop(origin+Vector3(side*3.15,1.49,j),Vector3(.1,1.03,1.34),"1c3136")
-			prop(origin+Vector3(side*3.21,1.49,j),Vector3(.06,1.07,.06),"544f43")
-			prop(origin+Vector3(side*3.23,1,j),Vector3(.17,.11,1.58),"c3ae87")
-	for j in [-2,0,2]:
-		prop(origin+Vector3(j,1.02,3.15),Vector3(1.66,1.94,.1),"192f32")
-		for i in [-1,0,1]:
-			prop(origin+Vector3(j+i*.78,1,3.22),Vector3(.074,2,.066),"797568")
-		prop(origin+Vector3(j,1.45,3.22),Vector3(1.65,.084,.06),"968b72")
-		if j!=0:
-			for i in [0,1]:
-				prop(origin+Vector3(j,.71+i*.36,3.28),Vector3(1.86,.2,.07),"815b3a",Vector3(0,0,randf_range(-.25,.25)))
-	for i in range(-7,8):
-		prop(origin+Vector3(i*.402,2.12,3.46),Vector3(.4,.095,.76),trim if i%2==0 else "c5ae80",Vector3(.32,0,0))
-		prop(origin+Vector3(i*.402,1.92,3.8),Vector3(.4,.21,.07),trim if i%2==0 else "c5ae80")
-	for i in [-1,1]:
-		var vent = origin+Vector3(i*1.52,2.88,-1)
-		prop(vent,Vector3(1.42,.5,1.31),"9a9788")
-		prop(vent+Vector3.UP*.26,Vector3(1,.1,1),"273433",Vector3.ZERO,true)
-		for j in range(-4,5):
-			prop(vent+Vector3(j*.11,.32,0),Vector3(.035,.04,1.06),"777976")
-	for i in range(24):
-		prop(origin+Vector3(randf_range(-2.95,2.95),2.66,randf_range(1.2,2.96)),Vector3(.38,.12,.4),"58603d",Vector3.ZERO,true)
-
 func landscape():
 	for x in [-6,6,-16,16]:
 		for z in [-6,6]:
@@ -934,3 +867,293 @@ func landscape():
 		for i in row[1].size():
 			row[0].set_instance_transform(i,row[1][i])
 	scenery.clear()
+
+var roofs = {}
+var current_room = null
+var notice = ""
+var notice_time = 0.0
+var guards = []
+
+func room_at(point):
+	for site in roofs:
+		var delta_p = (site-point).abs()
+		if delta_p.x<2.55 and delta_p.y<2.55 or delta_p.x<.51 and delta_p.y<=3.5 and point.y>site.y:
+			return site
+	return null
+
+func update_roofs():
+	var entered = room_at(player)
+	if entered!=current_room:
+		if current_room!=null: roofs[current_room].visible = true
+		current_room = entered
+		if entered!=null: roofs[entered].visible = false
+	camera.size = 10.8 if entered!=null else 13.5
+
+func storefront(x,z):
+	var site = Vector2(x,z)
+	var origin = pos(site)
+	var roof = Node3D.new()
+	add_child(roof)
+	roof.position = origin
+	roofs[site] = roof
+	var paint = "af6645" if x*z>0 else "557572"
+	var trim = "973b2a" if x*z>0 else "2a625e"
+	for i in range(-3,4):
+		for j in range(-3,4):
+			if (abs(i)==3 or abs(j)==3) and not (i==0 and j==3):
+				grid.set_point_solid(Vector2i(x+i,z+j))
+	for i in range(14):
+		prop(origin+Vector3(0,.027,-2.6+i*.4),Vector3(5.66,.05,.394),["845e42","966d4d","a47c57"][i%3] if abs(x)==6 else "706e61")
+	prop(origin+Vector3(0,1.25,-3),Vector3(6.34,2.5,.42),paint)
+	prop(origin+Vector3(-3,1.25,0),Vector3(.42,2.5,6.14),paint)
+	prop(origin+Vector3(3,.24,0),Vector3(.42,.48,6.14),paint)
+	block(roof,Vector3(3,1.48,0),Vector3(.42,2.02,6.14),paint)
+	for side in [-1,1]:
+		var offset = side*1.94
+		prop(origin+Vector3(offset,.23,3),Vector3(2.44,.46,.4),paint)
+		block(roof,Vector3(offset,1.47,3),Vector3(2.44,2.04,.4),paint)
+		block(roof,Vector3(offset,1.42,3.22),Vector3(1.77,1.32,.06),"193539")
+		for h in [.78,1.43,2.08]:
+			block(roof,Vector3(offset,h,3.27),Vector3(1.89,.064,.09),"c0aa84")
+		block(roof,Vector3(offset,1.4,3.26),Vector3(.06,1.32,.1),"b8a77e")
+		block(roof,Vector3(.72*side,1.12,3.24),Vector3(.12,2.26,.12),"463e35")
+		prop(origin+Vector3(side*1.34,1.79,-2.77),Vector3(1.4,.66,.04),"283f41")
+		prop(origin+Vector3(side*1.34,1.45,-2.74),Vector3(1.58,.07,.14),"ddbf8b")
+	block(roof,Vector3(0,2.34,3),Vector3(1.46,.36,.4),paint)
+	prop(origin+Vector3(0,.036,3.34),Vector3(1.42,.067,1.24),"c3aa78")
+	for i in [-1,0,1]:
+		prop(origin+Vector3(i*.38,.077,3.51),Vector3(.18,.017,.53),"f4cb76")
+	block(roof,Vector3(0,2.53,0),Vector3(6.55,.16,6.56),"38443f")
+	for side in [-1,1]:
+		block(roof,Vector3(side*3.17,2.68,0),Vector3(.14,.28,6.42),"a59981")
+		block(roof,Vector3(0,2.68,side*3.17),Vector3(6.45,.28,.14),"a59981")
+	for i in range(-5,6):
+		block(roof,Vector3(.55*i,2.625,0),Vector3(.535,.045,6.1),"64665e")
+	for i in range(-6,7):
+		var awning = block(roof,Vector3(i*.45,2.24,3.49),Vector3(.45,.1,.8),trim if i%2 else "d6c598")
+		awning.rotation.x = .26
+	block(roof,Vector3(-1.57,2.87,-1),Vector3(1.44,.48,1.3),"958f7a")
+	oval(roof,Vector3(-1.57,3.115,-1),Vector3(1,.05,1),"28332e")
+	for i in range(-3,4):
+		block(roof,Vector3(-1.57+.14*i,3.16,-1),Vector3(.045,.04,1.05),"a19f8e")
+	var light = OmniLight3D.new()
+	add_child(light)
+	light.position = origin+Vector3(.25,2.12,-.5)
+	light.omni_range = 4.25
+	light.light_color = Color("ffcc8a")
+	light.light_energy = 1.45
+	furnish(site,Vector2(-2,-2),"FRIDGE" if abs(x)==6 else "MEDICINE")
+	furnish(site,Vector2(0,-2),"POWER BANK" if site in CELL_ROOMS else "DRAWERS")
+	furnish(site,Vector2(2,-2),"GUN LOCKER" if site==Vector2(-16,6) else "MEDICINE" if abs(x)==6 else "TOOLBOX")
+	furnish(site,Vector2(-2,1),"DRAWERS" if abs(x)==6 else "AMMO")
+	if abs(x)==6:
+		prop(origin+Vector3(.16,.065,.11),Vector3(2,.013,2.6),"704137")
+		prop(origin+Vector3(.16,.078,.11),Vector3(1.84,.013,2.42),"b48659")
+		prop(origin+Vector3(.16,.09,.11),Vector3(1.67,.013,2.24),"793c2c")
+		for i in [0,1]:
+			grid.set_point_solid(Vector2i(site+Vector2(2,i)))
+			prop(origin+Vector3(2,.32,i),Vector3(1,.56,.96),"5e7866")
+			prop(origin+Vector3(2.39,.68,i),Vector3(.25,.68,1),"466354")
+		for i in [-.56,1.56]:
+			prop(origin+Vector3(2,.54,i),Vector3(1,.49,.18),"435951")
+	else:
+		furnish(site,Vector2(2,1),"AMMO")
+
+func furnish(site,offset,kind):
+	var p = site+offset
+	grid.set_point_solid(Vector2i(p))
+	var tall = kind in ["FRIDGE","GUN LOCKER","MEDICINE"]
+	var h = 1.68 if tall else .86
+	var frame = "d2cdb6" if kind in ["FRIDGE","MEDICINE"] else "845337" if kind=="DRAWERS" else "394949"
+	var base = pos(p,.06)
+	prop(base+Vector3(0,h/2,0),Vector3(.98,h,.78),frame)
+	prop(base+Vector3(0,h+.02,0),Vector3(1.04,.065,.84),"baa382" if kind=="DRAWERS" else "65675b")
+	var face = block(self,base+Vector3(0,h*.5,.415),Vector3(.91,h-.08,.062),frame)
+	var count = 3 if kind=="DRAWERS" else 2 if kind=="FRIDGE" else 1
+	for i in count:
+		var y = (i+.5)*h/count-h*.5
+		block(face,Vector3(0,y,.05),Vector3(.39,.045,.079),"2a3233")
+		block(face,Vector3(0,y-h/count*.44,.04),Vector3(.86,.022,.018),"393531")
+	if kind=="MEDICINE":
+		block(face,Vector3(0,.4,.06),Vector3(.36,.098,.031),"ae3b2e")
+		block(face,Vector3(0,.4,.06),Vector3(.098,.36,.031),"ae3b2e")
+	if kind=="POWER BANK":
+		boxes[p] = site
+		for i in range(4):
+			block(face,Vector3(i*.14-.21,.24,.06),Vector3(.082,.084,.05),"ffce43")
+	caches[p] = {"kind":kind,"room":site,"face":face,"height":h}
+
+func nearest_loot():
+	var here = room_at(player)
+	var found = null
+	var distance = 1.62
+	for p in caches:
+		if caches[p].room==here and player.distance_to(p)<distance:
+			found = p
+			distance = player.distance_to(p)
+	return found
+
+func open_drawer(p):
+	var face = caches[p].face
+	face.position.z += .21
+	if caches[p].height>1:
+		face.rotation.y = -.68
+
+func search_item(p):
+	match caches[p].kind:
+		"POWER BANK":
+			boxes.erase(p)
+			notice = "+1 POWER CELL"
+		"FRIDGE":
+			meals += 2
+			notice = "+2 FOOD"
+		"MEDICINE":
+			kits += 1
+			notice = "+1 MEDKIT"
+		"AMMO":
+			reserve[0] += 12
+			reserve[1] += 8
+			notice = "+12 PISTOL   +8 RIFLE"
+		"GUN LOCKER":
+			unlocked = true
+			loading = 0
+			equip(true)
+			notice = "RIFLE EQUIPPED"
+		_:
+			var amount = 2 if caches[p].kind=="TOOLBOX" else 1
+			parts += amount
+			notice = "+%d PARTS"%amount
+	notice_time = 2
+	open_drawer(p)
+	caches.erase(p)
+
+func clear_line(a,b):
+	var steps = ceili(a.distance_to(b)*8)
+	for i in range(1,steps):
+		if not clear_at(a.lerp(b,float(i)/steps)): return false
+	return true
+
+func add_guard(point,title,existing=null):
+	var body = existing if existing else actor(point,true)
+	if not existing:
+		var badge = ["af602d","495885","967647"][guards.size()]
+		oval(body,Vector3(0,1.77,-.06),Vector3(.345,.172,.35),badge)
+	guards.append({"body":body,"p":point,"title":title,"hp":100,"down":0.0,"hit":0.0,"fire":.48,"beam":0.0,"aim":point,"route":0,"path":[point,Vector2(0,0) if title=="NOK" else Vector2(point.x,11)],"wait":1.6})
+
+func defend(dt):
+	for g in guards:
+		g.beam -= dt
+		g.hit -= dt
+		g.fire -= dt
+		if g.body==medic: g.p = Vector2(medic.position.x,medic.position.z)
+		if g.hp<=0:
+			g.down -= dt
+			if g.down>0:
+				g.body.visible = false
+				continue
+			g.hp = 100
+			g.body.visible = true
+			g.p = g.path[0] if g.body!=medic or not recruited else HOME if stationed else player
+			g.body.position = pos(g.p)
+			g.route = 0
+		if g.body==medic and driving and recruited and not stationed:
+			medic.visible = false
+			continue
+		var foe = null
+		var reach = 6.8
+		for e in enemies:
+			var d = e.p.distance_to(g.p)
+			if d<reach and clear_line(g.p,e.p):
+				foe = e
+				reach = d
+		if foe!=null:
+			var aim = g.p.direction_to(foe.p)
+			g.body.rotation.y = atan2(-aim.x,-aim.y)
+			if g.fire<=0:
+				g.fire = .84 if g.body!=medic else 1.25
+				g.beam = .115
+				g.aim = foe.p
+				foe.hp -= 1
+				if foe.hp<=0:
+					foe.body.queue_free()
+					enemies.erase(foe)
+		elif g.body!=medic:
+			g.wait -= dt
+			if g.wait>0: continue
+			var target = g.path[g.route]
+			if g.p.distance_to(target)<.2:
+				g.route = 1-g.route
+				g.wait = 1.7
+				continue
+			var step = g.p.direction_to(target)
+			g.p = move_actor(g.p,step*dt*1.7)
+			g.body.position = pos(g.p)
+			g.body.rotation.y = atan2(-step.x,-step.y)
+			stride(g.body,dt,.77)
+
+func draw_people():
+	for g in guards:
+		if not g.body.visible or (current_room!=null and room_at(g.p)!=current_room): continue
+		var point = camera.unproject_position(pos(g.p,2.1))
+		if g.body==medic:
+			label_at(point-Vector2(27,0),"MEDIC" if recruited else "HELP",17,Color("b6fbb4"))
+		else:
+			label_at(point-Vector2(18,0),g.title,16,Color("b6fbb4"))
+		hud.draw_rect(Rect2(point+Vector2(-19,4),Vector2(.38*g.hp,3)),Color("78ea92"))
+		if g.beam>0:
+			hud.draw_line(camera.unproject_position(pos(g.p,1.28)),camera.unproject_position(pos(g.aim,1)),Color("ffdf88"),2.5)
+	for p in caches:
+		if caches[p].room==current_room:
+			var pt = camera.unproject_position(pos(p,caches[p].height+.29))
+			hud.draw_circle(pt,6,Color("ffcf5c") if boxes.has(p) else Color("b5f6ec"))
+			hud.draw_arc(pt,10,0,TAU,16,Color.WHITE,1.4,true)
+	if notice_time>0:
+		label_at(hud.size/2+Vector2(-97,131),notice,22,Color("ffe293"))
+
+func build_body(n,jacket,skin,ally):
+	var cloth = "2f3940" if ally else "444338"
+	for side in [-1,1]:
+		var hip = Node3D.new()
+		n.add_child(hip)
+		hip.position = Vector3(side*.109,.872,0)
+		oval(hip,Vector3(0,-.195,-.024),Vector3(.207,.491,.244),cloth)
+		var knee = Node3D.new()
+		hip.add_child(knee)
+		knee.position = Vector3(0,-.416,-.034)
+		oval(knee,Vector3(0,-.16,.024),Vector3(.161,.416,.176),cloth)
+		oval(knee,Vector3(0,-.363,-.045),Vector3(.186,.196,.324),"211e1c")
+		if ally:
+			oval(knee,Vector3(0,0,-.072),Vector3(.164,.186,.099),"181e22")
+			block(hip,Vector3(side*.091,-.216,0),Vector3(.057,.173,.165),"58513d")
+	oval(n,Vector3(0,.963,0),Vector3(.421,.447,.321),jacket)
+	oval(n,Vector3(0,1.268,0),Vector3(.518,.52,.328),jacket)
+	oval(n,Vector3(0,.937,0),Vector3(.469,.123,.357),"302b24")
+	oval(n,Vector3(0,1.50,-.042),Vector3(.174,.246,.19),skin)
+	oval(n,Vector3(0,1.65,-.064),Vector3(.276,.361,.315),skin)
+	oval(n,Vector3(0,1.59,-.147),Vector3(.225,.224,.183),skin)
+	oval(n,Vector3(0,1.62,-.237),Vector3(.054,.087,.067),skin)
+	for side in [-1,1]:
+		oval(n,Vector3(.063*side,1.664,-.21),Vector3(.06,.032,.035),"28211d" if ally else "cf973f")
+		var upper = oval(n,Vector3(side*.274,1.308,-.115),Vector3(.177,.20,.412),jacket)
+		upper.rotation.x = -.78 if ally else -.31
+		var forearm = oval(n,Vector3(side*.216,1.22,-.368),Vector3(.139,.139,.367),jacket if ally else skin)
+		forearm.rotation = Vector3(.39 if ally else .12,side*.52,0)
+		oval(n,Vector3(side*.119,1.27,-.504),Vector3(.122,.131,.165),"302e28" if ally else skin)
+	if ally:
+		oval(n,Vector3(0,1.761,-.058),Vector3(.321,.198,.349),"23353c")
+		oval(n,Vector3(0,1.733,-.23),Vector3(.29,.035,.226),"212e36")
+		oval(n,Vector3(0,1.46,0),Vector3(.387,.121,.374),"c4864d")
+		var gun = block(n,Vector3(.088,1.316,-.62),Vector3(.086,.114,.81),"20242a")
+		gun.name = "Gun"
+		block(gun,Vector3(0,0,-.48),Vector3(.049,.053,.194),"25282c")
+		block(gun,Vector3(0,-.105,.029),Vector3(.07,.179,.103),"312e27")
+		oval(n,Vector3(0,1.23,.205),Vector3(.41,.537,.28),"7e5d3d")
+		block(n,Vector3(0,1.21,.313),Vector3(.326,.296,.086),"674729")
+		for side in [-1,1]:
+			block(n,Vector3(side*.123,1.235,.356),Vector3(.039,.309,.024),"3b3125")
+			block(n,Vector3(side*.141,1.295,-.139),Vector3(.077,.326,.066),"333c37")
+			block(n,Vector3(side*.101,1.158,-.158),Vector3(.147,.138,.085),"4f5137")
+	else:
+		n.rotation.x = -.23
+		oval(n,Vector3(.036,1.774,-.048),Vector3(.22,.107,.276),"4b4538")
+		oval(n,Vector3(.089,1.289,-.135),Vector3(.187,.19,.078),"5e2924")
