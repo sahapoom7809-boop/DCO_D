@@ -1,0 +1,59 @@
+name: Android debug APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android.yml','project.godot']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: 4.5.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot and Android template
+        run: |
+          set -euo pipefail
+          url="https://github.com/godotengine/godot/releases/download/$VERSION-stable"
+          bin="Godot_v$VERSION-stable_linux.x86_64"
+          templates="Godot_v$VERSION-stable_export_templates.tpz"
+          cd "$RUNNER_TEMP"
+          for file in "$bin.zip" "$templates" SHA512-SUMS.txt; do
+            curl -fsSL --retry 3 "$url/$file" -o "$file"
+          done
+          sha512sum --ignore-missing -c SHA512-SUMS.txt
+          unzip -q "$bin.zip"
+          mv "$bin" godot
+          chmod +x godot
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          dest="$HOME/.local/share/godot/export_templates/$VERSION.stable"
+          mkdir -p "$dest" "$HOME/.config/godot" "$HOME/.android"
+          unzip -jo "$templates" templates/android_debug.apk -d "$dest"
+          "$JAVA_HOME_17_X64/bin/keytool" -genkeypair -noprompt -keystore "$HOME/.android/relay-debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          cat > "$HOME/.config/godot/editor_settings-4.5.tres" <<CFG
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME_17_X64"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$HOME/.android/relay-debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          CFG
+      - name: Test and export
+        run: |
+          set -eo pipefail
+          mkdir -p build
+          godot --headless --import
+          timeout 45 godot --headless --script smoke.gd 2>&1 | tee "$RUNNER_TEMP/test.log"
+          grep -q 'All checks passed' "$RUNNER_TEMP/test.log"
+          ! grep -q 'SCRIPT ERROR' "$RUNNER_TEMP/test.log" || exit 1
+          godot --headless --export-debug Android build/Last-Frontier.apk
+          test -s build/Last-Frontier.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Last-Frontier-Android
+          path: build/Last-Frontier.apk
+          if-no-files-found: error
