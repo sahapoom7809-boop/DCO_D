@@ -1,5 +1,6 @@
 extends Node3D
 
+const YAW = 0.51
 const HOME = Vector2(0,10)
 const SUPPLIES = [Vector2(-11,5),Vector2(11,1),Vector2(0,-11)]
 var player = HOME
@@ -40,24 +41,32 @@ func actor(p,ally):
 	var n = Node3D.new()
 	add_child(n)
 	n.position = pos(p)
-	for x in [-0.16,0.16]:
-		block(n,Vector3(x,0.24,0),Vector3(.21,.48,.29),"222b34")
-		block(n,Vector3(x*2,.86,-.26),Vector3(.17,.2,.65),"e3bb8e" if ally else "93a175")
-	block(n,Vector3(0,.73,0),Vector3(.59,.62,.4),"24c5c4" if ally else "a23b32")
-	block(n,Vector3(0,1.21,0),Vector3(.43,.43,.43),"eec39d" if ally else "aabd83")
-	if ally:
-		block(n,Vector3(0,1.43,-.07),Vector3(.52,.15,.6),"193948")
-		block(n,Vector3(.23,.98,-.63),Vector3(.17,.19,1.05),"17202a")
-		block(n,Vector3(0,.78,.28),Vector3(.43,.5,.23),"835637")
+	var jacket = "24736d" if ally else ["7e4031","493930","5b6548","815337"].pick_random()
+	var skin = "db9e74" if ally else "a2a07e"
 	for side in [-1,1]:
-		block(n,Vector3(.105*side,1.23,-.22),Vector3(.07,.065,.04),"102434" if ally else "ffc766")
-		block(n,Vector3(.16*side,.10,-.05),Vector3(.245,.19,.42),"141d24")
-	block(n,Vector3(0,.56,0),Vector3(.61,.12,.43),"453c34")
+		var leg = oval(n,Vector3(side*.133,.385,0),Vector3(.226,.76,.254),"233039")
+		oval(leg,Vector3(0,-.277,-.06),Vector3(.234,.224,.36),"191e21")
+		var arm = oval(n,Vector3(side*.302,.994,-.146),Vector3(.202,.234,.54),jacket)
+		arm.rotation.x = -.32 if ally else .24
+		oval(arm,Vector3(-side*.055,0,-.265),Vector3(.154,.159,.258),skin)
+	oval(n,Vector3(0,.91,0),Vector3(.613,.715,.426),jacket)
+	oval(n,Vector3(0,1.36,-.06),Vector3(.385,.464,.399),skin)
+	oval(n,Vector3(0,.70,0),Vector3(.579,.18,.42),"342c29")
 	if ally:
-		block(n,Vector3(0,.88,-.215),Vector3(.44,.29,.06),"244554")
+		oval(n,Vector3(0,1.51,-.058),Vector3(.438,.265,.471),"23353c")
+		oval(n,Vector3(0,1.47,-.245),Vector3(.377,.05,.304),"212e36")
+		oval(n,Vector3(0,1.14,0),Vector3(.563,.164,.517),"d88936")
+		var gun = block(n,Vector3(.16,1,-.64),Vector3(.116,.14,.96),"20242a")
+		gun.name = "Gun"
+		block(gun,Vector3(0,0,-.53),Vector3(.068,.07,.21),"25282c")
+		oval(n,Vector3(0,.933,.226),Vector3(.56,.626,.352),"775133")
+		for side in [-1,1]:
+			block(n,Vector3(side*.16,.98,.362),Vector3(.055,.426,.07),"342d26")
 	else:
-		n.rotation.x = -.18
-		block(n,Vector3(.1,1.39,0),Vector3(.25,.08,.4),"525747")
+		n.rotation.x = -.21
+		oval(n,Vector3(.044,1.519,-.04),Vector3(.315,.138,.38),"4b4538")
+		for side in [-1,1]:
+			oval(n,Vector3(.082*side,1.38,-.242),Vector3(.065,.048,.036),"ff8c45")
 	return n
 
 func spawn(p):
@@ -70,9 +79,9 @@ func _ready():
 	grid.update()
 	sun = DirectionalLight3D.new()
 	add_child(sun)
-	sun.rotation_degrees = Vector3(-52,-32,0)
+	sun.rotation_degrees = Vector3(-31,-53,0)
 	sun.shadow_enabled = true
-	sun.light_color = Color("ffebcc")
+	sun.light_color = Color("ffdfae")
 	sun.light_energy = 1.35
 	var env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -83,33 +92,20 @@ func _ready():
 	camera.environment = env
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 16
-	camera.rotation_degrees.x = -59
-	block(self,Vector3(0,-.2,0),Vector3(68,.36,68),"52654d")
-	for i in [-20,-11,0,11,20]:
-		block(self,Vector3(i,-.01,0),Vector3(5,.02,52),"414b50")
-		block(self,Vector3(0,0,i),Vector3(52,.02,5),"414b50")
-		for j in range(-24,25,2):
-			block(self,Vector3(i,.018,j),Vector3(.085,.01,.88),"cebb80")
-			block(self,Vector3(j,.018,i),Vector3(.88,.01,.085),"cebb80")
+	camera.size = 13.5
+	camera.rotation = Vector3(deg_to_rad(-46),YAW,0)
+	var road = block(self,Vector3(0,-.11,0),Vector3(68,.22,68),"404442")
+	var asphalt = ShaderMaterial.new()
+	asphalt.shader = preload("res://street.gdshader")
+	road.material_override = asphalt
+	seed(741)
 	for x in [-6,6]:
 		for z in [-6,6]:
 			for a in range(x-3,x+4):
 				for b in range(z-3,z+4):
 					grid.set_point_solid(Vector2i(a,b))
-			block(self,Vector3(x,.92,z),Vector3(6.25,1.84,6.25),"a78468" if x*z>0 else "748e88")
-			block(self,Vector3(x,1.94,z),Vector3(6.48,.22,6.48),"30434a")
-			block(self,Vector3(x,2.08,z),Vector3(6,.1,6),"617077")
-			block(self,Vector3(x-1,2.37,z),Vector3(1.6,.53,1.3),"a9b1a9")
-			for i in [-2,0,2]:
-				block(self,Vector3(x+i,1.03,z+3.14),Vector3(1.15,.85,.06),"20343b")
-	for i in range(-26,27,2):
-		for p in [Vector2(i,26),Vector2(i,-26),Vector2(26,i),Vector2(-26,i)]:
-			block(self,pos(p,1),Vector3(.45,2,.45),"624d39")
-			block(self,pos(p,2.2),Vector3(1.9,randf_range(1.7,3.5),1.9),"254e41")
-	block(self,pos(HOME,.04),Vector3(3,.05,3),"219573")
-	for x in [-1.4,1.4]:
-		block(self,pos(HOME+Vector2(x,1),1),Vector3(.14,2,.14),"bdfed4")
+			storefront(x,z)
+	landscape()
 	for p in SUPPLIES:
 		var crate = block(self,pos(p,.48),Vector3(1.1,.92,.85),"ffae29")
 		block(crate,Vector3.ZERO,Vector3(.24,.97,.9),"553929")
@@ -130,7 +126,7 @@ func _ready():
 	follow()
 
 func follow():
-	camera.position = pos(player,20)+Vector3(0,0,12.017)
+	camera.position = pos(player,.32)+camera.basis.z*28
 
 func clear_at(p):
 	return abs(p.x)<=24 and abs(p.y)<=24 and not grid.is_point_solid(Vector2i(p.round()))
@@ -173,7 +169,7 @@ func _notification(what):
 		shooting = false
 
 func aim_world(v):
-	return Vector2(v.x,v.y/0.857).normalized()
+	return Vector2(v.x,v.y/0.71934).normalized().rotated(-YAW)
 
 func fire(direction):
 	if driving or loading>0: return
@@ -228,6 +224,7 @@ func _physics_process(dt):
 	beam -= dt
 	wave -= dt
 	var walk = stick(true)+Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
+	walk = walk.rotated(-YAW)
 	travel(walk.limit_length(),dt)
 	hero.position = pos(player)
 	aid(dt)
@@ -281,12 +278,13 @@ func _physics_process(dt):
 		elif save_timer<=0: checkpoint()
 
 func label_at(p,txt,size,color):
+	hud.draw_string_outline(ThemeDB.fallback_font,p,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,4,Color("101918ab"))
 	hud.draw_string(ThemeDB.fallback_font,p,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
 func draw_hud():
 	var center = hud.size/2
 	var gold = Color("ffd16b")
-	var mint = Color("80fbd0")
+	var mint = Color("76d4bc")
 	var ink = Color("10212aea")
 	var target = HOME
 	for p in boxes:
@@ -463,8 +461,10 @@ func handle_ui(e):
 	return pack
 
 func chip(rect,txt):
-	hud.draw_rect(rect,Color("83ebc9"))
-	hud.draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,rect.size.y/2+8),txt,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,23,Color("102633"))
+	hud.draw_rect(rect,Color("101d22db"))
+	hud.draw_rect(rect,Color("e7c38066"),false,1.5)
+	hud.draw_rect(Rect2(rect.position,Vector2(4,rect.size.y)),Color("e7bd71"))
+	hud.draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,rect.size.y/2+8),txt,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,21,Color("f2e3c7"))
 
 func draw_supplies():
 	var mint = Color("9affdf")
@@ -507,7 +507,7 @@ func save_button():
 func equip(use_rifle):
 	if loading>0 or (use_rifle and not unlocked): return
 	rifle = use_rifle
-	var weapon = hero.get_child(7)
+	var weapon = hero.get_node("Gun")
 	weapon.scale.z = 1.35 if rifle else .52
 	weapon.position.z = -.85 if rifle else -.48
 	hud.queue_redraw()
@@ -517,9 +517,9 @@ func night():
 
 func apply_light():
 	var daylight = smoothstep(-.24,.24,-cos(clock*TAU/240))
-	sun.light_energy = .13+daylight*1.22
+	sun.light_energy = .16+daylight*1.75
 	camera.environment.ambient_light_energy = .32+daylight*.3
-	camera.environment.ambient_light_color = Color("7998db").lerp(Color("d0e4ff"),daylight)
+	camera.environment.ambient_light_color = Color("7998db").lerp(Color("afc5e1"),daylight)
 	lamp.light_energy = (1.0-daylight)*3.4
 
 func setup_district():
@@ -637,10 +637,12 @@ func make_truck():
 		block(truck,Vector3(side*.52,.56,-1.44),Vector3(.31,.21,.06),"fff3b2")
 		block(truck,Vector3(side*.66,.91,.85),Vector3(.12,.33,1.13),"bb5021")
 		for z in [-.92,.92]:
-			block(truck,Vector3(side*.73,.31,z),Vector3(.23,.59,.65),"192228")
-			block(truck,Vector3(side*.85,.31,z),Vector3(.035,.29,.29),"889293")
-	block(medic,Vector3(0,1.52,0),Vector3(.12,.05,.37),"ffffff")
-	block(medic,Vector3(0,1.52,0),Vector3(.37,.05,.12),"ffffff")
+			wheel(side*.73,z,.352,.25,"182027")
+			wheel(side*.86,z,.178,.04,"aaa295")
+	detail_truck()
+	block(medic,Vector3(0,1.66,0),Vector3(.12,.05,.37),"ffffff")
+	detail_truck()
+	block(medic,Vector3(0,1.66,0),Vector3(.37,.05,.12),"ffffff")
 
 func sync_car():
 	truck.position = pos(car_pos)
@@ -796,3 +798,139 @@ func draw_extras():
 	hud.draw_rect(rect,mint,false,2)
 
 const legend = {"You":"ffffff","Relay":"4be396","Cell":"ffcb49","Gear":"73ddea","Truck":"fa9244","Medic":"e7adff","Enemy":"ff6266"}
+
+func oval(parent,p,s,c):
+	var obj = block(parent,p,s,c)
+	var shape = SphereMesh.new()
+	shape.radial_segments = 9
+	shape.rings = 4
+	shape.radius = .5
+	shape.height = 1
+	obj.mesh = shape
+	obj.scale = s
+	return obj
+
+func wheel(x,z,r,w,c):
+	var obj = block(truck,Vector3(x,.36,z),Vector3.ONE,c)
+	var cyl = CylinderMesh.new()
+	cyl.top_radius = r
+	cyl.bottom_radius = r
+	cyl.height = w
+	cyl.radial_segments = 14
+	obj.mesh = cyl
+	obj.rotation.z = PI/2
+
+func detail_truck():
+	for side in [-1,1]:
+		block(truck,Vector3(.63*side,1,-.33),Vector3(.08,.72,.08),"b84922")
+		block(truck,Vector3(.77*side,1,-.81),Vector3(.19,.13,.13),"282f31")
+		for z in [-.92,.92]:
+			block(truck,Vector3(.73*side,.74,z),Vector3(.18,.09,.87),"453734")
+		block(truck,Vector3(.54*side,.54,1.45),Vector3(.26,.2,.05),"db3520")
+	for i in range(-3,4):
+		block(truck,Vector3(i*.1,.53,-1.44),Vector3(.076,.22,.09),"20252a")
+		block(truck,Vector3(i*.15,.826,.85),Vector3(.05,.04,1),"5c5041")
+	block(truck,Vector3(0,.32,-1.49),Vector3(1.53,.16,.15),"656560")
+	block(truck,Vector3(0,.32,1.49),Vector3(1.53,.16,.15),"656560")
+
+var scenery = {}
+func prop(p,s,c,rot=Vector3.ZERO,round_shape=false):
+	var k = c+str(round_shape)
+	if not scenery.has(k):
+		var mm = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		if round_shape:
+			var shape = SphereMesh.new()
+			shape.radial_segments = 7
+			shape.rings = 3
+			shape.height = 1
+			mm.mesh = shape
+		else:
+			mm.mesh = BoxMesh.new()
+		var mat = StandardMaterial3D.new()
+		mat.albedo_color = Color(c)
+		mm.mesh.material = mat
+		var node = MultiMeshInstance3D.new()
+		node.multimesh = mm
+		add_child(node)
+		scenery[k] = [mm,[]]
+	scenery[k][1].append(Transform3D(Basis.from_euler(rot)*Basis.from_scale(s),p))
+
+func storefront(x,z):
+	var origin = Vector3(x,0,z)
+	var trim = "973b2a" if x*z>0 else "2a625e"
+	var stone = "a17f60" if x*z>0 else "8a9680"
+	prop(origin+Vector3.UP*1.22,Vector3(6.26,2.44,6.26),stone)
+	prop(origin+Vector3.UP*.29,Vector3(6.42,.58,6.42),"514b40")
+	prop(origin+Vector3.UP*2.49,Vector3(6.57,.2,6.57),"3a403c")
+	for i in range(-5,6):
+		prop(origin+Vector3(i*.551,2.61,0),Vector3(.54,.07,6.1),"64655e")
+	for side in [-1,1]:
+		prop(origin+Vector3(side*3.16,2.68,0),Vector3(.17,.27,6.45),"aaa083")
+		prop(origin+Vector3(0,2.68,side*3.16),Vector3(6.45,.27,.17),"aaa083")
+		for j in [-2,0,2]:
+			prop(origin+Vector3(side*3.15,1.49,j),Vector3(.1,1.03,1.34),"1c3136")
+			prop(origin+Vector3(side*3.21,1.49,j),Vector3(.06,1.07,.06),"544f43")
+			prop(origin+Vector3(side*3.23,1,j),Vector3(.17,.11,1.58),"c3ae87")
+	for j in [-2,0,2]:
+		prop(origin+Vector3(j,1.02,3.15),Vector3(1.66,1.94,.1),"192f32")
+		for i in [-1,0,1]:
+			prop(origin+Vector3(j+i*.78,1,3.22),Vector3(.074,2,.066),"797568")
+		prop(origin+Vector3(j,1.45,3.22),Vector3(1.65,.084,.06),"968b72")
+		if j!=0:
+			for i in [0,1]:
+				prop(origin+Vector3(j,.71+i*.36,3.28),Vector3(1.86,.2,.07),"815b3a",Vector3(0,0,randf_range(-.25,.25)))
+	for i in range(-7,8):
+		prop(origin+Vector3(i*.402,2.12,3.46),Vector3(.4,.095,.76),trim if i%2==0 else "c5ae80",Vector3(.32,0,0))
+		prop(origin+Vector3(i*.402,1.92,3.8),Vector3(.4,.21,.07),trim if i%2==0 else "c5ae80")
+	for i in [-1,1]:
+		var vent = origin+Vector3(i*1.52,2.88,-1)
+		prop(vent,Vector3(1.42,.5,1.31),"9a9788")
+		prop(vent+Vector3.UP*.26,Vector3(1,.1,1),"273433",Vector3.ZERO,true)
+		for j in range(-4,5):
+			prop(vent+Vector3(j*.11,.32,0),Vector3(.035,.04,1.06),"777976")
+	for i in range(24):
+		prop(origin+Vector3(randf_range(-2.95,2.95),2.66,randf_range(1.2,2.96)),Vector3(.38,.12,.4),"58603d",Vector3.ZERO,true)
+
+func landscape():
+	for x in [-6,6,-16,16]:
+		for z in [-6,6]:
+			for side in [-1,1]:
+				var base = Vector3(x+side*3.27,0,z-2.43)
+				prop(base+Vector3.UP*1.46,Vector3(.24,2.96,.26),"594532")
+				for i in range(13):
+					var v = Vector3(randf_range(-1,1),randf_range(-.5,1),randf_range(-1,1))
+					prop(base+Vector3.UP*3.03+v,Vector3(1.8,1.64,1.79),["435738","61713a","798043","324535"].pick_random(),v,true)
+				for j in range(21):
+					var point = Vector3(x+side*3.3,.11,z+randf_range(-3,3))
+					prop(point,Vector3(.34,randf_range(.22,.9),.45),["53633b","839050","3f5636"].pick_random(),Vector3.ZERO,true)
+	for i in range(-26,27,2):
+		for p in [Vector2(i,26),Vector2(i,-26),Vector2(26,i),Vector2(-26,i)]:
+			prop(pos(p,1),Vector3(.38,2,.39),"594532")
+			prop(pos(p,2.1),Vector3(2.9,randf_range(2,4),3.1),["425731","5d703d","334832"].pick_random(),Vector3.ZERO,true)
+	for i in range(1350):
+		var x = randf_range(-24,24)
+		var z = [-20,-11,0,11,20].pick_random()+randf_range(-2.4,2.4)
+		var point = Vector3(x,.022,z) if i%2 else Vector3(z,.022,x)
+		prop(point,Vector3(randf_range(.032,.16),.014,randf_range(.061,.25)),["766649","b29c68","4c493e","736f60"].pick_random(),Vector3(0,randf()*PI,0))
+	for x in [-2.22,2.22]:
+		var pole = Vector3(x,0,8.36)
+		prop(pole+Vector3.UP*1.75,Vector3(.087,3.5,.087),"303e40")
+		prop(pole+Vector3.UP*.34,Vector3(.2,.68,.2),"364143")
+		prop(pole+Vector3(0,3.51,.42),Vector3(.088,.09,.93),"364143")
+		prop(pole+Vector3(0,3.43,.92),Vector3(.32,.18,.6),"393c37")
+		prop(pole+Vector3(0,3.34,.92),Vector3(.27,.05,.48),"ffda93")
+		var bulb = OmniLight3D.new()
+		add_child(bulb)
+		bulb.position = pole+Vector3(0,3.12,.92)
+		bulb.light_color = Color("ffad52")
+		bulb.light_energy = 2.3
+		bulb.omni_range = 5
+	for i in range(25):
+		var a = i*TAU/25
+		prop(pos(HOME,.026)+Vector3(sin(a),0,cos(a))*1.42,Vector3(.29,.021,.06),"79dfb6",Vector3(0,a,0))
+	for row in scenery.values():
+		row[0].instance_count = row[1].size()
+		for i in row[1].size():
+			row[0].set_instance_transform(i,row[1][i])
+	scenery.clear()
