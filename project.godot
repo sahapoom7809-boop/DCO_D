@@ -1,6 +1,7 @@
 config_version=5
 [application]
-config/name="Last Frontier - Relay 09"
+config/name="Last Frontier"
+config/version="0.2.0"
 run/main_scene="res://main.tscn"
 [display]
 window/size/viewport_width=1280
