@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      VERSION: 4.5.1
+      VERSION: 4.6.1
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot and Android template
@@ -33,7 +33,7 @@ jobs:
           mkdir -p "$dest" "$HOME/.config/godot" "$HOME/.android"
           unzip -jo "$templates" templates/android_debug.apk templates/android_release.apk templates/android_source.zip -d "$dest"
           "$JAVA_HOME_17_X64/bin/keytool" -genkeypair -noprompt -keystore "$HOME/.android/relay-debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          cat > "$HOME/.config/godot/editor_settings-4.5.tres" <<CFG
+          cat > "$HOME/.config/godot/editor_settings-4.6.tres" <<CFG
           [gd_resource type="EditorSettings" format=3]
           [resource]
           export/android/java_sdk_path = "$JAVA_HOME_17_X64"
@@ -51,17 +51,7 @@ jobs:
           grep -q 'All checks passed' "$RUNNER_TEMP/test.log"
           ! grep -q 'SCRIPT ERROR' "$RUNNER_TEMP/test.log" || exit 1
           sdk=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          if ! godot --headless --verbose --export-debug Android build/Last-Frontier.apk; then
-            template="$HOME/.local/share/godot/export_templates/$VERSION.stable/android_debug.apk"
-            base="$RUNNER_TEMP/base.apk"
-            cp "$template" "$base"
-            zip -d "$base" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.MF' || true
-            mkdir -p "$RUNNER_TEMP/assets"
-            cp project.godot main.tscn world.gd "$RUNNER_TEMP/assets/"
-            (cd "$RUNNER_TEMP" && zip -0 -r base.apk assets)
-            "$sdk/zipalign" -P 16 -f 4 "$base" "$RUNNER_TEMP/aligned.apk"
-            "$sdk/apksigner" sign --ks "$HOME/.android/relay-debug.keystore" --ks-pass pass:android --out build/Last-Frontier.apk "$RUNNER_TEMP/aligned.apk"
-          fi
+          godot --headless --verbose --export-debug Android build/Last-Frontier.apk
           "$sdk/apksigner" verify build/Last-Frontier.apk
           "$sdk/aapt" dump badging build/Last-Frontier.apk | head -n 10 || true
           unzip -Z1 build/Last-Frontier.apk | grep -E '^assets/(project.binary|project.godot|main.tscn|world.gd)' 
