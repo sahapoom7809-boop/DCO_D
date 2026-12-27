@@ -20,6 +20,8 @@ func capture():
 	scene.hero.position = scene.pos(scene.player)
 	scene.follow()
 	scene.defend(.21)
+	scene.interact()
+	scene.advance_search(3)
 	scene.hud.queue_redraw()
 	for frame in 5:
 		await RenderingServer.frame_post_draw
