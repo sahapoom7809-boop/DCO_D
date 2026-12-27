@@ -36,7 +36,7 @@ func test():
 		for i in 500:
 			if game.player.distance_to(goal)<.16 or game.result!="":
 				break
-			game.fingers[0] = {"left":true,"start":Vector2.ZERO,"at":game.player.direction_to(goal)*76}
+			game.fingers[0] = {"left":true,"start":Vector2.ZERO,"at":game.player.direction_to(goal).rotated(game.YAW)*76}
 			game._physics_process(1.0/60)
 	print(game.result," hp=",game.hp," remaining=",game.boxes.size())
 	assert(game.result=="SIGNAL RESTORED")
