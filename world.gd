@@ -91,20 +91,22 @@ func _ready():
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.draw.connect(draw_hud)
 	if auto_save: restore()
+	setup_effects()
+	refresh_vehicle()
 	apply_light()
 	equip(rifle)
 	follow()
 
 func follow():
 	update_roofs()
-	camera.position = pos(player,.32)+camera.basis.z*28
+	camera.position = pos(player,.32)+camera.basis.z*28+camera.basis.y*kick
 
 func clear_at(p):
 	return abs(p.x)<=24 and abs(p.y)<=24 and not grid.is_point_solid(Vector2i(p.round()))
 
 func move_actor(p,d):
 	for step in [Vector2(d.x,0),Vector2(0,d.y)]:
-		if clear_at(p+step):
+		if clear_at(p+step) and not inside_car(p+step):
 			p += step
 	return p
 
@@ -122,6 +124,7 @@ func _input(e):
 		if e.is_action_pressed("ui_accept") or ((e is InputEventScreenTouch or e is InputEventMouseButton) and e.pressed and restart_rect().has_point(e.position)):
 			get_tree().reload_current_scene()
 		return
+	if loot_input(e): return
 	if handle_ui(e): return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -159,7 +162,7 @@ func fire(direction):
 			continue
 		var visible = true
 		for i in range(1,ceil(length_p*6)):
-			if not clear_at(player.lerp(enemy.p,i/(length_p*6))):
+			if not clear_at(player.lerp(enemy.p,i/(length_p*6))) or inside_car(player.lerp(enemy.p,i/(length_p*6)),.01):
 				visible = false
 				break
 		if visible:
@@ -167,27 +170,32 @@ func fire(direction):
 			distance = length_p
 	if victim:
 		direction = player.direction_to(victim.p)
+		victim.stagger = .13
 		victim.hp -= 2 if rifle or melee else 1
 		if victim.hp<=0:
-			victim.body.queue_free()
+			collapse(victim.body,direction)
 			enemies.erase(victim)
 	elif direction==Vector2.ZERO:
 		return
 	else:
 		for i in range(1,int(distance*6)+1):
-			if not clear_at(player+direction*i/6.0):
+			if not clear_at(player+direction*i/6.0) or inside_car(player+direction*i/6.0,.01):
 				distance = i/6.0
 				break
 	hero.rotation.y = atan2(-direction.x,-direction.y)
 	trace = player+direction*distance
 	if not melee: rounds[int(rifle)] -= 1
 	beam = 0 if melee else .075
-	cooldown = .7 if melee else (.36 if rifle else .22)
+	cooldown = .7 if melee else (.16 if rifle else .29)
+	if not melee:
+		blast(hero,trace,victim!=null,rifle)
+		kick = .105 if rifle else .075
 
 func _physics_process(dt):
-	if pack or map_open: return
+	if pack or map_open or opened!=null: return
 	if result!="":
 		return
+	update_fx(dt)
 	clock = fmod(clock+dt,240.0)
 	apply_light()
 	cooldown -= dt
@@ -196,11 +204,21 @@ func _physics_process(dt):
 	wave -= dt
 	var walk = stick(true)+Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 	walk = walk.rotated(-YAW)
+	if searching!=null:
+		var attack = shooting or Input.is_key_pressed(KEY_SPACE) or fingers.values().any(func(f):return not f.left)
+		if walk.length()>.12 or attack: searching = null
+		else:
+			advance_search(dt)
+			if opened!=null: return
 	travel(walk.limit_length(),dt)
 	hero.position = pos(player)
 	aid(dt)
 	follow()
-	if walk.length()>.1 and cooldown<0:
+	var right = stick(false)
+	if not driving and (shooting or right.length()>.2):
+		var manual = aim_world(hud.get_local_mouse_position()-hud.size/2 if shooting else right)
+		hero.rotation.y = atan2(-manual.x,-manual.y)
+	elif walk.length()>.1 and cooldown<0:
 		hero.rotation.y = atan2(-walk.x,-walk.y)
 	notice_time -= dt
 	defend(dt)
@@ -221,6 +239,14 @@ func _physics_process(dt):
 		wave = 2.7 if night() else 4.0
 		spawn([Vector2(-21,0),Vector2(21,0),Vector2(0,-15),Vector2(0,15)].pick_random())
 	for e in enemies:
+		if inside_car(e.p):
+			e.p = outside_car(e.p)
+			e.body.position = pos(e.p)
+			e.delay = 0
+		if e.get("stagger",0)>0:
+			e.stagger -= dt
+			e.body.rotation.x = -.22+e.stagger*2.7
+			continue
 		var focus = player
 		var prey = null
 		for g in guards:
@@ -229,11 +255,10 @@ func _physics_process(dt):
 				prey = g
 		e.delay -= dt
 		if e.delay<=0 or e.p.distance_to(e.target)<.12:
-			var path = grid.get_point_path(Vector2i(e.p.round()),Vector2i(focus.round()))
-			e.target = path[1] if path.size()>1 else focus
+			e.target = next_step(e.p,focus)
 			e.delay = .32
 		var axis = e.p.direction_to(e.target)
-		if e.p.distance_to(focus)>.82 or not clear_line(e.p,focus):
+		if not (driving and prey==null and car_distance(e.p)<.48) and (e.p.distance_to(focus)>.82 or not clear_line(e.p,focus)):
 			e.p = move_actor(e.p,axis*dt*1.85)
 			e.body.position = pos(e.p)
 			stride(e.body,dt,axis.length())
@@ -246,6 +271,7 @@ func _physics_process(dt):
 					prey.body.visible = false
 					prey.down = 18.0
 		elif grace<=0 and result=="":
+			searching = null
 			hp -= 4 if driving else 10
 			grace = .75
 			if hp<=0:
@@ -280,8 +306,7 @@ func draw_hud():
 	var tip = center+v*102
 	var tint = mint if boxes.is_empty() else gold
 	hud.draw_colored_polygon(PackedVector2Array([tip,tip-v*23+v.orthogonal()*11,tip-v*23-v.orthogonal()*11]),tint)
-	if beam>0:
-		hud.draw_line(camera.unproject_position(pos(player,1)),camera.unproject_position(pos(trace,1)),gold,3)
+	draw_shots()
 	hud.draw_rect(Rect2(24,22,265,80),ink)
 	label_at(Vector2(34,57),"LAST FRONTIER   HP %d"%hp,20,Color.WHITE)
 	hud.draw_rect(Rect2(42,73,226,10),Color("354448"))
@@ -301,6 +326,7 @@ func draw_hud():
 	if result=="":
 		draw_supplies()
 		draw_extras()
+		draw_search()
 	if result!="":
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),ink)
 		hud.draw_string(ThemeDB.fallback_font,center-Vector2(300,24),result,HORIZONTAL_ALIGNMENT_CENTER,600,48,tint)
@@ -327,7 +353,8 @@ func setup_supplies():
 func nearby_action():
 	if driving: return "EXIT TRUCK"
 	var p = nearest_loot()
-	if p!=null: return "SEARCH "+caches[p].kind
+	if searching!=null: return "CANCEL SEARCH"
+	if p!=null: return ("OPEN " if caches[p].seen else "SEARCH ")+caches[p].kind
 	if not recruited and medic.visible and player.distance_to(RESCUE)<2:
 		return "RESCUE"
 	if not clinic and player.distance_to(HOME)<2 and parts>=2:
@@ -336,14 +363,19 @@ func nearby_action():
 	return ""
 
 func interact():
+	if opened!=null: return
+	if searching!=null:
+		searching = null
+		return
 	var selected = nearest_loot()
 	if not driving and selected!=null:
-		search_item(selected)
+		begin_search(selected)
 		return
 	match nearby_action():
 		"DRIVE","EXIT TRUCK":
 			driving = not driving
 			if driving: player = car_pos
+			else: player = outside_car(car_pos)
 			sync_car()
 		"RESCUE":
 			recruited = true
@@ -463,7 +495,7 @@ var sun
 var lamp = OmniLight3D.new()
 var clock = 160.0
 var auto_save = true
-var slot = "user://relay06.save"
+var slot = "user://relay07.save"
 var save_timer = 15.0
 var save_status = "SAVE"
 
@@ -504,9 +536,9 @@ func checkpoint():
 	var foes = []
 	for e in enemies:
 		foes.append([e.p,e.hp])
-	var state = [6,player,hp,kits,parts,clinic,recruited,medic.position,trail,
+	var state = [7,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.route])]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited]),loot_save()]
 	save_timer = 15.0
 	save_status = "SAVE FAILED"
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
@@ -523,7 +555,7 @@ func restore():
 	var file = FileAccess.open(slot,FileAccess.READ)
 	if not file: return
 	var state = file.get_var(false)
-	if not state is Array or state.size()!=19 or state[0]!=6: return
+	if not state is Array or state.size()!=20 or state[0]!=7: return
 	player = state[1]
 	hero.position = pos(player)
 	hp = state[2]
@@ -543,6 +575,11 @@ func restore():
 		if p not in state[13]:
 			open_drawer(p)
 			caches.erase(p)
+	for key in state[19]:
+		if caches.has(key):
+			open_drawer(key)
+			caches[key].seen = true
+			caches[key].items = state[19][key]
 	for e in enemies: e.body.queue_free()
 	enemies.clear()
 	for foe in state[14]:
@@ -550,7 +587,7 @@ func restore():
 		enemies.back().hp = foe[1]
 	wave = state[15]
 	heal_timer = state[16]
-	if state.size()==19:
+	if state.size()==20:
 		var more = state[17]
 		rounds = more[0]
 		reserve = more[1]
@@ -569,7 +606,9 @@ func restore():
 			g.p = entry[0]
 			g.hp = entry[1]
 			g.down = entry[2]
-			g.route = entry[3]
+			g.stock = entry[3]
+			g.ammo = entry[4]
+			g.visited = entry[5]
 			if g.body!=medic: g.body.position = pos(g.p)
 			g.body.visible = g.hp>0 and not (g.body==medic and driving and recruited and not stationed)
 
@@ -642,6 +681,7 @@ func travel(axis,dt):
 				var dest = player+step*dt*10
 				if road_clear(dest): player = dest
 		car_pos = player
+		refresh_vehicle()
 		truck.position = pos(player)
 		if recruited and not stationed: medic.position = pos(player)
 	else:
@@ -981,7 +1021,7 @@ func furnish(site,offset,kind):
 		boxes[p] = site
 		for i in range(4):
 			block(face,Vector3(i*.14-.21,.24,.06),Vector3(.082,.084,.05),"ffce43")
-	caches[p] = {"kind":kind,"room":site,"face":face,"height":h}
+	caches[p] = {"kind":kind,"room":site,"face":face,"height":h,"seen":false,"items":contents(kind)}
 
 func nearest_loot():
 	var here = room_at(player)
@@ -999,38 +1039,10 @@ func open_drawer(p):
 	if caches[p].height>1:
 		face.rotation.y = -.68
 
-func search_item(p):
-	match caches[p].kind:
-		"POWER BANK":
-			boxes.erase(p)
-			notice = "+1 POWER CELL"
-		"FRIDGE":
-			meals += 2
-			notice = "+2 FOOD"
-		"MEDICINE":
-			kits += 1
-			notice = "+1 MEDKIT"
-		"AMMO":
-			reserve[0] += 12
-			reserve[1] += 8
-			notice = "+12 PISTOL   +8 RIFLE"
-		"GUN LOCKER":
-			unlocked = true
-			loading = 0
-			equip(true)
-			notice = "RIFLE EQUIPPED"
-		_:
-			var amount = 2 if caches[p].kind=="TOOLBOX" else 1
-			parts += amount
-			notice = "+%d PARTS"%amount
-	notice_time = 2
-	open_drawer(p)
-	caches.erase(p)
-
 func clear_line(a,b):
 	var steps = ceili(a.distance_to(b)*8)
 	for i in range(1,steps):
-		if not clear_at(a.lerp(b,float(i)/steps)): return false
+		if not clear_at(a.lerp(b,float(i)/steps)) or inside_car(a.lerp(b,float(i)/steps),.01): return false
 	return true
 
 func add_guard(point,title,existing=null):
@@ -1038,7 +1050,7 @@ func add_guard(point,title,existing=null):
 	if not existing:
 		var badge = ["af602d","495885","967647"][guards.size()]
 		oval(body,Vector3(0,1.77,-.06),Vector3(.345,.172,.35),badge)
-	guards.append({"body":body,"p":point,"title":title,"hp":100,"down":0.0,"hit":0.0,"fire":.48,"beam":0.0,"aim":point,"route":0,"path":[point,Vector2(0,0) if title=="NOK" else Vector2(point.x,11)],"wait":1.6})
+	guards.append({"body":body,"p":point,"title":title,"hp":100,"down":0.0,"hit":0.0,"fire":.48,"beam":0.0,"aim":point,"home":point,"wait":0.0,"task":"SCOUT","stock":0,"ammo":12,"visited":[],"goal":null,"next":point,"repath":0.0})
 
 func defend(dt):
 	for g in guards:
@@ -1053,12 +1065,16 @@ func defend(dt):
 				continue
 			g.hp = 100
 			g.body.visible = true
-			g.p = g.path[0] if g.body!=medic or not recruited else HOME if stationed else player
+			g.p = g.home if g.body!=medic or not recruited else HOME if stationed else player
 			g.body.position = pos(g.p)
-			g.route = 0
+			g.goal = null
+			g.ammo = 12
 		if g.body==medic and driving and recruited and not stationed:
 			medic.visible = false
 			continue
+		if inside_car(g.p):
+			g.p = outside_car(g.p)
+			g.body.position = pos(g.p)
 		var foe = null
 		var reach = 6.8
 		for e in enemies:
@@ -1066,42 +1082,39 @@ func defend(dt):
 			if d<reach and clear_line(g.p,e.p):
 				foe = e
 				reach = d
-		if foe!=null:
+		if foe!=null and g.body!=medic and g.ammo==0 and reach>2.5:
+			survive(g,dt)
+			continue
+		if foe!=null and g.body!=medic and (g.hp<40 or reach<2.15 or g.ammo==0):
+			flee(g,foe.p,dt)
+		if foe!=null and (g.ammo>0 or g.body==medic):
+			g.task = "DEFEND" if reach>2.15 and g.hp>=40 else "RETREAT"
 			var aim = g.p.direction_to(foe.p)
 			g.body.rotation.y = atan2(-aim.x,-aim.y)
 			if g.fire<=0:
 				g.fire = .84 if g.body!=medic else 1.25
 				g.beam = .115
 				g.aim = foe.p
+				if g.body!=medic: g.ammo -= 1
+				blast(g.body,foe.p,true,true)
+				foe.stagger = .1
 				foe.hp -= 1
 				if foe.hp<=0:
-					foe.body.queue_free()
+					collapse(foe.body,aim)
 					enemies.erase(foe)
-		elif g.body!=medic:
-			g.wait -= dt
-			if g.wait>0: continue
-			var target = g.path[g.route]
-			if g.p.distance_to(target)<.2:
-				g.route = 1-g.route
-				g.wait = 1.7
-				continue
-			var step = g.p.direction_to(target)
-			g.p = move_actor(g.p,step*dt*1.7)
-			g.body.position = pos(g.p)
-			g.body.rotation.y = atan2(-step.x,-step.y)
-			stride(g.body,dt,.77)
+		elif g.body!=medic and foe==null:
+			survive(g,dt)
 
 func draw_people():
 	for g in guards:
-		if not g.body.visible or (current_room!=null and room_at(g.p)!=current_room): continue
+		if not g.body.visible or room_at(g.p)!=current_room: continue
 		var point = camera.unproject_position(pos(g.p,2.1))
 		if g.body==medic:
 			label_at(point-Vector2(27,0),"MEDIC" if recruited else "HELP",17,Color("b6fbb4"))
 		else:
 			label_at(point-Vector2(18,0),g.title,16,Color("b6fbb4"))
 		hud.draw_rect(Rect2(point+Vector2(-19,4),Vector2(.38*g.hp,3)),Color("78ea92"))
-		if g.beam>0:
-			hud.draw_line(camera.unproject_position(pos(g.p,1.28)),camera.unproject_position(pos(g.aim,1)),Color("ffdf88"),2.5)
+		if g.body!=medic: label_at(point+Vector2(-32,24),g.task,13,Color("e6ce91"))
 	for p in caches:
 		if caches[p].room==current_room:
 			var pt = camera.unproject_position(pos(p,caches[p].height+.29))
@@ -1157,3 +1170,377 @@ func build_body(n,jacket,skin,ally):
 		n.rotation.x = -.23
 		oval(n,Vector3(.036,1.774,-.048),Vector3(.22,.107,.276),"4b4538")
 		oval(n,Vector3(.089,1.289,-.135),Vector3(.187,.19,.078),"5e2924")
+
+var searching = null
+var opened = null
+var elapsed = 0.0
+var duration = 0.0
+
+func contents(kind):
+	match kind:
+		"POWER BANK": return {"Power cell":1,"Parts":1}
+		"FRIDGE": return {"Food":2}
+		"MEDICINE": return {"Medkit":1}
+		"AMMO": return {"Pistol rounds":12,"Rifle rounds":8}
+		"GUN LOCKER": return {"Rifle":1,"Rifle rounds":12}
+		"TOOLBOX": return {"Parts":2}
+	return {"Parts":1}
+
+func loot_save():
+	var saved = {}
+	for p in caches:
+		if caches[p].seen: saved[p] = caches[p].items
+	return saved
+
+func begin_search(p):
+	searching = p
+	elapsed = 0
+	duration = {"DRAWERS":1.5,"POWER BANK":2.5,"GUN LOCKER":3.0}.get(caches[p].kind,2.0)
+	if caches[p].seen: advance_search(duration)
+
+func advance_search(dt):
+	if searching==null: return
+	if nearest_loot()!=searching:
+		searching = null
+		return
+	elapsed += dt
+	if elapsed<duration: return
+	opened = searching
+	searching = null
+	if not caches[opened].seen:
+		open_drawer(opened)
+		caches[opened].seen = true
+	fingers.clear()
+	shooting = false
+	hud.queue_redraw()
+
+func take(index):
+	if opened==null: return
+	var items = caches[opened].items
+	if index>=items.size(): return
+	var keys = items.keys() if index<0 else [items.keys()[index]]
+	for key in keys:
+		var number = items[key]
+		match key:
+			"Power cell": boxes.erase(opened)
+			"Parts": parts += number
+			"Food": meals += number
+			"Medkit": kits += number
+			"Pistol rounds": reserve[0] += number
+			"Rifle rounds": reserve[1] += number
+			"Rifle":
+				unlocked = true
+				loading = 0
+				equip(true)
+		items.erase(key)
+	notice = "COLLECTED  "+", ".join(keys)
+	notice_time = 1.7
+	if items.is_empty():
+		caches.erase(opened)
+		opened = null
+	hud.queue_redraw()
+
+func loot_rect(index):
+	var mid = hud.size/2
+	if index<0: return Rect2(mid+Vector2(-280 if index==-1 else 10,108),Vector2(270,78))
+	return Rect2(mid+Vector2(-280,-99+index*92),Vector2(560,80))
+
+func loot_input(e):
+	if opened==null: return false
+	var key = e.keycode if e is InputEventKey and e.pressed and not e.echo else 0
+	var tap = (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)) and e.pressed
+	if key==KEY_ESCAPE or (tap and loot_rect(-2).has_point(e.position)):
+		opened = null
+		hud.queue_redraw()
+	elif key in [KEY_E,KEY_ENTER] or (tap and loot_rect(-1).has_point(e.position)):
+		take(-1)
+	else:
+		for i in caches[opened].items.size():
+			if key==KEY_1+i or (tap and loot_rect(i).has_point(e.position)):
+				take(i)
+				break
+	return true
+
+func draw_search():
+	var mid = hud.size/2
+	if searching!=null:
+		hud.draw_rect(Rect2(mid+Vector2(-186,95),Vector2(372,68)),Color("112027ef"))
+		label_at(mid+Vector2(-163,126),"SEARCHING    %.1f s"%(duration-elapsed),22,Color.WHITE)
+		hud.draw_rect(Rect2(mid+Vector2(-163,141),Vector2(326,7)),Color("405456"))
+		hud.draw_rect(Rect2(mid+Vector2(-163,141),Vector2(326*elapsed/duration,7)),Color("ffcd76"))
+	if opened==null: return
+	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("06101299"))
+	hud.draw_rect(Rect2(mid-Vector2(310,212),Vector2(620,424)),Color("142327fa"))
+	label_at(mid+Vector2(-279,-148),caches[opened].kind,30,Color("f6ce83"))
+	var items = caches[opened].items
+	for i in items.size():
+		var row = loot_rect(i)
+		var key = items.keys()[i]
+		hud.draw_rect(row,Color("283c40"))
+		label_at(row.position+Vector2(20,48),"[%d]  %s   ×%d"%[i+1,key,items[key]],23,Color.WHITE)
+		label_at(row.position+Vector2(470,48),"TAKE",19,Color("94eacb"))
+	chip(loot_rect(-1),"[E]   TAKE ALL")
+	chip(loot_rect(-2),"CLOSE")
+
+var nav = AStarGrid2D.new()
+var occupied = []
+var last_pose = Vector3.INF
+
+func car_distance(p):
+	var local = (p-car_pos).rotated(truck.rotation.y).abs()-Vector2(.87,1.56)
+	return Vector2(maxf(local.x,0),maxf(local.y,0)).length()
+
+func inside_car(p,padding=.23):
+	return car_distance(p)<padding
+
+func outside_car(p):
+	var v = (p-car_pos).rotated(truck.rotation.y)
+	var sx = 1 if v.x>=0 else -1
+	var sy = 1 if v.y>=0 else -1
+	var exits = [Vector2(sx*1.21,v.y),Vector2(v.x,sy*1.91),Vector2(-sx*1.21,v.y),Vector2(v.x,-sy*1.91)]
+	exits.sort_custom(func(a,b):return a.distance_squared_to(v)<b.distance_squared_to(v))
+	for side in exits:
+		var q = car_pos+side.rotated(-truck.rotation.y)
+		if clear_at(q) and not inside_car(q): return q
+	return safe_tile(p)
+
+func refresh_vehicle():
+	var pose = Vector3(car_pos.x,car_pos.y,truck.rotation.y)
+	if last_pose==pose: return
+	last_pose = pose
+	if nav.region.size==Vector2i.ZERO:
+		nav.region = grid.region
+		nav.diagonal_mode = grid.diagonal_mode
+		nav.update()
+		for x in range(-24,25):
+			for y in range(-24,25):
+				var cell = Vector2i(x,y)
+				if grid.is_point_solid(cell): nav.set_point_solid(cell)
+	for cell in occupied: nav.set_point_solid(cell,false)
+	occupied.clear()
+	for x in range(-3,4):
+		for y in range(-3,4):
+			var q = car_pos.round()+Vector2(x,y)
+			if clear_at(q) and inside_car(q,.54):
+				var cell = Vector2i(q)
+				nav.set_point_solid(cell)
+				occupied.append(cell)
+	for enemy in enemies:
+		if inside_car(enemy.p):
+			enemy.p = outside_car(enemy.p)
+			enemy.body.position = pos(enemy.p)
+			enemy.delay = 0
+
+func safe_tile(p):
+	var start = Vector2i(p.round())
+	if nav.region.has_point(start) and not nav.is_point_solid(start): return Vector2(start)
+	var best = Vector2(start)
+	var cost = INF
+	for x in range(-3,4):
+		for y in range(-3,4):
+			var tile = start+Vector2i(x,y)
+			if not nav.region.has_point(tile) or nav.is_point_solid(tile): continue
+			var d = p.distance_squared_to(Vector2(tile))
+			if d<cost and (inside_car(p) or clear_line(p,Vector2(tile))):
+				best = Vector2(tile)
+				cost = d
+	return best
+
+func next_step(p,goal):
+	var start = safe_tile(p)
+	var end = safe_tile(goal)
+	if start.distance_to(p)>.78: return start
+	if nav.is_point_solid(Vector2i(start)):
+		var local = (p-car_pos).rotated(truck.rotation.y)
+		var edge = Vector2.RIGHT if abs(local.x)-1.56<abs(local.y)-.87 else Vector2.DOWN
+		var side = -1 if local.dot(edge)<0 else 1
+		var tangent = edge.rotated(-truck.rotation.y)*side
+		return p+tangent if clear_line(p,p+tangent*.38) else p-tangent
+	var path = nav.get_point_path(Vector2i(start),Vector2i(end))
+	if path.size()>1: return path[1]
+	if inside_car(goal): return outside_car(p.move_toward(goal,.65)) if car_distance(p)<.95 else p.move_toward(goal,.6)
+	return goal if p.distance_to(goal)<1.25 else p
+
+func flee(g,danger,dt):
+	var away = danger.direction_to(g.p)
+	var best = g.p
+	var high = -INF
+	for angle in [0,.8,-.8,1.57,-1.57,2.3,-2.3]:
+		var step = away.rotated(angle)
+		if not clear_line(g.p,g.p+step*.93): continue
+		var score = step.dot(away)+step.dot(g.p.direction_to(HOME))*.38
+		if score>high:
+			best = g.p+step
+			high = score
+	g.p = move_actor(g.p,g.p.direction_to(best)*dt*3.45)
+	g.body.position = pos(g.p)
+	g.task = "RETREAT"
+	g.repath = 0
+	stride(g.body,dt,1)
+
+func survive(g,dt):
+	if g.stock>=2 or g.ammo<=3 or g.hp<=55:
+		g.goal = HOME
+		g.task = "RETURN"
+	if g.goal==null:
+		var best = INF
+		for site in roofs:
+			if site in g.visited: continue
+			var cost = g.p.distance_to(site)+randf_range(0,6)
+			for other in guards:
+				if other!=g and other.goal==site: cost += 30
+			for e in enemies:
+				if e.p.distance_to(site)<5: cost += 6
+			if cost<best:
+				g.goal = site
+				best = cost
+		if g.goal==null:
+			g.goal = HOME
+			g.visited.clear()
+		g.repath = 0
+	var target = g.goal if g.goal==HOME else g.goal+Vector2(-1,1)
+	if g.p.distance_to(target)<.56:
+		if g.goal==HOME:
+			g.task = "REST"
+			g.hp = minf(100,g.hp+dt*12)
+			g.ammo = 12
+			g.stock = 0
+			if g.hp<99: return
+		else:
+			g.task = "SEARCH"
+		g.wait += dt
+		if g.wait>=2.4:
+			if g.goal!=HOME:
+				g.stock += 1
+				g.visited.append(g.goal)
+			g.goal = null
+			g.wait = 0
+		return
+	g.task = "RETURN" if g.goal==HOME else "SCOUT"
+	g.repath -= dt
+	if g.repath<=0 or g.p.distance_to(g.next)<.14:
+		g.next = next_step(g.p,target)
+		g.repath = .32
+	var direction = g.p.direction_to(g.next)
+	g.p = move_actor(g.p,direction*dt*2.15)
+	g.body.position = pos(g.p)
+	g.body.rotation.y = atan2(-direction.x,-direction.y)
+	stride(g.body,dt,.82)
+
+var flashes = []
+var kick = 0.0
+var sounds = []
+var flash_light = OmniLight3D.new()
+
+func setup_effects():
+	add_child(flash_light)
+	flash_light.light_color = Color("ffaf42")
+	flash_light.omni_range = 3.8
+	flash_light.light_energy = 0
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 8132
+	for index in 2:
+		var sample = AudioStreamWAV.new()
+		sample.format = AudioStreamWAV.FORMAT_16_BITS
+		sample.mix_rate = 22050
+		var data = PackedByteArray()
+		data.resize(22050)
+		var bass = 0.0
+		for i in 11025:
+			var t = float(i)/22050
+			var noise = rng.randf_range(-1,1)
+			bass = lerpf(bass,noise,.14)
+			var pop = noise*exp(-t*94)*.6+sin(t*(890-315*index)*exp(-t*5))*.48*exp(-t*28)
+			var tail = bass*exp(-t*(12-3*index))*.9
+			data.encode_s16(i*2,int(clampf(pop+tail,-1,1)*30000))
+		sample.data = data
+		var audio = AudioStreamPlayer.new()
+		audio.stream = sample
+		audio.max_polyphony = 5
+		add_child(audio)
+		sounds.append(audio)
+
+func blast(body,impact,hit,long_gun):
+	var distance = body.position.distance_to(hero.position)
+	if distance>17: return
+	var gun = body.get_node("Gun")
+	var muzzle = gun.to_global(Vector3(0,0,-.56))
+	var dest = pos(impact,1.22)
+	flashes.append({"at":muzzle,"end":dest,"hit":hit,"age":0.0,"strong":long_gun})
+	gun.rotation.x = .22
+	gun.position.y = 1.37
+	flash_light.position = muzzle
+	flash_light.light_energy = 3.5
+	var audio = sounds[int(long_gun)]
+	audio.volume_db = -6 if body==hero else -11-distance
+	audio.pitch_scale = randf_range(.94,1.06)
+	audio.play()
+
+func collapse(body,direction):
+	var tween = create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(body,"rotation:x",-1.48,.28)
+	tween.tween_property(body,"position:y",.18,.28)
+	var end = Vector2(body.position.x,body.position.z)+direction*.31
+	if clear_at(end) and not inside_car(end):
+		tween.tween_property(body,"position:x",end.x,.2)
+		tween.tween_property(body,"position:z",end.y,.2)
+	tween.chain().tween_interval(1.8)
+	tween.chain().tween_property(body,"scale",Vector3.ONE*.01,.42)
+	tween.chain().tween_callback(body.queue_free)
+
+func update_fx(dt):
+	kick = move_toward(kick,0,dt*1.6)
+	flash_light.light_energy = move_toward(flash_light.light_energy,0,dt*54)
+	for f in flashes.duplicate():
+		f.age += dt
+		if f.age>.22: flashes.erase(f)
+	reset_gun(hero,dt)
+	for g in guards: reset_gun(g.body,dt)
+
+func reset_gun(body,dt):
+	var gun = body.get_node("Gun")
+	gun.rotation.x = move_toward(gun.rotation.x,-.64 if body==hero and loading>0 else 0.0,dt*4.1)
+	gun.rotation.z = move_toward(gun.rotation.z,.62 if body==hero and loading>0 else 0.0,dt*4.4)
+	gun.position.y = move_toward(gun.position.y,1.316,dt*.57)
+
+func draw_shots():
+	var axis = stick(false)
+	if not driving and (shooting or axis.length()>.2):
+		var reticle = hud.get_local_mouse_position() if shooting else hud.size/2+axis.normalized()*175
+		for i in 4:
+			var arm = Vector2.RIGHT.rotated(i*PI/2)
+			var base = reticle+arm*(6+kick*85)
+			hud.draw_line(base,base+arm*10,Color("181a17"),4,true)
+			hud.draw_line(base,base+arm*10,Color("ffefc3"),2,true)
+	if loading>0:
+		var middle = hud.size/2+Vector2(0,42)
+		var amount = 1-loading/(1.6 if rifle else 1.1)
+		hud.draw_arc(middle,22,0,TAU,40,Color("142125"),6,true)
+		hud.draw_arc(middle,22,-PI/2,TAU*amount-PI/2,40,Color("ffd884"),4,true)
+	for f in flashes:
+		var start = camera.unproject_position(f.at)
+		var end = camera.unproject_position(f.end)
+		var dir = start.direction_to(end)
+		var age = f.age
+		if age<.064:
+			var scale_fx = (1-age/.065)*(1.28 if f.strong else 1)
+			hud.draw_circle(start,22*scale_fx,Color("ffad3544"))
+			for i in 6:
+				var ray = dir.rotated(i*TAU/6)
+				hud.draw_line(start,start+ray*scale_fx*(24 if i==0 else 10),Color("ffb541"),4,true)
+			hud.draw_circle(start,6*scale_fx,Color("fff8cf"))
+			var tip = minf(1,.46+age*18)
+			hud.draw_line(start.lerp(end,tip-.26),start.lerp(end,tip),Color("ffe9aaca"),2,true)
+		if age>.025:
+			var t = (age-.025)/.195
+			for j in 7:
+				var a = dir.rotated((j-3)*.58)
+				var center = end+a*t*(20+j*4)+Vector2.DOWN*t*t*19
+				var tone = Color("b84732") if f.hit else Color("f6ce8e")
+				tone.a = 1-t
+				hud.draw_circle(center,3*(1-t),tone)
+			if f.hit and age<.14:
+				for i in 4:
+					var mark = Vector2.ONE.rotated(i*PI/2)
+					hud.draw_line(end+mark*4,end+mark*9,Color("fff1d3"),2,true)
