@@ -106,6 +106,7 @@ func _ready():
 		block(crate,Vector3.ZERO,Vector3(.24,.97,.9),"553929")
 		boxes[p] = crate
 	hero = actor(player,true)
+	setup_supplies()
 	for p in [Vector2(-11,2),Vector2(11,5),Vector2(2,-9),Vector2(-4,11),Vector2(0,0),Vector2(7,-11)]:
 		spawn(p)
 	add_child(hud)
@@ -140,6 +141,7 @@ func _input(e):
 		if e.is_action_pressed("ui_accept") or ((e is InputEventScreenTouch or e is InputEventMouseButton) and e.pressed and restart_rect().has_point(e.position)):
 			get_tree().reload_current_scene()
 		return
+	if handle_ui(e): return
 	if e is InputEventScreenTouch:
 		if e.pressed:
 			fingers[e.index] = {"start":e.position,"at":e.position,"left":e.position.x<hud.size.x/2}
@@ -195,6 +197,7 @@ func fire(direction):
 	cooldown = .22
 
 func _physics_process(dt):
+	if pack: return
 	if result!="":
 		return
 	cooldown -= dt
@@ -204,6 +207,7 @@ func _physics_process(dt):
 	var walk = stick(true)+Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 	player = move_actor(player,walk.limit_length()*dt*5)
 	hero.position = pos(player)
+	aid(dt)
 	follow()
 	if walk.length()>.1 and cooldown<0:
 		hero.rotation.y = atan2(-walk.x,-walk.y)
@@ -266,7 +270,7 @@ func draw_hud():
 	if beam>0:
 		hud.draw_line(camera.unproject_position(pos(player,1)),camera.unproject_position(pos(trace,1)),gold,3)
 	hud.draw_rect(Rect2(24,22,265,80),ink)
-	label_at(Vector2(42,57),"RELAY 09     HP %d"%hp,24,Color.WHITE)
+	label_at(Vector2(34,57),"LAST FRONTIER   HP %d"%hp,20,Color.WHITE)
 	hud.draw_rect(Rect2(42,73,226,10),Color("354448"))
 	hud.draw_rect(Rect2(42,73,2.26*hp,10),mint if grace<.5 else Color.SALMON)
 	hud.draw_rect(Rect2(hud.size.x-302,22,278,64),ink)
@@ -281,8 +285,141 @@ func draw_hud():
 		hud.draw_arc(anchor,83,0,TAU,64,Color("ffffff99"),3,true)
 		hud.draw_circle(anchor+stick(left)*65,33,Color("ffffff45"))
 		label_at(anchor+Vector2(-30,7),"MOVE" if left else "FIRE",19,Color.WHITE)
+	if result=="": draw_supplies()
 	if result!="":
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),ink)
 		hud.draw_string(ThemeDB.fallback_font,center-Vector2(300,24),result,HORIZONTAL_ALIGNMENT_CENTER,600,48,tint)
 		hud.draw_rect(restart_rect(),mint)
 		label_at(center+Vector2(-74,84),"PLAY AGAIN",26,ink)
+
+const RESCUE = Vector2(-11,-7)
+var caches = {}
+var kits = 0
+var parts = 0
+var pack = false
+var clinic = false
+var medic
+var recruited = false
+var trail = []
+var heal_timer = 0.0
+
+func setup_supplies():
+	medic = actor(RESCUE,true)
+	for p in [Vector2(-5,11),Vector2(0,4),Vector2(11,-6),Vector2(6,0)]:
+		var chest = block(self,pos(p,.35),Vector3(1.35,.68,.72),"275561")
+		block(chest,Vector3(0,.31,0),Vector3(1.42,.14,.8),"6ad3cc")
+		block(chest,Vector3(0,.4,0),Vector3(.16,.05,.78),"edf8dd")
+		caches[p] = chest
+
+func nearby_action():
+	for p in caches:
+		if player.distance_to(p)<2:
+			return "SEARCH"
+	if not recruited and player.distance_to(RESCUE)<2:
+		return "RESCUE"
+	if not clinic and player.distance_to(HOME)<2 and parts>=2:
+		return "BUILD CLINIC"
+	return ""
+
+func interact():
+	match nearby_action():
+		"SEARCH":
+			for p in caches.keys():
+				if player.distance_to(p)<2:
+					caches[p].queue_free()
+					caches.erase(p)
+					kits += 1
+					parts += 1
+					break
+		"RESCUE":
+			recruited = true
+			trail.append(player)
+		"BUILD CLINIC":
+			parts -= 2
+			clinic = true
+			var signpost = block(self,pos(HOME+Vector2(1.4,1),2.45),Vector3(1,.95,.2),"12634c")
+			block(signpost,Vector3.ZERO,Vector3(.72,.21,.24),"ffffff")
+			block(signpost,Vector3.ZERO,Vector3(.21,.72,.24),"ffffff")
+
+func aid(dt):
+	if recruited:
+		var here = Vector2(medic.position.x,medic.position.z)
+		if trail.is_empty() or trail.back().distance_to(player)>.35:
+			trail.append(player)
+		if trail.size()>3:
+			var aim = here.direction_to(trail.front())
+			medic.rotation.y = atan2(-aim.x,-aim.y)
+			here = here.move_toward(trail.front(),dt*6)
+			medic.position = pos(here)
+			if here.distance_to(trail.front())<.05:
+				trail.pop_front()
+	heal_timer -= dt
+	if heal_timer<=0 and hp<100:
+		if clinic and player.distance_to(HOME)<3:
+			hp = min(100,hp+10)
+			heal_timer = .6
+		elif recruited and medic.position.distance_to(hero.position)<3:
+			hp = min(100,hp+5)
+			heal_timer = 3
+
+func use_kit():
+	if kits>0 and hp<100:
+		hp = min(100,hp+40)
+		kits -= 1
+
+func toggle_pack():
+	pack = not pack
+	shooting = false
+	fingers.clear()
+	hud.queue_redraw()
+
+func pack_button():
+	return Rect2(308,22,175,76)
+
+func use_button():
+	return Rect2(hud.size/2+Vector2(-168,83),Vector2(336,77))
+
+func action_button():
+	return Rect2(Vector2(hud.size.x/2-145,hud.size.y-112),Vector2(290,82))
+
+func handle_ui(e):
+	if e is InputEventKey and e.pressed and not e.echo:
+		match e.keycode:
+			KEY_TAB, KEY_ESCAPE: toggle_pack()
+			KEY_H: use_kit()
+			KEY_E:
+				if not pack: interact()
+		hud.queue_redraw()
+	if (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)) and e.pressed:
+		if pack_button().has_point(e.position):
+			toggle_pack()
+			return true
+		if pack and use_button().has_point(e.position):
+			use_kit()
+			hud.queue_redraw()
+			return true
+		if not pack and nearby_action()!="" and action_button().has_point(e.position):
+			interact()
+			return true
+	return pack
+
+func chip(rect,txt):
+	hud.draw_rect(rect,Color("83ebc9"))
+	hud.draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,rect.size.y/2+8),txt,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,23,Color("102633"))
+
+func draw_supplies():
+	var mint = Color("9affdf")
+	for p in caches:
+		label_at(camera.unproject_position(pos(p,1.2))-Vector2(30,0),"GEAR",19,mint)
+	label_at(camera.unproject_position(medic.position+Vector3.UP*1.8)-Vector2(33,0),"MEDIC" if recruited else "HELP",19,mint)
+	if nearby_action()!="":
+		chip(action_button(),"[E]  "+nearby_action())
+	if pack:
+		var origin = hud.size/2
+		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("081925b8"))
+		hud.draw_rect(Rect2(origin-Vector2(295,205),Vector2(590,410)),Color("142933"))
+		var lines = ["LAST FRONTIER    /    PACK","Medkits   %d      Parts   %d      Cells   %d/3"%[kits,parts,3-boxes.size()],"Medic     "+("Following" if recruited else "Find HELP in the northwest"),"Clinic     "+("Online" if clinic else "Build at Relay with 2 parts"),"Search teal GEAR crates for kits and parts."]
+		for i in lines.size():
+			label_at(origin+Vector2(-258,-149+i*47),lines[i],22,mint if i==0 else Color.WHITE)
+		chip(use_button(),"[H]  HEAL +40" if kits and hp<100 else ("FULL HEALTH" if hp==100 else "NO MEDKITS"))
+	chip(pack_button(),"CLOSE" if pack else "PACK  [TAB]")
