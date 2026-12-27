@@ -61,3 +61,11 @@ jobs:
           name: Last-Frontier-Android
           path: build/Last-Frontier.apk
           if-no-files-found: error
+      - name: Preview actual opening frame
+        run: |
+          timeout 90 xvfb-run -a -s "-screen 0 1366x768x24" godot --audio-driver Dummy --rendering-method gl_compatibility --resolution 1280x720 --script capture.gd
+          base64 -w 3000 build/Last-Frontier.jpg | sed 's/^/FRAME:/'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gameplay
+          path: build/Last-Frontier.jpg
