@@ -40,7 +40,8 @@ func test():
 		assert(not game.clear_line(room+Vector2(1,1),room+Vector2(1,4)))
 	for destination in game.CELL_ROOMS+[game.HOME]:
 		var goal = destination if destination==game.HOME else destination+Vector2(0,-1)
-		var route = game.grid.get_point_path(Vector2i(game.player.round()),Vector2i(goal))
+		var route = game.nav.get_point_path(Vector2i(game.player.round()),Vector2i(goal))
+		game._input(finger)
 		for step in route:
 			for i in 45:
 				if game.player.distance_to(step)<.09 or game.result!="": break
@@ -49,7 +50,15 @@ func test():
 		if destination!=game.HOME:
 			assert(game.current_room==destination and not game.roofs[destination].visible)
 			assert(game.nearby_action()=="SEARCH POWER BANK")
+			game.fingers.clear()
 			game.interact()
+			game.advance_search(.5)
+			assert(game.opened==null and game.elapsed==.5)
+			game.advance_search(2.1)
+			assert(game.opened!=null)
+			game.take(0)
+			assert(game.opened!=null and game.caches[game.opened].items.size()==1)
+			game.take(-1)
 			assert(not game.boxes.has(destination+Vector2(0,-2)))
 	for roof in game.roofs.values(): assert(roof.visible)
 	print(game.result," hp=",game.hp," remaining=",game.boxes.size())
@@ -71,10 +80,14 @@ func test():
 	for room in [Vector2(6,6),Vector2(-6,-6)]:
 		g.player = room+Vector2(2,-1)
 		g._input(finger)
-		g.interact()
+		g.advance_search(3)
+		finger.position = g.loot_rect(0).get_center()
+		g._input(finger)
+		finger.position = g.action_button().get_center()
 		g.player = room+Vector2(-1,1)
 		g.interact()
-		g.interact()
+		g.advance_search(3)
+		g.take(-1)
 	assert(g.parts==2 and g.kits==2)
 	g.hp = 40
 	finger.position = g.pack_button().get_center()
@@ -105,7 +118,10 @@ func test():
 		assert(g.roofs[room].visible)
 	g.player = g.ARMORY+Vector2(0,1)
 	g.interact()
-	assert(g.unlocked and g.rifle and not g.caches.has(g.ARMORY))
+	g.advance_search(3)
+	g.take(0)
+	assert(g.unlocked and g.rifle and g.caches[g.ARMORY].items.size()==1)
+	g.opened = null
 	finger.position = g.weapon_button().get_center()
 	g._input(finger)
 	assert(not g.rifle)
@@ -124,6 +140,7 @@ func test():
 	assert(loaded.player==g.player and loaded.clock==g.clock)
 	assert(loaded.recruited and loaded.clinic and loaded.rifle)
 	assert(loaded.enemies.size()==g.enemies.size() and loaded.caches.keys()==g.caches.keys())
+	assert(loaded.caches[loaded.ARMORY].seen and loaded.caches[loaded.ARMORY].items=={"Rifle rounds":12})
 	loaded.clock = 120
 	loaded.apply_light()
 	assert(not loaded.night() and loaded.lamp.light_energy<.1)
@@ -170,5 +187,41 @@ func test():
 	fresh.auto_save = false
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(g.slot))
 	print("Truck, map, medic duty, hunger, reload and save passed")
+	var ai = load("res://main.tscn").instantiate()
+	ai.auto_save = false
+	root.add_child(ai)
+	ai.set_physics_process(false)
+	for e in ai.enemies: e.body.queue_free()
+	ai.enemies.clear()
+	assert(not ai.clear_line(Vector2(4,9.65),Vector2(4,14)))
+	ai.spawn(Vector2(4,9.65))
+	ai.player = Vector2(4,14)
+	ai.wave = 100
+	for guard in ai.guards:
+		guard.hp = 0
+		guard.down = 90
+	for i in 360:
+		ai._physics_process(1.0/60)
+		assert(not ai.inside_car(ai.enemies[0].p))
+	assert(ai.hp<100)
+	ai.enemies.clear()
+	for guard in ai.guards: guard.hp = 100
+	for i in 900: ai.defend(.033)
+	print("Visits ",ai.guards.map(func(guard):return guard.visited.size()))
+	assert(ai.guards[0].visited.size()>0)
+	ai.spawn(Vector2(10,11))
+	ai.driving = true
+	ai.player = ai.car_pos
+	for i in 55:
+		ai.travel(Vector2.RIGHT,.016)
+		assert(not ai.inside_car(ai.enemies[0].p))
+	ai.driving = false
+	ai.player = Vector2(6,5)
+	ai.interact()
+	assert(ai.searching!=null)
+	ai.shooting = true
+	ai._physics_process(.02)
+	assert(ai.searching==null and ai.opened==null)
+	print("Vehicle collision, AI and interrupted search passed")
 	print("All checks passed")
 	quit()
