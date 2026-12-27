@@ -108,5 +108,44 @@ func test():
 	loaded.spawn(loaded.player)
 	loaded._physics_process(.05)
 	assert(loaded.result=="SIGNAL LOST" and not FileAccess.file_exists(g.slot))
+	g.player = g.HOME
+	g.assign_medic()
+	assert(g.stationed)
+	g.player = g.car_pos
+	g.interact()
+	assert(g.driving and not g.hero.visible)
+	var before = g.player
+	g.travel(Vector2.RIGHT,.1)
+	assert(g.player.x>before.x and g.player==g.car_pos)
+	for i in 30: g.travel(Vector2.UP,.016)
+	assert(g.player.y>9.5)
+	g.interact()
+	assert(not g.driving and g.hero.visible)
+	g.rounds[1] = 16
+	g.reserve[1] = 3
+	g.reload_gun()
+	g.travel(Vector2.ZERO,2)
+	assert(g.rounds[1]==19 and g.reserve[1]==0)
+	g.food = 12
+	g.energy = 2
+	g.eat()
+	assert(g.food==57 and g.energy==22)
+	finger.position = g.radar_rect().get_center()
+	g._input(finger)
+	assert(g.map_open)
+	var time_before = g.clock
+	g._physics_process(.5)
+	assert(g.clock==time_before)
+	g._input(finger)
+	assert(not g.map_open)
+	g.checkpoint()
+	var fresh = load("res://main.tscn").instantiate()
+	fresh.slot = g.slot
+	root.add_child(fresh)
+	fresh.set_physics_process(false)
+	assert(fresh.car_pos==g.car_pos and fresh.stationed and fresh.rounds==g.rounds and fresh.food==57)
+	fresh.auto_save = false
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(g.slot))
+	print("Truck, map, medic duty, hunger, reload and save passed")
 	print("All checks passed")
 	quit()
