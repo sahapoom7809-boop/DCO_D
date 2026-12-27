@@ -50,7 +50,7 @@ func spawn(p):
 	enemies.append({"body":actor(p,false),"p":p,"hp":2,"delay":0.0,"target":p})
 
 func _ready():
-	grid.region = Rect2i(-24,-24,49,49)
+	grid.region = Rect2i(-200,-200,401,401)
 	grid.cell_size = Vector2.ONE
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	grid.update()
@@ -71,11 +71,12 @@ func _ready():
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 13.5
 	camera.rotation = Vector3(deg_to_rad(-46),YAW,0)
-	var road = block(self,Vector3(0,-.11,0),Vector3(68,.22,68),"404442")
+	var road = block(self,Vector3(0,-.11,0),Vector3(460,.22,460),"404442")
 	var asphalt = ShaderMaterial.new()
 	asphalt.shader = preload("res://street.gdshader")
 	road.material_override = asphalt
 	seed(741)
+	build_island()
 	for x in [-16,-6,6,16]:
 		for z in [-6,6]:
 			storefront(x,z)
@@ -102,7 +103,7 @@ func follow():
 	camera.position = pos(player,.32)+camera.basis.z*28+camera.basis.y*kick
 
 func clear_at(p):
-	return abs(p.x)<=24 and abs(p.y)<=24 and not grid.is_point_solid(Vector2i(p.round()))
+	return abs(p.x)<=200 and abs(p.y)<=200 and not grid.is_point_solid(Vector2i(p.round()))
 
 func move_actor(p,d):
 	for step in [Vector2(d.x,0),Vector2(0,d.y)]:
@@ -222,8 +223,12 @@ func _physics_process(dt):
 		hero.rotation.y = atan2(-walk.x,-walk.y)
 	notice_time -= dt
 	defend(dt)
-	if not driving and boxes.is_empty() and player.distance_to(HOME)<1.5:
-		result = "SIGNAL RESTORED"
+	if not driving and not relay_online and boxes.is_empty() and player.distance_to(HOME)<1.5:
+		relay_online = true
+		notice = "RELAY ONLINE    +3 PARTS"
+		parts += 3
+		notice_time = 4
+	region_tick(dt)
 	if cooldown<=0:
 		if shooting:
 			fire(aim_world(hud.get_local_mouse_position()-hud.size/2))
@@ -237,7 +242,7 @@ func _physics_process(dt):
 					break
 	if wave<=0 and enemies.size()<26:
 		wave = 2.7 if night() else 4.0
-		spawn([Vector2(-21,0),Vector2(21,0),Vector2(0,-15),Vector2(0,15)].pick_random())
+		spawn_local()
 	for e in enemies:
 		if inside_car(e.p):
 			e.p = outside_car(e.p)
@@ -294,13 +299,15 @@ func draw_hud():
 	var gold = Color("ffd16b")
 	var mint = Color("76d4bc")
 	var ink = Color("10212aea")
-	var target = HOME
+	var target = camp if relay_online else HOME
 	for p in boxes:
 		if target==HOME or player.distance_to(p)<player.distance_to(target):
 			target = p
-		if current_room==null:
+		if current_room==null and player.distance_to(p)<16:
 			label_at(camera.unproject_position(pos(boxes[p]+Vector2(0,3),2.6))-Vector2(40,0),"POWER",18,gold)
+	draw_camp_hint()
 	if current_room==null: label_at(camera.unproject_position(pos(HOME,1.9))-Vector2(34,0),"RELAY",21,mint)
+	if relay_online and camp==HOME: target = closest_shelter()
 	if boxes.has(target) and current_room!=boxes[target]: target = boxes[target]+Vector2(0,3.3)
 	var v = (camera.unproject_position(pos(target))-center).normalized()
 	var tip = center+v*102
@@ -312,7 +319,7 @@ func draw_hud():
 	hud.draw_rect(Rect2(42,73,226,10),Color("354448"))
 	hud.draw_rect(Rect2(42,73,2.26*hp,10),mint if grace<.5 else Color.SALMON)
 	hud.draw_rect(Rect2(hud.size.x-302,22,278,64),ink)
-	label_at(Vector2(hud.size.x-279,63),"RETURN TO RELAY" if boxes.is_empty() else "POWER CELLS   %d / 3"%(3-boxes.size()),24,tint)
+	label_at(Vector2(hud.size.x-279,63),("FIND SHELTER" if camp==HOME else "BASE  /  "+shelters[camp]) if relay_online else "RETURN TO RELAY" if boxes.is_empty() else "POWER CELLS   %d / 3"%(3-boxes.size()),24,tint)
 	for left in [true,false]:
 		var anchor = Vector2(146 if left else hud.size.x-146,hud.size.y-145)
 		for f in fingers.values():
@@ -357,9 +364,13 @@ func nearby_action():
 	if p!=null: return ("OPEN " if caches[p].seen else "SEARCH ")+caches[p].kind
 	if not recruited and medic.visible and player.distance_to(RESCUE)<2:
 		return "RESCUE"
-	if not clinic and player.distance_to(HOME)<2 and parts>=2:
+	if shelters.has(current_room) and player.distance_to(current_room)<1.15 and camp!=current_room:
+		if danger(current_room): return "CLEAR AREA FIRST"
+		return "CLAIM BASE  /  2 PARTS" if parts>=2 else "NEED 2 PARTS"
+	if not clinic and player.distance_to(camp)<2 and parts>=2:
 		return "BUILD CLINIC"
 	if player.distance_to(car_pos)<2.2: return "DRIVE"
+	if camp!=HOME and player.distance_to(camp)<1.15: return "REST AT BASE"
 	return ""
 
 func interact():
@@ -372,6 +383,13 @@ func interact():
 		begin_search(selected)
 		return
 	match nearby_action():
+		"CLAIM BASE  /  2 PARTS":
+			claim(current_room)
+		"REST AT BASE":
+			energy = 100
+			notice = "RESTED AND SAVED" if auto_save else "RESTED"
+			notice_time = 2
+			if auto_save: checkpoint()
 		"DRIVE","EXIT TRUCK":
 			driving = not driving
 			if driving: player = car_pos
@@ -389,6 +407,8 @@ func install_clinic():
 	var signpost = block(self,pos(HOME+Vector2(1.4,1),2.45),Vector3(1,.95,.2),"12634c")
 	block(signpost,Vector3.ZERO,Vector3(.72,.21,.24),"ffffff")
 	block(signpost,Vector3.ZERO,Vector3(.21,.72,.24),"ffffff")
+	clinic_sign = signpost
+	position_camp()
 
 func aid(dt):
 	if recruited and not stationed and not driving and medic.visible:
@@ -404,7 +424,7 @@ func aid(dt):
 				trail.pop_front()
 	heal_timer -= dt
 	if heal_timer<=0 and hp<100 and (clinic or medic.visible):
-		if (clinic or (stationed and medic.visible)) and player.distance_to(HOME)<3:
+		if (clinic or (stationed and medic.visible)) and player.distance_to(camp)<3:
 			hp = min(100,hp+10)
 			heal_timer = .6
 		elif recruited and medic.visible and not driving and medic.position.distance_to(hero.position)<3:
@@ -495,7 +515,7 @@ var sun
 var lamp = OmniLight3D.new()
 var clock = 160.0
 var auto_save = true
-var slot = "user://relay07.save"
+var slot = "user://island08.save"
 var save_timer = 15.0
 var save_status = "SAVE"
 
@@ -536,9 +556,9 @@ func checkpoint():
 	var foes = []
 	for e in enemies:
 		foes.append([e.p,e.hp])
-	var state = [7,player,hp,kits,parts,clinic,recruited,medic.position,trail,
+	var state = [8,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited]),loot_save()]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited]),loot_save(),camp,relay_online]
 	save_timer = 15.0
 	save_status = "SAVE FAILED"
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
@@ -555,7 +575,7 @@ func restore():
 	var file = FileAccess.open(slot,FileAccess.READ)
 	if not file: return
 	var state = file.get_var(false)
-	if not state is Array or state.size()!=20 or state[0]!=7: return
+	if not state is Array or state.size()!=22 or state[0]!=8: return
 	player = state[1]
 	hero.position = pos(player)
 	hp = state[2]
@@ -587,7 +607,10 @@ func restore():
 		enemies.back().hp = foe[1]
 	wave = state[15]
 	heal_timer = state[16]
-	if state.size()==20:
+	if state.size()==22:
+		camp = state[20]
+		relay_online = state[21]
+		position_camp()
 		var more = state[17]
 		rounds = more[0]
 		reserve = more[1]
@@ -688,7 +711,7 @@ func travel(axis,dt):
 		if axis.length()>.1:
 			energy = maxf(0,energy-dt*(2 if food<25 else .9))
 		else:
-			energy = minf(100,energy+dt*(15 if player.distance_to(HOME)<3 else 6))
+			energy = minf(100,energy+dt*(15 if player.distance_to(camp)<3 else 6))
 		var speed = 5.0 if energy>10 and food>0 else 3.1
 		player = move_actor(player,axis*dt*speed)
 		stride(hero,dt,axis.length())
@@ -706,10 +729,10 @@ func eat():
 		energy = minf(100,energy+20)
 
 func assign_medic():
-	if not recruited or driving or player.distance_to(HOME)>2.5: return
+	if not recruited or driving or player.distance_to(camp)>2.5: return
 	stationed = not stationed
 	trail.clear()
-	medic.position = pos(HOME+Vector2(-1,0) if stationed else player)
+	medic.position = pos(camp+Vector2(-1,0) if stationed else player)
 
 func radar_rect():
 	return Rect2(24,118,186,186)
@@ -758,7 +781,7 @@ func draw_extras():
 	if pack:
 		chip(meal_rect(),"[F]  EAT   x%d"%meals)
 		var title = "RESCUE MEDIC" if not recruited else "VISIT BASE ON FOOT"
-		if recruited and not driving and player.distance_to(HOME)<=2.5:
+		if recruited and not driving and player.distance_to(camp)<=2.5:
 			title = "[B]  FOLLOW" if stationed else "[B]  STAFF BASE"
 		chip(duty_rect(),title)
 		return
@@ -772,41 +795,7 @@ func draw_extras():
 	hud.draw_rect(Rect2(24,309,186,64),ink)
 	label_at(Vector2(34,334),"FOOD     %d"%food,19,mint if food>25 else Color.SALMON)
 	label_at(Vector2(34,359),"ENERGY  %d"%energy,19,mint if energy>10 else Color.SALMON)
-	if map_open:
-		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),ink)
-		label_at(hud.size/2+Vector2(-545,-215),"DISTRICT 09",31,mint)
-		label_at(hud.size/2+Vector2(-545,-166),"Tap to close  /  M",20,Color.WHITE)
-		for i in legend.size():
-			var line = hud.size/2+Vector2(356,-155+i*54)
-			hud.draw_circle(line,7,Color(legend.values()[i]))
-			label_at(line+Vector2(19,7),legend.keys()[i],21,Color.WHITE)
-	var rect = Rect2(hud.size/2-Vector2(315,315),Vector2(630,630)) if map_open else radar_rect()
-	var origin = rect.get_center()
-	var scale_px = rect.size.x/52
-	hud.draw_rect(rect,Color("142d30"))
-	for road in [-20,-11,0,11,20]:
-		for axis in [Vector2.RIGHT,Vector2.DOWN]:
-			var midpoint = origin+axis*road*scale_px
-			var span = axis.orthogonal()*25*scale_px
-			hud.draw_line(midpoint-span,midpoint+span,Color("385257"),3.7*scale_px)
-	for x in [-16,-6,6,16]:
-		for z in [-6,6]:
-			var room = Rect2(origin+(Vector2(x,z)-Vector2(3,3))*scale_px,Vector2(6,6)*scale_px)
-			hud.draw_rect(room,Color("637376"),false,scale_px)
-			hud.draw_rect(Rect2(origin+(Vector2(x,z+3)-Vector2(.65,.6))*scale_px,Vector2(1.3,1.2)*scale_px),Color("142d30"))
-	for g in guards:
-		if g.hp>0: hud.draw_circle(origin+g.p*scale_px,5 if map_open else 3,Color("98ee98"))
-	for e in enemies: hud.draw_circle(origin+e.p*scale_px,4 if map_open else 2,Color(legend.Enemy))
-	for p in boxes: hud.draw_circle(origin+p*scale_px,8 if map_open else 4,Color(legend.Cell))
-	for p in caches:
-		if caches[p].room==current_room and not boxes.has(p): hud.draw_circle(origin+p*scale_px,6 if map_open else 3,Color(legend.Gear))
-	hud.draw_circle(origin+HOME*scale_px,10 if map_open else 6,Color(legend.Relay))
-	hud.draw_circle(origin+car_pos*scale_px,7 if map_open else 4,Color(legend.Truck))
-	hud.draw_circle(origin+Vector2(medic.position.x,medic.position.z)*scale_px,6 if map_open else 3,Color(legend.Medic))
-	hud.draw_circle(origin+player*scale_px,6 if map_open else 4,Color.WHITE)
-	hud.draw_rect(rect,mint,false,2)
-
-const legend = {"You":"ffffff","Relay":"4be396","Cell":"ffcb49","Gear":"73ddea","Truck":"fa9244","Medic":"e7adff","Enemy":"ff6266"}
+	draw_island_map()
 
 func oval(parent,p,s,c):
 	var obj = block(parent,p,s,c)
@@ -844,7 +833,7 @@ func detail_truck():
 
 var scenery = {}
 func prop(p,s,c,rot=Vector3.ZERO,round_shape=false):
-	var k = c+str(round_shape)
+	var k = c+str(round_shape)+str(Vector2i(floor((p.x+24)/48),floor((p.z+24)/48)))
 	if not scenery.has(k):
 		var mm = MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -877,10 +866,6 @@ func landscape():
 				for j in range(21):
 					var point = Vector3(x+side*3.3,.11,z+randf_range(-3,3))
 					prop(point,Vector3(.34,randf_range(.22,.9),.45),["53633b","839050","3f5636"].pick_random(),Vector3.ZERO,true)
-	for i in range(-26,27,2):
-		for p in [Vector2(i,26),Vector2(i,-26),Vector2(26,i),Vector2(-26,i)]:
-			prop(pos(p,1),Vector3(.38,2,.39),"594532")
-			prop(pos(p,2.1),Vector3(2.9,randf_range(2,4),3.1),["425731","5d703d","334832"].pick_random(),Vector3.ZERO,true)
 	for i in range(1350):
 		var x = randf_range(-24,24)
 		var z = [-20,-11,0,11,20].pick_random()+randf_range(-2.4,2.4)
@@ -936,14 +921,14 @@ func storefront(x,z):
 	add_child(roof)
 	roof.position = origin
 	roofs[site] = roof
-	var paint = "af6645" if x*z>0 else "557572"
+	var paint = ["a95339","657864","c19766","597579","aa875e"][int(abs(x+z))%5]
 	var trim = "973b2a" if x*z>0 else "2a625e"
 	for i in range(-3,4):
 		for j in range(-3,4):
 			if (abs(i)==3 or abs(j)==3) and not (i==0 and j==3):
 				grid.set_point_solid(Vector2i(x+i,z+j))
 	for i in range(14):
-		prop(origin+Vector3(0,.027,-2.6+i*.4),Vector3(5.66,.05,.394),["845e42","966d4d","a47c57"][i%3] if abs(x)==6 else "706e61")
+		prop(origin+Vector3(0,.027,-2.6+i*.4),Vector3(5.66,.05,.394),["845e42","966d4d","a47c57"][i%3] if residential(site) else "706e61")
 	prop(origin+Vector3(0,1.25,-3),Vector3(6.34,2.5,.42),paint)
 	prop(origin+Vector3(-3,1.25,0),Vector3(.42,2.5,6.14),paint)
 	prop(origin+Vector3(3,.24,0),Vector3(.42,.48,6.14),paint)
@@ -982,11 +967,11 @@ func storefront(x,z):
 	light.omni_range = 4.25
 	light.light_color = Color("ffcc8a")
 	light.light_energy = 1.45
-	furnish(site,Vector2(-2,-2),"FRIDGE" if abs(x)==6 else "MEDICINE")
+	furnish(site,Vector2(-2,-2),"FRIDGE" if residential(site) else "MEDICINE")
 	furnish(site,Vector2(0,-2),"POWER BANK" if site in CELL_ROOMS else "DRAWERS")
-	furnish(site,Vector2(2,-2),"GUN LOCKER" if site==Vector2(-16,6) else "MEDICINE" if abs(x)==6 else "TOOLBOX")
-	furnish(site,Vector2(-2,1),"DRAWERS" if abs(x)==6 else "AMMO")
-	if abs(x)==6:
+	furnish(site,Vector2(2,-2),"GUN LOCKER" if site==Vector2(-16,6) else "MEDICINE" if residential(site) else "TOOLBOX")
+	furnish(site,Vector2(-2,1),"DRAWERS" if residential(site) else "AMMO")
+	if residential(site):
 		prop(origin+Vector3(.16,.065,.11),Vector3(2,.013,2.6),"704137")
 		prop(origin+Vector3(.16,.078,.11),Vector3(1.84,.013,2.42),"b48659")
 		prop(origin+Vector3(.16,.09,.11),Vector3(1.67,.013,2.24),"793c2c")
@@ -1065,7 +1050,7 @@ func defend(dt):
 				continue
 			g.hp = 100
 			g.body.visible = true
-			g.p = g.home if g.body!=medic or not recruited else HOME if stationed else player
+			g.p = g.home if g.body!=medic or not recruited else camp if stationed else player
 			g.body.position = pos(g.p)
 			g.goal = null
 			g.ammo = 12
@@ -1277,13 +1262,15 @@ func draw_search():
 		var row = loot_rect(i)
 		var key = items.keys()[i]
 		hud.draw_rect(row,Color("283c40"))
-		label_at(row.position+Vector2(20,48),"[%d]  %s   ×%d"%[i+1,key,items[key]],23,Color.WHITE)
+		item_art(row.position+Vector2(46,40),key)
+		label_at(row.position+Vector2(97,48),"[%d]  %s   ×%d"%[i+1,key,items[key]],23,Color.WHITE)
 		label_at(row.position+Vector2(470,48),"TAKE",19,Color("94eacb"))
 	chip(loot_rect(-1),"[E]   TAKE ALL")
 	chip(loot_rect(-2),"CLOSE")
 
 var nav = AStarGrid2D.new()
 var occupied = []
+var blocked_paths = {}
 var last_pose = Vector3.INF
 
 func car_distance(p):
@@ -1308,12 +1295,13 @@ func refresh_vehicle():
 	var pose = Vector3(car_pos.x,car_pos.y,truck.rotation.y)
 	if last_pose==pose: return
 	last_pose = pose
+	blocked_paths.clear()
 	if nav.region.size==Vector2i.ZERO:
 		nav.region = grid.region
 		nav.diagonal_mode = grid.diagonal_mode
 		nav.update()
-		for x in range(-24,25):
-			for y in range(-24,25):
+		for x in range(-200,201):
+			for y in range(-200,201):
 				var cell = Vector2i(x,y)
 				if grid.is_point_solid(cell): nav.set_point_solid(cell)
 	for cell in occupied: nav.set_point_solid(cell,false)
@@ -1321,7 +1309,7 @@ func refresh_vehicle():
 	for x in range(-3,4):
 		for y in range(-3,4):
 			var q = car_pos.round()+Vector2(x,y)
-			if clear_at(q) and inside_car(q,.54):
+			if clear_at(q) and inside_car(q,.35):
 				var cell = Vector2i(q)
 				nav.set_point_solid(cell)
 				occupied.append(cell)
@@ -1356,7 +1344,11 @@ func next_step(p,goal):
 		var side = -1 if local.dot(edge)<0 else 1
 		var tangent = edge.rotated(-truck.rotation.y)*side
 		return p+tangent if clear_line(p,p+tangent*.38) else p-tangent
+	if blocked_paths.has(end): return p
 	var path = nav.get_point_path(Vector2i(start),Vector2i(end))
+	if path.is_empty():
+		blocked_paths[end] = true
+		return p
 	if path.size()>1: return path[1]
 	if inside_car(goal): return outside_car(p.move_toward(goal,.65)) if car_distance(p)<.95 else p.move_toward(goal,.6)
 	return goal if p.distance_to(goal)<1.25 else p
@@ -1368,7 +1360,7 @@ func flee(g,danger,dt):
 	for angle in [0,.8,-.8,1.57,-1.57,2.3,-2.3]:
 		var step = away.rotated(angle)
 		if not clear_line(g.p,g.p+step*.93): continue
-		var score = step.dot(away)+step.dot(g.p.direction_to(HOME))*.38
+		var score = step.dot(away)+step.dot(g.p.direction_to(camp))*.38
 		if score>high:
 			best = g.p+step
 			high = score
@@ -1380,12 +1372,12 @@ func flee(g,danger,dt):
 
 func survive(g,dt):
 	if g.stock>=2 or g.ammo<=3 or g.hp<=55:
-		g.goal = HOME
+		g.goal = camp
 		g.task = "RETURN"
 	if g.goal==null:
 		var best = INF
 		for site in roofs:
-			if site in g.visited: continue
+			if blocked_paths.has(site+Vector2(-1,1)) or site==camp or site.distance_to(camp)>48 or site in g.visited: continue
 			var cost = g.p.distance_to(site)+randf_range(0,6)
 			for other in guards:
 				if other!=g and other.goal==site: cost += 30
@@ -1395,12 +1387,12 @@ func survive(g,dt):
 				g.goal = site
 				best = cost
 		if g.goal==null:
-			g.goal = HOME
+			g.goal = camp
 			g.visited.clear()
 		g.repath = 0
-	var target = g.goal if g.goal==HOME else g.goal+Vector2(-1,1)
+	var target = g.goal if g.goal==camp else g.goal+Vector2(-1,1)
 	if g.p.distance_to(target)<.56:
-		if g.goal==HOME:
+		if g.goal==camp:
 			g.task = "REST"
 			g.hp = minf(100,g.hp+dt*12)
 			g.ammo = 12
@@ -1410,16 +1402,19 @@ func survive(g,dt):
 			g.task = "SEARCH"
 		g.wait += dt
 		if g.wait>=2.4:
-			if g.goal!=HOME:
+			if g.goal!=camp:
 				g.stock += 1
 				g.visited.append(g.goal)
 			g.goal = null
 			g.wait = 0
 		return
-	g.task = "RETURN" if g.goal==HOME else "SCOUT"
+	g.task = "RETURN" if g.goal==camp else "SCOUT"
 	g.repath -= dt
 	if g.repath<=0 or g.p.distance_to(g.next)<.14:
 		g.next = next_step(g.p,target)
+		if blocked_paths.has(target) and g.goal!=camp:
+			g.goal = null
+			return
 		g.repath = .32
 	var direction = g.p.direction_to(g.next)
 	g.p = move_actor(g.p,direction*dt*2.15)
@@ -1544,3 +1539,323 @@ func draw_shots():
 				for i in 4:
 					var mark = Vector2.ONE.rotated(i*PI/2)
 					hud.draw_line(end+mark*4,end+mark*9,Color("fff1d3"),2,true)
+
+const TOWNS = [Vector2(-88,-70),Vector2(32,-116),Vector2(105,-38),Vector2(83,81),Vector2(-41,111),Vector2(-119,28)]
+const NAMES = ["CEDAR","HAVEN","QUARRY","PALMS","FIELDS","COVE"]
+var shelters = {}
+var coast = PackedVector2Array()
+var routes = []
+var highway = {}
+var camp = HOME
+var clinic_sign
+var flag = Node3D.new()
+var relay_online = false
+var sector_timer = 0.0
+var groves = []
+
+func shore(angle):
+	return 165+13*sin(angle*3+.7)+8*sin(angle*7)+5*cos(angle*11)
+
+func residential(site):
+	return abs(site.x)==6 or shelters.has(site) or site.length()>25 and int(site.x+site.y)%2==0
+
+func build_island():
+	for i in 240:
+		var angle = TAU*i/240
+		coast.append(Vector2.from_angle(angle)*shore(angle))
+	for x in range(-200,201):
+		for z in range(-200,201):
+			var p = Vector2(x,z)
+			if p.length()>shore(p.angle())-.7: grid.set_point_solid(Vector2i(x,z))
+	var ring = []
+	for i in TOWNS.size():
+		var town = TOWNS[i]
+		ring.append(town)
+		var next = TOWNS[(i+1)%6]
+		ring.append((town+next)*.56)
+		var start = [Vector2(-11,-20),Vector2(0,-20),Vector2(20,0),Vector2(11,20),Vector2(0,20),Vector2(-20,0)][i]
+		var middle = (town+start)*.5
+		var bend = (town-start).normalized().orthogonal()*13
+		make_road([start,start.lerp(middle,.56)+bend,middle,middle.lerp(town,.44)-bend,town],false)
+		var safe = town+Vector2(-8,-8)
+		shelters[safe] = NAMES[i]
+		for shift in [Vector2(-8,-8),Vector2(10,-9),Vector2(8,9),Vector2(-11,10)]:
+			var site = town+shift
+			storefront(site.x,site.y)
+		for shift in [-8,10]:
+			for j in 11:
+				prop(pos(town+Vector2(shift+j*.7-3,-3),.13),Vector3(.55,.25,.32),"88715a")
+		landmark(town,i)
+	make_road(ring,true)
+	for i in 4400:
+		var p = Vector2(randi_range(-184,184),randi_range(-184,184))
+		if maxf(abs(p.x),abs(p.y))<25 or p.length()>shore(p.angle())-6: continue
+		if highway.has(Vector2i(p)) or not clear_at(p): continue
+		var skip = false
+		for t in TOWNS:
+			if t.distance_to(p)<18: skip = true
+		if skip: continue
+		var v = randf_range(.7,1.52)
+		if i%3==0:
+			prop(pos(p,.16),Vector3(1.6,.65,1.3)*v,"71735f",Vector3(.13,p.x,.1),true)
+		elif i%3==1 or p.y<0:
+			grid.set_point_solid(Vector2i(p))
+			prop(pos(p,1.4*v),Vector3(.33,2.8,.33)*v,"543f2a")
+			var leaf = ["385539","677736","889046","294d3a"][i%4]
+			prop(pos(p,2.7*v),Vector3(2.9,2.6,2.8)*v,leaf,Vector3(0,p.x,.12),true)
+			prop(pos(p+Vector2(.62,.26),3.57*v),Vector3(2.18,2.04,2.12)*v,leaf,Vector3(.12,p.y,.1),true)
+			if i%18==0: groves.append(p)
+		else:
+			for j in 4:
+				prop(pos(p+Vector2.from_angle(j*1.5)*.4,.26),Vector3(.165,.75,.24),"979248",Vector3(.45,j*1.5,0))
+	add_child(flag)
+	block(flag,Vector3(-.85,1.53,3.48),Vector3(.067,3.06,.067),"292f2c")
+	block(flag,Vector3(-1.36,2.65,3.48),Vector3(1.04,.65,.06),"139777")
+	block(flag,Vector3(-1.37,2.65,3.52),Vector3(.43,.104,.04),"fff7c4")
+	block(flag,Vector3(-1.37,2.65,3.52),Vector3(.104,.43,.04),"fff7c4")
+	flag.visible = false
+
+func landmark(town,index):
+	var p = town+Vector2(-8,-8)
+	for side in [-1,1]:
+		for i in 5:
+			prop(pos(p+Vector2(side*(1.47+i*.65),4.12),.49),Vector3(.14,.98,.14),"785238")
+		for h in [.31,.76]:
+			prop(pos(p+Vector2(side*2.74,4.12),h),Vector3(2.8,.12,.085),"b99062")
+	for i in 2:
+		var q = p+Vector2(4.18,2-i*1.54)
+		prop(pos(q,.42),Vector3(1.02,.84,1.38),"705136")
+		prop(pos(q,.86),Vector3(1.05,.08,1.44),"b68c55")
+	for i in 9:
+		var q = town+Vector2(-15+i*.62,-5)
+		prop(pos(q,.37),Vector3(.82,.85,.83),"658042",Vector3.ZERO,true)
+		prop(pos(q,.78),Vector3(.23,.22,.23),"dfaa47",Vector3.ZERO,true)
+	var signboard = Label3D.new()
+	add_child(signboard)
+	signboard.text = NAMES[index]
+	signboard.position = pos(p+Vector2(0,3.42),2.83)
+	signboard.font_size = 66
+	signboard.pixel_size = .006
+	signboard.outline_size = 15
+	signboard.modulate = Color("fff4bd")
+	signboard.visibility_range_end = 25
+
+func make_road(points,closed):
+	var line = PackedVector2Array()
+	var count = points.size()
+	for i in (count if closed else count-1):
+		var a = points[(i-1+count)%count] if closed or i>0 else points[i]
+		var b = points[i]
+		var c = points[(i+1)%count]
+		var d = points[(i+2)%count] if closed or i+2<count else c
+		var steps = ceili(b.distance_to(c)/1.35)
+		for k in steps:
+			line.append(b.cubic_interpolate(c,a,d,float(k)/steps))
+	line.append(points[0] if closed else points.back())
+	routes.append(line)
+	var mesh = SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var run = 0.0
+	for i in line.size():
+		var pt = line[i]
+		for a in range(-4,5):
+			for b in range(-4,5): highway[Vector2i(pt.round())+Vector2i(a,b)] = true
+		if i==0: continue
+		var start = line[i-1]
+		var axis = pt-start
+		var n = axis.normalized().orthogonal()*3.15
+		for uv in [Vector2(0,0),Vector2(1,0),Vector2(0,1),Vector2(0,1),Vector2(1,0),Vector2(1,1)]:
+			mesh.set_uv(Vector2(uv.x,run+uv.y*axis.length()))
+			mesh.set_normal(Vector3.UP)
+			mesh.add_vertex(pos(start+axis*uv.y+n*(uv.x*2-1),.018+routes.size()*.001))
+		run += axis.length()
+	var road = MeshInstance3D.new()
+	road.mesh = mesh.commit()
+	var mat = ShaderMaterial.new()
+	mat.shader = preload("res://highway.gdshader")
+	road.material_override = mat
+	add_child(road)
+
+func danger(site):
+	for enemy in enemies:
+		if enemy.p.distance_to(site)<5.8: return true
+	return false
+
+func closest_shelter():
+	var found = shelters.keys()[0]
+	for p in shelters:
+		if p.distance_to(player)<found.distance_to(player): found = p
+	return found
+
+func claim(site):
+	if not shelters.has(site) or camp==site or player.distance_to(site)>1.15 or parts<2 or danger(site): return
+	parts -= 2
+	camp = site
+	position_camp()
+	if stationed: medic.position = pos(camp+Vector2(-1,0))
+	for g in guards:
+		if g.body!=medic:
+			g.goal = camp
+			g.visited.clear()
+			g.repath = 0
+	notice = "BASE  /  "+shelters[site]
+	notice_time = 3
+	if auto_save: checkpoint()
+
+func position_camp():
+	flag.visible = camp!=HOME
+	flag.position = pos(camp)
+	if clinic_sign: clinic_sign.position = pos(camp+Vector2(1.4,3.4 if camp!=HOME else 1.0),2.45)
+
+func draw_camp_hint():
+	for site in shelters:
+		if player.distance_to(site)>16: continue
+		var anchor = camera.unproject_position(pos(site+Vector2(0,3.35),3.45))
+		if current_room==site: anchor = hud.size/2+Vector2(0,-182)
+		var msg = "BASE" if camp==site else "SHELTER"
+		label_at(anchor-Vector2(50,0),msg,19,Color("9affcf") if camp==site else Color("ffe3a2"))
+		if current_room==site and camp!=site and player.distance_to(site)>1.15:
+			label_at(anchor+Vector2(-129,27),"Claim at center  /  2 parts",19,Color.WHITE)
+
+func spawn_local():
+	for i in 14:
+		var point = (player+Vector2.from_angle(randf()*TAU)*randf_range(14,20)).round()
+		if clear_at(point) and not inside_car(point) and room_at(point)==null and point.distance_to(camp)>8:
+			spawn(point)
+			break
+
+func region_tick(dt):
+	sector_timer -= dt
+	if sector_timer>0: return
+	sector_timer = 1.4
+	for enemy in enemies.duplicate():
+		if enemy.p.distance_to(player)>49:
+			enemy.body.queue_free()
+			enemies.erase(enemy)
+	if enemies.size()<6 and player.distance_to(HOME)>30: spawn_local()
+
+func draw_island_map():
+	var mid = hud.size/2
+	var rect = Rect2(mid-Vector2(334,334),Vector2(668,668)) if map_open else radar_rect()
+	var scale_px = 1.67 if map_open else 3.65
+	var origin = mid if map_open else rect.get_center()-player*scale_px
+	var cream = Color("f6dc9e")
+	var green = Color("89f2be")
+	var dark = Color("10232b")
+	if map_open:
+		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("081822f8"))
+		label_at(mid+Vector2(-603,-223),"NORTH TIDE",27,cream)
+		label_at(mid+Vector2(-603,-187),"ISLAND  /  09",17,Color("98b7ae"))
+		label_at(mid+Vector2(-603,-118),"Claim a shelter",21,Color.WHITE)
+		label_at(mid+Vector2(-603,-84),"Clear nearby infected",17,green)
+		label_at(mid+Vector2(-603,-57),"Stand inside with 2 parts",17,green)
+		label_at(mid+Vector2(-603,37),"CURRENT BASE",16,cream)
+		label_at(mid+Vector2(-603,73),shelters.get(camp,"RELAY"),25,Color.WHITE)
+		label_at(mid+Vector2(-603,240),"Tap to close   /   M",18,Color("bad1cc"))
+		var legend = {"You":"ffffff","Shelter":"ffcf70","Base":"6aedac","Power cell":"ffae3d","Truck":"fd8258","Survivor":"b399ff","Infected":"ff5c55"}
+		for i in legend.size():
+			var point = mid+Vector2(393,-149+i*49)
+			hud.draw_circle(point,6,Color(legend.values()[i]))
+			label_at(point+Vector2(19,7),legend.keys()[i],21,Color.WHITE)
+		hud.draw_rect(rect,Color("103340"))
+		for i in 16:
+			hud.draw_line(rect.position+Vector2(i*42,0),rect.position+Vector2(i*42,668),Color("254450"),1)
+			hud.draw_line(rect.position+Vector2(0,i*42),rect.position+Vector2(668,i*42),Color("254450"),1)
+		var polygon = PackedVector2Array()
+		for p in coast: polygon.append(origin+p*scale_px)
+		hud.draw_colored_polygon(polygon,Color("445846"))
+		hud.draw_polyline(polygon,Color("bcaa7b"),3,true)
+		for p in groves: hud.draw_circle(origin+p*scale_px,6,Color("273f31a6"))
+	else:
+		hud.draw_rect(rect,Color("1d3835f5"))
+	for line in routes:
+		if map_open:
+			var mapped = PackedVector2Array()
+			for p in line: mapped.append(origin+p*scale_px)
+			hud.draw_polyline(mapped,Color("25322d"),7,true)
+			hud.draw_polyline(mapped,Color("d1c393"),2.6,true)
+		else:
+			for i in range(1,line.size()):
+				var p = origin+line[i]*scale_px
+				if rect.grow(-5).has_point(p): hud.draw_line(origin+line[i-1]*scale_px,p,Color("b1a47f"),5)
+	for r in [-20,-11,0,11,20]:
+		for axis in [Vector2.DOWN,Vector2.RIGHT]:
+			var q = origin+axis*r*scale_px
+			var a = q-axis.orthogonal()*21*scale_px
+			var b = q+axis.orthogonal()*21*scale_px
+			if rect.intersects(Rect2(a,b-a).abs().grow(1)):
+				hud.draw_line(a.clamp(rect.position,rect.end),b.clamp(rect.position,rect.end),Color("97a191"),2 if map_open else 4)
+	for p in roofs:
+		var q = origin+p*scale_px
+		if not rect.grow(-10).has_point(q): continue
+		hud.draw_rect(Rect2(q-Vector2.ONE*2.7*scale_px,Vector2.ONE*5.4*scale_px),Color("6c7665"))
+		if shelters.has(p):
+			var color = green if p==camp else cream
+			hud.draw_rect(Rect2(q-Vector2(5,3),Vector2(10,9)),color)
+			hud.draw_colored_polygon(PackedVector2Array([q+Vector2(-8,-3),q+Vector2(0,-10),q+Vector2(8,-3)]),color)
+			if map_open: label_at(q-Vector2(26,16),shelters[p],16,color)
+	for e in enemies: pin(rect,origin,e.p,scale_px,"ff5c55",3)
+	for g in guards:
+		if g.hp>0: pin(rect,origin,g.p,scale_px,"b399ff",4)
+	for p in boxes: pin(rect,origin,p,scale_px,"ffae3d",4)
+	pin(rect,origin,HOME,scale_px,"6aedac",4)
+	pin(rect,origin,camp,scale_px,"6aedac",6)
+	pin(rect,origin,car_pos,scale_px,"fd8258",4)
+	pin(rect,origin,player,scale_px,"ffffff",5)
+	hud.draw_rect(rect,Color("95bfae"),false,1.5)
+	if map_open: label_at(mid+Vector2(-36,49),"RELAY",16,green)
+
+func pin(rect,origin,p,s,c,r):
+	var q = origin+p*s
+	if rect.grow(-r).has_point(q):
+		hud.draw_circle(q,r+1.5,Color("152528"))
+		hud.draw_circle(q,r,Color(c))
+
+func item_art(center,key):
+	hud.draw_set_transform(center)
+	var cream = Color("f5e6bf")
+	var gold = Color("ffbe58")
+	var dark = Color("152325")
+	var edge = Color("c5d2c8")
+	hud.draw_rect(Rect2(-34,-33,68,66),Color("172a2d"))
+	hud.draw_rect(Rect2(-34,-33,68,66),Color("627670"),false,1)
+	hud.draw_circle(Vector2(3,5),25,Color("0a161886"))
+	match key:
+		"Power cell":
+			for x in [-12,5]: hud.draw_rect(Rect2(x,-24,8,6),edge)
+			hud.draw_rect(Rect2(-20,-19,40,39),Color("566b69"))
+			hud.draw_rect(Rect2(-20,-19,40,8),gold)
+			hud.draw_rect(Rect2(-17,-9,34,25),dark)
+			hud.draw_colored_polygon(PackedVector2Array([Vector2(2,-8),Vector2(-9,5),Vector2(-1,5),Vector2(-4,15),Vector2(9,1),Vector2(1,1)]),gold)
+			for i in 3: hud.draw_rect(Rect2(-14+i*5,-16,3,3),dark)
+		"Parts":
+			for i in 8:
+				var axis = Vector2.RIGHT.rotated(i*PI/4)
+				hud.draw_line(axis*14,axis*23,edge,8,true)
+			hud.draw_arc(Vector2.ZERO,13,0,TAU,32,Color("9aafaf"),10,true)
+			hud.draw_line(Vector2(-14,16),Vector2(14,-12),gold,6,true)
+			hud.draw_arc(Vector2(14,-12),7,-.38,4.1,18,gold,5,true)
+		"Food":
+			hud.draw_rect(Rect2(-15,-20,30,41),edge)
+			hud.draw_rect(Rect2(-15,-15,30,31),Color("bf552e"))
+			hud.draw_rect(Rect2(-15,3,30,10),cream)
+			hud.draw_circle(Vector2(0,-5),6,Color("ffb457"))
+			hud.draw_line(Vector2(0,-9),Vector2(5,-14),Color("91ae59"),4)
+		"Medkit":
+			hud.draw_rect(Rect2(-10,-21,20,11),edge,false,4)
+			hud.draw_rect(Rect2(-23,-13,46,32),Color("be4e42"))
+			hud.draw_rect(Rect2(-4,-9,8,24),cream)
+			hud.draw_rect(Rect2(-12,-1,24,8),cream)
+		"Rifle":
+			hud.draw_line(Vector2(-26,15),Vector2(27,-14),edge,4,true)
+			hud.draw_line(Vector2(-24,15),Vector2(-11,8),Color("b87e42"),11,true)
+			hud.draw_line(Vector2(-8,6),Vector2(12,-5),Color("708783"),9,true)
+			hud.draw_line(Vector2(4,1),Vector2(10,13),edge,6,true)
+			hud.draw_line(Vector2(-9,-3),Vector2(4,-10),gold,4,true)
+		_:
+			var h = 29 if key=="Rifle rounds" else 19
+			for x in [-13,0,13]:
+				hud.draw_rect(Rect2(x-4,19-h,8,h),gold)
+				hud.draw_rect(Rect2(x-5,16,10,4),cream)
+				hud.draw_colored_polygon(PackedVector2Array([Vector2(x-4,19-h),Vector2(x,8-h),Vector2(x+4,19-h)]),Color("c77a49"))
+	hud.draw_set_transform(Vector2.ZERO)
