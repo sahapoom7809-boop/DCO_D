@@ -5,6 +5,7 @@ func _initialize():
 
 func test():
 	var game = load("res://main.tscn").instantiate()
+	game.auto_save = false
 	root.add_child(game)
 	game.set_physics_process(false)
 	var finger = InputEventScreenTouch.new()
@@ -41,6 +42,7 @@ func test():
 	assert(game.result=="SIGNAL RESTORED")
 	game.queue_free()
 	var g = load("res://main.tscn").instantiate()
+	g.auto_save = false
 	root.add_child(g)
 	g.set_physics_process(false)
 	finger.position = g.action_button().get_center()
@@ -69,4 +71,42 @@ func test():
 	g.aid(1)
 	assert(g.recruited and g.hp==95)
 	print("Loot, touch inventory, clinic and medic passed")
+	assert(g.grid.region.size==Vector2i(49,49))
+	for x in [-16,16]:
+		for z in [-6,6]:
+			var route = g.grid.get_point_path(Vector2i(g.HOME),Vector2i(x,z))
+			assert(route.size()>1)
+			assert(not g.clear_at(Vector2(x,z+3)))
+	g.player = Vector2(-11,6)
+	for i in range(50):
+		g.player = g.move_actor(g.player,Vector2(-.1,0))
+	assert(g.player.distance_to(g.ARMORY)<.1)
+	g.interact()
+	assert(g.unlocked and g.rifle and not g.caches.has(g.ARMORY))
+	finger.position = g.weapon_button().get_center()
+	g._input(finger)
+	assert(not g.rifle)
+	g.equip(true)
+	g.clock = 220.0
+	g.apply_light()
+	assert(g.night() and g.lamp.light_energy>1)
+	g.slot = "user://test-only.save"
+	g.checkpoint()
+	g.checkpoint()
+	assert(g.save_status=="SAVED")
+	var loaded = load("res://main.tscn").instantiate()
+	loaded.slot = g.slot
+	root.add_child(loaded)
+	loaded.set_physics_process(false)
+	assert(loaded.player==g.player and loaded.clock==g.clock)
+	assert(loaded.recruited and loaded.clinic and loaded.rifle)
+	assert(loaded.enemies.size()==g.enemies.size() and loaded.caches.keys()==g.caches.keys())
+	loaded.clock = 120
+	loaded.apply_light()
+	assert(not loaded.night() and loaded.lamp.light_energy<.1)
+	loaded.hp = 10
+	loaded.spawn(loaded.player)
+	loaded._physics_process(.05)
+	assert(loaded.result=="SIGNAL LOST" and not FileAccess.file_exists(g.slot))
+	print("All checks passed")
 	quit()
