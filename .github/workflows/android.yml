@@ -31,7 +31,7 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           dest="$HOME/.local/share/godot/export_templates/$VERSION.stable"
           mkdir -p "$dest" "$HOME/.config/godot" "$HOME/.android"
-          unzip -jo "$templates" templates/android_debug.apk -d "$dest"
+          unzip -jo "$templates" templates/android_debug.apk templates/android_release.apk templates/android_source.zip -d "$dest"
           "$JAVA_HOME_17_X64/bin/keytool" -genkeypair -noprompt -keystore "$HOME/.android/relay-debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           cat > "$HOME/.config/godot/editor_settings-4.5.tres" <<CFG
           [gd_resource type="EditorSettings" format=3]
@@ -50,7 +50,7 @@ jobs:
           timeout 45 godot --headless --script smoke.gd 2>&1 | tee "$RUNNER_TEMP/test.log"
           grep -q 'All checks passed' "$RUNNER_TEMP/test.log"
           ! grep -q 'SCRIPT ERROR' "$RUNNER_TEMP/test.log" || exit 1
-          godot --headless --export-debug Android build/Last-Frontier.apk
+          godot --headless --verbose --export-debug Android build/Last-Frontier.apk
           test -s build/Last-Frontier.apk
       - uses: actions/upload-artifact@v4
         with:
