@@ -49,6 +49,15 @@ func actor(p,ally):
 		block(n,Vector3(0,1.43,-.07),Vector3(.52,.15,.6),"193948")
 		block(n,Vector3(.23,.98,-.63),Vector3(.17,.19,1.05),"17202a")
 		block(n,Vector3(0,.78,.28),Vector3(.43,.5,.23),"835637")
+	for side in [-1,1]:
+		block(n,Vector3(.105*side,1.23,-.22),Vector3(.07,.065,.04),"102434" if ally else "ffc766")
+		block(n,Vector3(.16*side,.10,-.05),Vector3(.245,.19,.42),"141d24")
+	block(n,Vector3(0,.56,0),Vector3(.61,.12,.43),"453c34")
+	if ally:
+		block(n,Vector3(0,.88,-.215),Vector3(.44,.29,.06),"244554")
+	else:
+		n.rotation.x = -.18
+		block(n,Vector3(.1,1.39,0),Vector3(.25,.08,.4),"525747")
 	return n
 
 func spawn(p):
@@ -107,6 +116,7 @@ func _ready():
 		boxes[p] = crate
 	hero = actor(player,true)
 	setup_supplies()
+	make_truck()
 	setup_district()
 	for p in [Vector2(-11,2),Vector2(11,5),Vector2(2,-9),Vector2(-4,11),Vector2(0,0),Vector2(7,-11)]:
 		spawn(p)
@@ -166,7 +176,12 @@ func aim_world(v):
 	return Vector2(v.x,v.y/0.857).normalized()
 
 func fire(direction):
-	var distance = 14.0 if rifle else 10.0
+	if driving or loading>0: return
+	if rounds[int(rifle)]<=0 and reserve[int(rifle)]>0:
+		reload_gun()
+		return
+	var melee = rounds[int(rifle)]==0
+	var distance = 1.65 if melee else (14.0 if rifle else 10.0)
 	var victim = null
 	for enemy in enemies:
 		var delta_p = enemy.p-player
@@ -185,7 +200,7 @@ func fire(direction):
 			distance = length_p
 	if victim:
 		direction = player.direction_to(victim.p)
-		victim.hp -= 2 if rifle else 1
+		victim.hp -= 2 if rifle or melee else 1
 		if victim.hp<=0:
 			victim.body.queue_free()
 			enemies.erase(victim)
@@ -198,11 +213,12 @@ func fire(direction):
 				break
 	hero.rotation.y = atan2(-direction.x,-direction.y)
 	trace = player+direction*distance
-	beam = .075
-	cooldown = .36 if rifle else .22
+	if not melee: rounds[int(rifle)] -= 1
+	beam = 0 if melee else .075
+	cooldown = .7 if melee else (.36 if rifle else .22)
 
 func _physics_process(dt):
-	if pack: return
+	if pack or map_open: return
 	if result!="":
 		return
 	clock = fmod(clock+dt,240.0)
@@ -212,17 +228,17 @@ func _physics_process(dt):
 	beam -= dt
 	wave -= dt
 	var walk = stick(true)+Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
-	player = move_actor(player,walk.limit_length()*dt*5)
+	travel(walk.limit_length(),dt)
 	hero.position = pos(player)
 	aid(dt)
 	follow()
 	if walk.length()>.1 and cooldown<0:
 		hero.rotation.y = atan2(-walk.x,-walk.y)
 	for p in boxes.keys():
-		if player.distance_to(p)<1.35:
+		if not driving and player.distance_to(p)<1.35:
 			boxes[p].queue_free()
 			boxes.erase(p)
-	if boxes.is_empty() and player.distance_to(HOME)<1.5:
+	if not driving and boxes.is_empty() and player.distance_to(HOME)<1.5:
 		result = "SIGNAL RESTORED"
 	if cooldown<=0:
 		if shooting:
@@ -248,9 +264,10 @@ func _physics_process(dt):
 		if e.p.distance_to(player)>.8:
 			e.p = move_actor(e.p,axis*dt*1.85)
 			e.body.position = pos(e.p)
+			stride(e.body,dt,axis.length())
 			e.body.rotation.y = atan2(-axis.x,-axis.y)
 		elif grace<=0 and result=="":
-			hp -= 10
+			hp -= 4 if driving else 10
 			grace = .75
 			if hp<=0:
 				result = "SIGNAL LOST"
@@ -299,7 +316,9 @@ func draw_hud():
 		hud.draw_arc(anchor,83,0,TAU,64,Color("ffffff99"),3,true)
 		hud.draw_circle(anchor+stick(left)*65,33,Color("ffffff45"))
 		label_at(anchor+Vector2(-30,7),"MOVE" if left else "FIRE",19,Color.WHITE)
-	if result=="": draw_supplies()
+	if result=="":
+		draw_supplies()
+		draw_extras()
 	if result!="":
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),ink)
 		hud.draw_string(ThemeDB.fallback_font,center-Vector2(300,24),result,HORIZONTAL_ALIGNMENT_CENTER,600,48,tint)
@@ -326,6 +345,7 @@ func setup_supplies():
 		caches[p] = chest
 
 func nearby_action():
+	if driving: return "EXIT TRUCK"
 	for p in caches:
 		if player.distance_to(p)<2:
 			return "TAKE RIFLE" if p==ARMORY else "SEARCH"
@@ -333,10 +353,15 @@ func nearby_action():
 		return "RESCUE"
 	if not clinic and player.distance_to(HOME)<2 and parts>=2:
 		return "BUILD CLINIC"
+	if player.distance_to(car_pos)<2.2: return "DRIVE"
 	return ""
 
 func interact():
 	match nearby_action():
+		"DRIVE","EXIT TRUCK":
+			driving = not driving
+			if driving: player = car_pos
+			sync_car()
 		"SEARCH", "TAKE RIFLE":
 			for p in caches.keys():
 				if player.distance_to(p)<2:
@@ -346,6 +371,9 @@ func interact():
 						unlocked = true
 						equip(true)
 					kits += 1
+					meals += 1
+					reserve[0] += 12
+					reserve[1] += 8
 					parts += 1
 					break
 		"RESCUE":
@@ -362,7 +390,7 @@ func install_clinic():
 	block(signpost,Vector3.ZERO,Vector3(.21,.72,.24),"ffffff")
 
 func aid(dt):
-	if recruited:
+	if recruited and not stationed and not driving:
 		var here = Vector2(medic.position.x,medic.position.z)
 		if trail.is_empty() or trail.back().distance_to(player)>.35:
 			trail.append(player)
@@ -375,10 +403,10 @@ func aid(dt):
 				trail.pop_front()
 	heal_timer -= dt
 	if heal_timer<=0 and hp<100:
-		if clinic and player.distance_to(HOME)<3:
+		if (clinic or stationed) and player.distance_to(HOME)<3:
 			hp = min(100,hp+10)
 			heal_timer = .6
-		elif recruited and medic.position.distance_to(hero.position)<3:
+		elif recruited and not driving and medic.position.distance_to(hero.position)<3:
 			hp = min(100,hp+5)
 			heal_timer = 3
 
@@ -404,6 +432,7 @@ func action_button():
 	return Rect2(Vector2(hud.size.x/2-145,hud.size.y-112),Vector2(290,82))
 
 func handle_ui(e):
+	if extra_input(e): return true
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_1: equip(false)
@@ -448,7 +477,7 @@ func draw_supplies():
 		var origin = hud.size/2
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("081925b8"))
 		hud.draw_rect(Rect2(origin-Vector2(295,205),Vector2(590,410)),Color("142933"))
-		var lines = ["LAST FRONTIER    /    PACK","Medkits   %d      Parts   %d      Cells   %d/3"%[kits,parts,3-boxes.size()],"Medic     "+("Following" if recruited else "Find HELP in the northwest"),"Clinic     "+("Online" if clinic else "Build at Relay with 2 parts"),"Rifle equipped [2]" if rifle else ("Pistol [1]   /   Rifle [2]" if unlocked else "Rifle at west depot   /   west of Relay")]
+		var lines = ["LAST FRONTIER    /    PACK","Medkits   %d      Parts   %d      Cells   %d/3"%[kits,parts,3-boxes.size()],"Medic     "+("At base" if stationed else "Following" if recruited else "Find HELP in the northwest"),"Clinic     "+("Online" if clinic else "Build at Relay with 2 parts"),"Rifle equipped [2]" if rifle else ("Pistol [1]   /   Rifle [2]" if unlocked else "Rifle at west depot   /   west of Relay")]
 		for i in lines.size():
 			label_at(origin+Vector2(-258,-149+i*47),lines[i],22,mint if i==0 else Color.WHITE)
 		chip(use_button(),"[H]  HEAL +40" if kits and hp<100 else ("FULL HEALTH" if hp==100 else "NO MEDKITS"))
@@ -476,7 +505,7 @@ func save_button():
 	return Rect2(hud.size/2+Vector2(13,83),Vector2(251,77))
 
 func equip(use_rifle):
-	if use_rifle and not unlocked: return
+	if loading>0 or (use_rifle and not unlocked): return
 	rifle = use_rifle
 	var weapon = hero.get_child(7)
 	weapon.scale.z = 1.35 if rifle else .52
@@ -520,7 +549,8 @@ func checkpoint():
 	for e in enemies:
 		foes.append([e.p,e.hp])
 	var state = [3,player,hp,kits,parts,clinic,recruited,medic.position,trail,
-		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer]
+		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed]]
 	save_timer = 15.0
 	save_status = "SAVE FAILED"
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
@@ -537,7 +567,7 @@ func restore():
 	var file = FileAccess.open(slot,FileAccess.READ)
 	if not file: return
 	var state = file.get_var(false)
-	if not state is Array or state.size()!=17 or state[0]!=3: return
+	if not state is Array or state.size() not in [17,18] or state[0]!=3: return
 	player = state[1]
 	hero.position = pos(player)
 	hp = state[2]
@@ -565,3 +595,204 @@ func restore():
 		enemies.back().hp = foe[1]
 	wave = state[15]
 	heal_timer = state[16]
+	if state.size()==18:
+		var more = state[17]
+		rounds = more[0]
+		reserve = more[1]
+		car_pos = more[2]
+		driving = more[3]
+		truck.rotation.y = more[4]
+		food = more[5]
+		energy = more[6]
+		meals = more[7]
+		stationed = more[8]
+		sync_car()
+
+var rounds = [12,20]
+var reserve = [48,40]
+var loading = 0.0
+var truck = Node3D.new()
+var car_pos = Vector2(4,11)
+var driving = false
+var food = 100.0
+var energy = 100.0
+var meals = 2
+var stationed = false
+var map_open = false
+
+func reload_gun():
+	var index = int(rifle)
+	if not driving and loading<=0 and rounds[index]<[12,20][index] and reserve[index]>0:
+		loading = 1.6 if rifle else 1.1
+
+func make_truck():
+	add_child(truck)
+	truck.position = pos(car_pos)
+	truck.rotation.y = -PI/2
+	block(truck,Vector3(0,.48,0),Vector3(1.46,.53,2.86),"bd5826")
+	block(truck,Vector3(0,1,-.28),Vector3(1.34,.6,1.22),"1e3942")
+	block(truck,Vector3(0,1.34,-.28),Vector3(1.43,.13,1.27),"e68a48")
+	block(truck,Vector3(0,.78,.89),Vector3(1.18,.1,.94),"343334")
+	for side in [-1,1]:
+		block(truck,Vector3(side*.52,.56,-1.44),Vector3(.31,.21,.06),"fff3b2")
+		block(truck,Vector3(side*.66,.91,.85),Vector3(.12,.33,1.13),"bb5021")
+		for z in [-.92,.92]:
+			block(truck,Vector3(side*.73,.31,z),Vector3(.23,.59,.65),"192228")
+			block(truck,Vector3(side*.85,.31,z),Vector3(.035,.29,.29),"889293")
+	block(medic,Vector3(0,1.52,0),Vector3(.12,.05,.37),"ffffff")
+	block(medic,Vector3(0,1.52,0),Vector3(.37,.05,.12),"ffffff")
+
+func sync_car():
+	truck.position = pos(car_pos)
+	hero.visible = not driving
+	medic.visible = not (driving and recruited and not stationed)
+	if recruited and not stationed and not driving:
+		trail.clear()
+		medic.position = pos(player)
+	hero.position = pos(player)
+
+func stride(body,dt,speed):
+	var phase = body.get_meta("gait",0.0)+dt*speed*9
+	body.set_meta("gait",phase)
+	for i in [0,2]:
+		body.get_child(i).rotation.x = sin(phase)*speed*(.52 if i==0 else -.52)
+
+func travel(axis,dt):
+	if loading>0:
+		loading -= dt
+		if loading<=0:
+			var index = int(rifle)
+			var amount = min(reserve[index],[12,20][index]-rounds[index])
+			rounds[index] += amount
+			reserve[index] -= amount
+	food = maxf(0,food-dt*.42)
+	if driving:
+		if axis.length()>.1:
+			truck.rotation.y = atan2(-axis.x,-axis.y)
+			for step in [Vector2(axis.x,0),Vector2(0,axis.y)]:
+				var dest = player+step*dt*10
+				if road_clear(dest): player = dest
+		car_pos = player
+		truck.position = pos(player)
+		if recruited and not stationed: medic.position = pos(player)
+	else:
+		if axis.length()>.1:
+			energy = maxf(0,energy-dt*(2 if food<25 else .9))
+		else:
+			energy = minf(100,energy+dt*(15 if player.distance_to(HOME)<3 else 6))
+		var speed = 5.0 if energy>10 and food>0 else 3.1
+		player = move_actor(player,axis*dt*speed)
+		stride(hero,dt,axis.length())
+
+func road_clear(point):
+	for x in [-1.22,0,1.22]:
+		for y in [-1.22,0,1.22]:
+			if not clear_at(point+Vector2(x,y)): return false
+	return true
+
+func eat():
+	if meals>0 and food<100:
+		meals -= 1
+		food = minf(100,food+45)
+		energy = minf(100,energy+20)
+
+func assign_medic():
+	if not recruited or driving or player.distance_to(HOME)>2.5: return
+	stationed = not stationed
+	trail.clear()
+	medic.position = pos(HOME+Vector2(-1,0) if stationed else player)
+
+func radar_rect():
+	return Rect2(24,118,186,186)
+
+func reload_rect():
+	return Rect2(hud.size.x-270,194,246,72)
+
+func meal_rect():
+	return Rect2(hud.size/2+Vector2(-265,221),Vector2(248,72))
+
+func duty_rect():
+	return Rect2(hud.size/2+Vector2(10,221),Vector2(285,72))
+
+func toggle_map():
+	map_open = not map_open
+	fingers.clear()
+	shooting = false
+	hud.queue_redraw()
+
+func extra_input(e):
+	var tap = (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)) and e.pressed
+	var key = e.keycode if e is InputEventKey and e.pressed and not e.echo else 0
+	if map_open:
+		if tap or key in [KEY_ESCAPE,KEY_M]: toggle_map()
+		return true
+	if not pack and (key==KEY_M or (tap and radar_rect().has_point(e.position))):
+		toggle_map()
+		return true
+	if pack:
+		if key==KEY_F or (tap and meal_rect().has_point(e.position)):
+			eat()
+			hud.queue_redraw()
+			return true
+		if key==KEY_B or (tap and duty_rect().has_point(e.position)):
+			assign_medic()
+			hud.queue_redraw()
+			return true
+	elif key==KEY_R or (tap and reload_rect().has_point(e.position)):
+		reload_gun()
+		return true
+	return false
+
+func draw_extras():
+	var ink = Color("10212aef")
+	var mint = Color("87f0cf")
+	if pack:
+		chip(meal_rect(),"[F]  EAT   x%d"%meals)
+		var title = "RESCUE MEDIC" if not recruited else "VISIT BASE ON FOOT"
+		if recruited and not driving and player.distance_to(HOME)<=2.5:
+			title = "[B]  FOLLOW" if stationed else "[B]  STAFF BASE"
+		chip(duty_rect(),title)
+		return
+	if not driving:
+		var index = int(rifle)
+		var status = "RELOADING" if loading>0 else "[R]   %d  /  %d"%[rounds[index],reserve[index]]
+		chip(reload_rect(),"MELEE" if rounds[index]+reserve[index]==0 else status)
+		label_at(camera.unproject_position(pos(car_pos,1.95))-Vector2(34,0),"TRUCK",20,mint)
+	else:
+		label_at(hud.size/2+Vector2(-68,85),"DRIVING",22,mint)
+	hud.draw_rect(Rect2(24,309,186,64),ink)
+	label_at(Vector2(34,334),"FOOD     %d"%food,19,mint if food>25 else Color.SALMON)
+	label_at(Vector2(34,359),"ENERGY  %d"%energy,19,mint if energy>10 else Color.SALMON)
+	if map_open:
+		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),ink)
+		label_at(hud.size/2+Vector2(-545,-215),"DISTRICT 09",31,mint)
+		label_at(hud.size/2+Vector2(-545,-166),"Tap to close  /  M",20,Color.WHITE)
+		for i in legend.size():
+			var line = hud.size/2+Vector2(356,-155+i*54)
+			hud.draw_circle(line,7,Color(legend.values()[i]))
+			label_at(line+Vector2(19,7),legend.keys()[i],21,Color.WHITE)
+	var rect = Rect2(hud.size/2-Vector2(315,315),Vector2(630,630)) if map_open else radar_rect()
+	var origin = rect.get_center()
+	var scale_px = rect.size.x/52
+	hud.draw_rect(rect,Color("142d30"))
+	for road in [-20,-11,0,11,20]:
+		for axis in [Vector2.RIGHT,Vector2.DOWN]:
+			var midpoint = origin+axis*road*scale_px
+			var span = axis.orthogonal()*25*scale_px
+			hud.draw_line(midpoint-span,midpoint+span,Color("385257"),3.7*scale_px)
+	for x in [-16,-6,6,16]:
+		for z in [-6,6]:
+			var room = Rect2(origin+(Vector2(x,z)-Vector2(3,3))*scale_px,Vector2(6,6)*scale_px)
+			hud.draw_rect(room,Color("637376"),abs(x)==6,-1.0 if abs(x)==6 else scale_px)
+			if abs(x)==16:
+				hud.draw_rect(Rect2(origin+(Vector2(x-sign(x)*3,z)-Vector2(.6,1.5))*scale_px,Vector2(1.2,3)*scale_px),Color("142d30"))
+	for e in enemies: hud.draw_circle(origin+e.p*scale_px,4 if map_open else 2,Color(legend.Enemy))
+	for p in boxes: hud.draw_circle(origin+p*scale_px,8 if map_open else 4,Color(legend.Cell))
+	for p in caches: hud.draw_circle(origin+p*scale_px,6 if map_open else 3,Color(legend.Gear))
+	hud.draw_circle(origin+HOME*scale_px,10 if map_open else 6,Color(legend.Relay))
+	hud.draw_circle(origin+car_pos*scale_px,7 if map_open else 4,Color(legend.Truck))
+	hud.draw_circle(origin+Vector2(medic.position.x,medic.position.z)*scale_px,6 if map_open else 3,Color(legend.Medic))
+	hud.draw_circle(origin+player*scale_px,6 if map_open else 4,Color.WHITE)
+	hud.draw_rect(rect,mint,false,2)
+
+const legend = {"You":"ffffff","Relay":"4be396","Cell":"ffcb49","Gear":"73ddea","Truck":"fa9244","Medic":"e7adff","Enemy":"ff6266"}
