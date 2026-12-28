@@ -83,6 +83,7 @@ func test():
 		g.advance_search(3)
 		finger.position = g.loot_rect(0).get_center()
 		g._input(finger)
+		g._input(finger)
 		finger.position = g.action_button().get_center()
 		g.player = room+Vector2(-1,1)
 		g.interact()
@@ -260,6 +261,24 @@ func test():
 	finger.position = ai.fort_rect(6).get_center()
 	ai._input(finger)
 	assert(not ai.managing and ai.energy==100)
+	assert(ai.ui_font.has_char(0x0e01))
+	assert(ai.thai("[E]  REPAIR GATE / 3 PARTS")=="[E]  ซ่อมประตู  /  อะไหล่ 3 ชิ้น")
+	ai.gear.Helmet = 1
+	ai.gear.Vest = 1
+	ai.toggle_pack()
+	ai.drop_slot(8,32)
+	ai.drop_slot(9,33)
+	assert(ai.protection()==3)
+	finger.position = ai.bag_rect(6).get_center()
+	ai._input(finger)
+	finger.position = ai.bag_rect(16).get_center()
+	finger.pressed = false
+	ai._input(finger)
+	assert(ai.stash.Parts==42 and ai.parts==0)
+	ai.drop_slot(16,10)
+	assert(ai.stash.is_empty() and ai.parts==42 and ai.pockets[10]=="Parts")
+	ai.deposit("Parts")
+	ai.toggle_pack()
 	ai.slot = "user://island-test.save"
 	ai.checkpoint()
 	var reload_game = load("res://main.tscn").instantiate()
@@ -268,6 +287,7 @@ func test():
 	reload_game.auto_save = false
 	assert(reload_game.camp==ai.camp and reload_game.flag.visible)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ai.slot))
+	assert(reload_game.protection()==3 and reload_game.stash.Parts==42 and reload_game.pockets[10]=="Parts")
 	assert(reload_game.level(4)==3 and reload_game.level(0)==1)
 	for p in ai.shelters: assert(reload_game.clear_at(ai.gate(p)))
 	print("All compounds, repairs, claims, production, touch UI and restore passed")
