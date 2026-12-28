@@ -22,25 +22,40 @@ func capture():
 	scene.set_physics_process(false)
 	for enemy in scene.enemies: enemy.body.queue_free()
 	scene.enemies.clear()
-	var p = scene.SITES[0]
-	scene.player = scene.gate(p)+Vector2.DOWN
-	scene.parts = 28
-	scene.interact()
-	scene.player = p+Vector2(0,1)
+	for g in scene.guards:
+		g.body.visible = false
+	scene.clock = 151
+	scene.apply_light()
+	scene.player = Vector2(-4.6,10.92)
 	scene.hero.position = scene.pos(scene.player)
+	scene.hero.rotation.y = -2.43
+	scene.stride(scene.hero,.16,.88)
+	scene.animate_player(.2,.88)
+	scene.view_mode = 1
 	scene.follow()
-	scene.interact()
-	for k in [0,1,2,1]: scene.improve(k)
-	for i in 112: scene.defend(.05)
-	scene.notice_time = 0
-	scene.camera.size = 11.6
-	scene.hud.queue_redraw()
-	await frame("FRAME")
-	scene.camera.position = scene.pos(scene.guards[4].p,.69)+scene.camera.basis.z*28
-	scene.camera.size = 5.8
 	scene.hud.queue_redraw()
 	await frame("ROOM")
-	scene.team_open = true
+	for location in [Vector2(18,4),Vector2(-8,7),Vector2(4,7),Vector2(-14,-8)]:
+		scene.player = location
+		scene.follow()
+		scene.interact()
+		scene.advance_search(4)
+		scene.take(-1)
+	scene.player = Vector2(-4.6,10.92)
+	scene.hero.position = scene.pos(scene.player)
+	scene.follow()
+	scene.notice_time = 0
+	scene.stride(scene.hero,0,0)
+	scene.spawn(scene.player+Vector2(1.44,.25))
+	scene.spawn(scene.player+Vector2(3.1,-.52))
+	for e in scene.enemies: e.body.rotation.y = 1.35
+	scene.choose_weapon("Bat")
+	scene.fire(Vector2(1,.14))
+	scene.animate_player(.306,0)
 	scene.hud.queue_redraw()
+	await frame("FRAME")
+	scene.animate_player(.6,0)
+	scene.toggle_pack()
+	scene.selection = scene.pockets.find("Bat")
 	await frame("MAP")
 	quit()
