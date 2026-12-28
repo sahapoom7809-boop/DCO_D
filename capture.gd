@@ -20,36 +20,27 @@ func capture():
 	scene.auto_save = false
 	root.add_child(scene)
 	scene.set_physics_process(false)
-	scene.player = Vector2(-18,7)
-	scene.hero.position = scene.pos(scene.player)
-	scene.follow()
-	scene.parts = 7
-	scene.kits = 3
-	scene.unlocked = true
-	scene.gear.Vest = 1
-	scene.activate_slot(9)
-	scene.interact()
-	scene.advance_search(3)
-	scene.selection = 16
-	scene.hud.queue_redraw()
-	await frame("ROOM")
-	scene.opened = null
-	var p = scene.SITES[2]
+	for enemy in scene.enemies: enemy.body.queue_free()
+	scene.enemies.clear()
+	var p = scene.SITES[0]
 	scene.player = scene.gate(p)+Vector2.DOWN
-	scene.hero.position = scene.pos(scene.player)
-	scene.parts = 40
-	scene.follow()
-	scene.hud.queue_redraw()
+	scene.parts = 28
 	scene.interact()
-	scene.player = p
+	scene.player = p+Vector2(0,1)
 	scene.hero.position = scene.pos(scene.player)
 	scene.follow()
 	scene.interact()
-	for k in [0,2,1,5,3,4,0,1,2,2]: scene.improve(k)
+	for k in [0,1,2,1]: scene.improve(k)
+	for i in 112: scene.defend(.05)
 	scene.notice_time = 0
-	scene.camera.size = 24
+	scene.camera.size = 11.6
 	scene.hud.queue_redraw()
 	await frame("FRAME")
-	scene.interact()
+	scene.camera.position = scene.pos(scene.guards[4].p,.69)+scene.camera.basis.z*28
+	scene.camera.size = 5.8
+	scene.hud.queue_redraw()
+	await frame("ROOM")
+	scene.team_open = true
+	scene.hud.queue_redraw()
 	await frame("MAP")
 	quit()
