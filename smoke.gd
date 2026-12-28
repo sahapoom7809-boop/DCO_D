@@ -168,6 +168,10 @@ func test():
 	assert(g.recruited and g.hp==95)
 	print("Loot, touch inventory, clinic and medic passed")
 	assert(g.grid.region.size==Vector2i(401,401))
+	# Keep the doorway fixture clear of actors. Crowd collision has its own test.
+	for person in g.guards:
+		person.p = g.HOME+Vector2(person.id-3,7)
+		person.body.position = g.pos(person.p)
 	for room in g.roofs:
 		g.player = room+Vector2(0,4)
 		for step in 40: g.player = g.move_actor(g.player,Vector2(0,-.1))
@@ -386,7 +390,7 @@ func test():
 	assert(patient.active and patient.life.job==0 and patient.hp>56)
 	assert(tired.active and tired.life.job==6 and tired.life.energy>17)
 	var start_food = village.meals
-	for i in 300: village.defend(.05)
+	for i in 375: village.defend(.05)
 	assert(village.meals>start_food and farmer.life.work>0)
 	for k in [2,3,4,5,7,8]:
 		for member in village.guards:
@@ -561,7 +565,37 @@ func test():
 		assert(trip.clear_at(ally.p) and not trip.inside_car(ally.p))
 	assert(ally.p.distance_to(trip.player)<1.5)
 	trip.give_order(ally,"scout")
-	trip.slot = "user://solo15-test.save"
+	# Progress survives a real input choice and reload.
+	assert(trip.xp.size()==5 and trip.xp[4]>=28)
+	var ids = {}
+	for entry in trip.people:
+		assert(not ids.has(entry.face))
+		ids[entry.face] = true
+	for person in trip.guards:
+		var face = person.body.get_node("Head").mesh
+		assert(face!=trip.hero.get_node("Head").mesh)
+		assert(face.surface_get_array_len(0)>1000)
+	trip.skills.award(trip,3,56)
+	assert(trip.rank_of(trip.xp[3])==7)
+	key.keycode = KEY_C
+	trip._input(key)
+	finger.position = trip.skills.toggle_rect(trip).get_center()
+	trip._input(finger)
+	assert(trip.skills.shown)
+	finger.position = trip.skills.row(trip,3).get_center()
+	trip._input(finger)
+	finger.position = trip.skills.select_rect(trip,0).get_center()
+	trip._input(finger)
+	assert(trip.skills.branches[3]==1)
+	key.keycode = KEY_E
+	trip._input(key)
+	assert(trip.skills.branches[3]==1)
+	key.keycode = KEY_RIGHT
+	trip._input(key)
+	assert(trip.skills.page==1)
+	key.keycode = KEY_C
+	trip._input(key)
+	trip.slot = "user://solo16-test.save"
 	trip.checkpoint()
 	var replay = load("res://main.tscn").instantiate()
 	replay.slot = trip.slot
@@ -570,6 +604,7 @@ func test():
 	assert(not replay.journey.choosing and replay.people==trip.people)
 	assert(replay.members().size()==7 and replay.guards[0].order=="scout" and replay.guards[1].order=="wait")
 	assert(replay.SITES==trip.SITES)
+	assert(replay.xp==trip.xp and replay.skills.branches==trip.skills.branches)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(trip.slot))
 	print("Character selection, seven dialogues, needs, recruitment, commands and resume passed")
 	for base in trip.SITES:
@@ -589,5 +624,48 @@ func test():
 			var target = trip.open_spot(focus+Vector2(0,2),focus)
 			assert(not trip.nav.get_point_path(origin,Vector2i(target)).is_empty())
 	print("All six compounds with full facilities have reachable entrances, interior doors and work positions")
+	# Large deltas, moving targets, door jambs and turning the vehicle.
+	var w = replay
+	w.set_physics_process(false)
+	w.enemies.clear()
+	for walker in w.guards:
+		walker.p = Vector2(-7+walker.id,17)
+		walker.in_car = false
+	w.player = Vector2(0,14)
+	w.car_pos = Vector2(4,11)
+	w.truck.rotation.y = -PI/2
+	w.refresh_vehicle()
+	w.spawn(Vector2(2,14))
+	var zombie = w.enemies[0]
+	var stop = w.move_actor(w.player,Vector2(12,0))
+	assert(stop.x<1.4 and stop.x>1.2 and stop.distance_to(zombie.p)>=.62)
+	for i in 30:
+		zombie.p = w.move_actor(zombie.p,zombie.p.direction_to(w.player)*.1,zombie.body)
+		assert(zombie.p.distance_to(w.player)>=.619)
+	var buddy = w.guards[0]
+	buddy.p = Vector2(0,16)
+	assert(w.move_actor(w.player,Vector2(0,6)).y<15.4)
+	w.move_member(buddy,Vector2(0,-.75))
+	assert(buddy.p.y>=w.player.y+.62)
+	assert(w.move_actor(Vector2(0,11),Vector2(12,0)).x<2.13)
+	assert(w.move_actor(Vector2(4,14),Vector2(0,-8)).y>12.2)
+	assert(w.move_actor(Vector2(-5,11),Vector2(0,-6)).y>9.8)
+	assert(w.rocks.size()>100)
+	for rock in w.rocks:
+		assert(not w.clear_at(rock[0]))
+		assert(not w.truck_clear(rock[0],.65,false))
+		assert(w.move_actor(rock[0]-Vector2(3,0),Vector2(6,0)).x<rock[0].x)
+	w.driving = true
+	w.car_pos = Vector2(0,19)
+	w.player = w.car_pos
+	zombie.p = Vector2(5,19)
+	w.travel(Vector2.RIGHT,1.)
+	assert(w.car_pos.x>2.8 and w.car_pos.x<3.11 and zombie.p==Vector2(5,19))
+	assert(not w.inside_car(zombie.p))
+	buddy.p = w.car_pos+Vector2(0,1.4)
+	w.drive_step(Vector2.UP,.05)
+	assert(w.truck_clear(w.player,w.truck.rotation.y))
+	assert(buddy.p.distance_to(w.car_pos)>1.3)
+	print("Distinct meshes, skill choices, crowd, wall, rock and vehicle sweeps passed")
 	print("All checks passed")
 	quit()

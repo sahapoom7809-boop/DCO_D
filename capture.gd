@@ -48,7 +48,18 @@ func capture():
 	scene.journey.answer(scene,0)
 	await frame("ORDERS")
 	scene.journey.close(scene)
+	scene.team_open = true
+	scene.skills.shown = true
+	scene.hud.queue_redraw()
+	await frame("STATS")
+	scene.team_open = false
 	scene.hud.visible = false
+	scene.camera.rotation = Vector3(0,0,0)
+	scene.camera.position = scene.hero.position+Vector3(0,1.54,1.76)
+	scene.camera.size = .66
+	scene.hero.rotation.y = PI+.16
+	await frame("FACE")
+	scene.camera.rotation = Vector3(deg_to_rad(-46),scene.YAW,0)
 	scene.owned.append_array(["Axe","Rifle","Pistol"])
 	scene.choose_weapon("Axe")
 	g.body.visible = false

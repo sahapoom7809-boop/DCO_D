@@ -141,7 +141,8 @@ func decorate(w,i,t):
 				var timber = w.drum(yard,Vector3((j%3-1)*.59,.32+(j/3)*.55,0),.28,3.9,"593728")
 				timber.rotation.x = PI/2
 				w.drum(timber,Vector3(0,1.96,0),.226,.05,"d4a369")
-			for j in 5: occupy(w,p[1]+Vector2(5,j))
+			for col in [4,5]:
+				for j in range(-1,4): occupy(w,p[1]+Vector2(col,j))
 		1:
 			var pad = anchor(w,t+Vector2(11,-2))
 			w.drum(pad,Vector3.ZERO,3.16,.019,"455859")
@@ -161,7 +162,7 @@ func decorate(w,i,t):
 				w.block(van,Vector3(x,.92,0),Vector3(.09,.23,3.7),"bd4433")
 				for z in [-1.1,1.77]:w.drum(van,Vector3(.93*x,.42,z),.42,.25,"282727").rotation.z=PI/2
 			for x in range(-1,2):
-				for z in range(-1,3):occupy(w,t+Vector2(x-5,z-7))
+				for z in range(-2,4):occupy(w,t+Vector2(x-5,z-7))
 		2:
 			for n in 3:
 				var pt = t+Vector2(16,-9+n*4)
@@ -173,6 +174,7 @@ func decorate(w,i,t):
 					for z in range(-1,2):occupy(w,pt+Vector2(x,z))
 			for n in 11:
 				var pt=t+Vector2(7+cos(n*2.4)*1.76,6+sin(n*2.4)*.76)
+				w.obstacle(pt,maxf(.59,(.8+n*.097)*.5))
 				w.prop(w.pos(pt,.43),Vector3(1.18,.8+n*.097,1.13),"74695d",Vector3(.3,n,.64),true)
 				occupy(w,pt)
 		3:
@@ -193,7 +195,7 @@ func decorate(w,i,t):
 			var mill = anchor(w,t+Vector2(-6,11))
 			w.drum(mill,Vector3(0,2.6,0),1.12,5.2,"b6a07d",.51)
 			w.drum(mill,Vector3(0,5.5,0),.87,.81,"964432",.035)
-			for x in [-1,0,1]:occupy(w,t+Vector2(x-6,11))
+			w.obstacle(t+Vector2(-6,11),1.12)
 			var rotor = Node3D.new()
 			mill.add_child(rotor)
 			rotor.position = Vector3(0,4.38,1.15)

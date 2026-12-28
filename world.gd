@@ -44,8 +44,11 @@ func actor(p,ally,id=-1):
 	add_child(n)
 	n.position = pos(p)
 	var jacket = people[id].coat if ally else ["7e4031","493930","5b6548","815337"].pick_random()
-	var skin = ["ce9067","ac7050","d59b75","b57950"][(run_seed+id)%4] if ally else "989477"
-	tailor.outfit(n,jacket,skin,ally,id,people[id].look if ally else 0)
+	var face_id = people[id].face if ally else posmod(roundi(p.x+7*p.y),12)
+	var skin = tailor.cast.SKIN[face_id] if ally else "898671"
+	tailor.outfit(n,jacket,skin,ally,id,people[id].look if ally else 0,face_id)
+	n.scale.x = tailor.cast.BUILD[face_id]
+	n.scale.z = .94
 	if ally:
 		n.scale.y = people[id].height
 		n.set_meta("survivor_id",id)
@@ -57,6 +60,8 @@ func actor(p,ally,id=-1):
 	return n
 
 func spawn(p):
+	p = free_place(p)
+	if p==null: return
 	enemies.append({"body":actor(p,false),"p":p,"hp":2,"delay":0.0,"target":p})
 
 var journey = preload("res://journey.gd").new()
@@ -130,6 +135,7 @@ func _ready():
 		begin_world(resume)
 
 func begin_world(resume):
+	xp = skills.initial(people[0])
 	player = origins[0]
 	RESCUE = origins[4]
 	hero = actor(player,true,0)
@@ -150,12 +156,28 @@ func begin_world(resume):
 		notice = people[0].name+"  •  "+HERO_TALENTS[people[0].perk][0]
 		notice_time = 4
 	else: restore(resume)
+	reseat()
 	setup_effects()
 	refresh_vehicle()
 	apply_light()
 	setup_blades()
 	choose_weapon(selected)
 	follow()
+
+func reseat():
+	# Only repair invalid placements after loading, spawning or construction.
+	if not driving:
+		var spawn_at = free_place(player,hero)
+		if spawn_at!=null:
+			player = spawn_at
+			hero.position = pos(player)
+	for a in guards+enemies:
+		if a.hp<=0 or a.get("in_car",false): continue
+		var q = free_place(a.p,a.body)
+		if q!=null and q!=a.p:
+			a.p = q
+			a.body.position = pos(q)
+			if a.has("life"): end_shift(a)
 
 func follow():
 	update_roofs()
@@ -167,11 +189,122 @@ func follow():
 func clear_at(p):
 	return abs(p.x)<=200 and abs(p.y)<=200 and not grid.is_point_solid(Vector2i(p.round()))
 
-func move_actor(p,d):
-	for step in [Vector2(d.x,0),Vector2(0,d.y)]:
-		if clear_at(p+step) and not inside_car(p+step):
-			p += step
+const RADIUS = .31
+const SPACE2 = .3844
+const TRUCK_HALF = Vector2(.95,1.6)
+var rocks = []
+
+# Register every touched cell for A*, body sweeps and line-of-sight.
+func obstacle(center,radius):
+	for x in range(floori(center.x-radius-.5),ceili(center.x+radius+.5)+1):
+		for y in range(floori(center.y-radius-.5),ceili(center.y+radius+.5)+1):
+			var delta = ((Vector2(x,y)-center).abs()-Vector2(.5,.5)).max(Vector2.ZERO)
+			if delta.length_squared()<radius*radius: grid.set_point_solid(Vector2i(x,y))
+
+func floor_clear(p):
+	if not clear_at(p) or inside_car(p): return false
+	var cell = Vector2i(p.round())
+	var offset = p-Vector2(cell)
+	var dx = 1 if offset.x>0 else -1
+	var dy = 1 if offset.y>0 else -1
+	var gap = Vector2(.5,.5)-offset.abs()
+	if gap.x<RADIUS and grid.is_point_solid(cell+Vector2i(dx,0)): return false
+	if gap.y<RADIUS and grid.is_point_solid(cell+Vector2i(0,dy)): return false
+	return gap.length_squared()>=RADIUS*RADIUS or not grid.is_point_solid(cell+Vector2i(dx,dy))
+
+func occupied_by_actor(q,body):
+	if body!=hero and not driving and q.distance_squared_to(player)<SPACE2: return true
+	for g in guards:
+		if g.body!=body and not g.in_car and g.hp>0 and q.distance_squared_to(g.p)<SPACE2: return true
+	for e in enemies:
+		if e.body!=body and e.hp>0 and q.distance_squared_to(e.p)<SPACE2: return true
+	return false
+
+func free_place(p,body=null):
+	if floor_clear(p) and not occupied_by_actor(p,body): return p
+	for ring in range(1,18):
+		for index in 16:
+			var q = p+Vector2.from_angle(index*TAU/16)*ring*.34
+			if floor_clear(q) and not occupied_by_actor(q,body): return q
+	return null
+
+func move_actor(p,d,body=null):
+	if body==null: body = hero
+	var steps = maxi(1,ceili(d.length()/.085))
+	var step = d/steps
+	for i in steps:
+		var q = p+step
+		if floor_clear(q) and not occupied_by_actor(q,body):
+			p = q
+			continue
+		# Slide along a wall without letting a diagonal step cut a corner.
+		var before = p
+		for delta in [Vector2(step.x,0),Vector2(0,step.y)]:
+			q = p+delta
+			if delta!=Vector2.ZERO and floor_clear(q) and not occupied_by_actor(q,body): p = q
+		if p==before:
+			if body==hero or d.is_zero_approx(): break
+			# Detour around a stopped companion. Never displace another body.
+			var side = step.orthogonal()
+			for delta in [side,-side]:
+				q = p+delta
+				if floor_clear(q) and not occupied_by_actor(q,body):
+					p = q
+					break
+			if p==before: break
 	return p
+
+# Separating axes of an oriented vehicle and the unit squares of the map.
+func truck_clear(point,yaw,actors=true):
+	var c = absf(cos(yaw))
+	var s = absf(sin(yaw))
+	var bound = Vector2(c*.95+s*1.6,s*.95+c*1.6)+Vector2(.5,.5)
+	var local_bound = TRUCK_HALF+Vector2.ONE*(c+s)*.5
+	for x in range(ceili(point.x-bound.x),floori(point.x+bound.x)+1):
+		for y in range(ceili(point.y-bound.y),floori(point.y+bound.y)+1):
+			if not grid.region.has_point(Vector2i(x,y)): return false
+			if not grid.is_point_solid(Vector2i(x,y)): continue
+			var v = (Vector2(x,y)-point).rotated(yaw).abs()
+			if v.x<local_bound.x and v.y<local_bound.y: return false
+	if actors:
+		for e in enemies:
+			if vehicle_gap(e.p,point,yaw)<RADIUS: return false
+		for g in guards:
+			if g.hp>0 and not g.in_car and vehicle_gap(g.p,point,yaw)<RADIUS: return false
+	return true
+
+func vehicle_gap(p,center,yaw):
+	return ((p-center).rotated(yaw).abs()-TRUCK_HALF).max(Vector2.ZERO).length()
+
+func drive_step(axis,dt):
+	var yaw = truck.rotation.y
+	var desired = atan2(-axis.x,-axis.y)
+	var turn = angle_difference(yaw,desired)
+	# Reverse instead of spinning the long end through an adjacent obstacle.
+	if absf(turn)>PI*.5: turn = angle_difference(yaw,desired+PI)
+	var count = maxi(1,ceili(maxf(absf(turn)*1.9,dt*axis.length()*10)/.08))
+	for i in count:
+		var angle = yaw+turn/count
+		if truck_clear(player,angle): yaw = angle
+		var target = player+axis*(dt*10/count)
+		if truck_clear(target,yaw): player = target
+	truck.rotation.y = yaw
+
+func door_point(body):
+	for y in [0.,.68,-.68,1.36,-1.36]:
+		for x in [1.34,-1.34]:
+			var q = car_pos+Vector2(x,y).rotated(-truck.rotation.y)
+			if floor_clear(q) and not occupied_by_actor(q,body): return q
+	for y in [2.,-2.]:
+		var q = car_pos+Vector2(0,y).rotated(-truck.rotation.y)
+		if floor_clear(q) and not occupied_by_actor(q,body): return q
+	return null
+
+func can_board(p):
+	if inside_car(p): return true
+	var q = (p-car_pos).rotated(truck.rotation.y)
+	var edge = q.clamp(-TRUCK_HALF,TRUCK_HALF)
+	return clear_line(p,car_pos+edge.rotated(-truck.rotation.y))
 
 func stick(left):
 	for f in fingers.values():
@@ -241,10 +374,10 @@ func fire(direction):
 			victim = enemy
 			distance = length_p
 	if victim:
-		xp[0] += 1
+		skills.award(self,0,1)
 		direction = player.direction_to(victim.p)
 		victim.stagger = .13
-		victim.hp -= 2 if rifle else 1
+		victim.hp -= (2 if rifle else 1)+int(skills.branches[0]==1)
 		if victim.hp<=0:
 			collapse(victim.body,direction)
 			enemies.erase(victim)
@@ -324,10 +457,6 @@ func _physics_process(dt):
 		wave = 2.7 if night() else 4.0
 		spawn_local()
 	for e in enemies:
-		if inside_car(e.p):
-			e.p = outside_car(e.p)
-			e.body.position = pos(e.p)
-			e.delay = 0
 		if e.get("stagger",0)>0:
 			e.stagger -= dt
 			e.body.rotation.x = -.22+e.stagger*2.7
@@ -344,7 +473,7 @@ func _physics_process(dt):
 			e.delay = .32
 		var axis = e.p.direction_to(e.target)
 		if not (driving and prey==null and car_distance(e.p)<.48) and (e.p.distance_to(focus)>.82 or not clear_line(e.p,focus)):
-			e.p = move_actor(e.p,axis*dt*1.85)
+			e.p = move_actor(e.p,axis*dt*1.85,e.body)
 			e.body.position = pos(e.p)
 			stride(e.body,dt,axis.length())
 			e.body.rotation.y = atan2(-axis.x,-axis.y)
@@ -355,7 +484,7 @@ func _physics_process(dt):
 			if prey==null:
 				if grace<=0 and result=="":
 					searching = null
-					hp -= 4 if driving else 10-protection()-(2 if talent(3) else 0)
+					hp -= 4 if driving else maxi(1,10-protection()-(2 if talent(3) else 0)-3*int(skills.branches[3]==2))
 					grace = .75
 					if hp<=0: result = "SIGNAL LOST"
 				continue
@@ -475,7 +604,7 @@ func nearby_action():
 			return "CLEAR AREA FIRST" if danger(site) else "CLAIM BASE"
 	if camp==HOME and not clinic and player.distance_to(camp)<2 and parts>=2:
 		return "BUILD CLINIC"
-	if player.distance_to(car_pos)<2.2: return "DRIVE"
+	if player.distance_to(car_pos)<2.2 and can_board(player): return "DRIVE"
 	var people_here = near_people()
 	if not people_here.is_empty(): return "คุยกับ "+people_here[0].title
 	return ""
@@ -501,9 +630,15 @@ func interact():
 		var action when action.begins_with("REPAIR GATE"):
 			repair(closest_shelter())
 		"DRIVE","EXIT TRUCK":
+			if driving:
+				var door = door_point(hero)
+				if door==null:
+					notice = "ประตูถูกขวาง • ขยับรถก่อน"
+					notice_time = 2.5
+					return
+				player = door
+			else: player = car_pos
 			driving = not driving
-			if driving: player = car_pos
-			else: player = outside_car(car_pos)
 			sync_car()
 		var action when action.begins_with("คุยกับ "):
 			journey.open(self,near_people()[0])
@@ -679,7 +814,7 @@ func checkpoint():
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches],run_seed]
 	save_timer = 15.0
 	save_status = "SAVE FAILED"
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
@@ -736,6 +871,8 @@ func restore(state):
 		pockets = state[24][2]
 		stash = state[24][3]
 		xp = state[24][4]
+		while xp.size()<5: xp.append(0)
+		if state[24].size()>10: skills.branches = state[24][10]
 		owned = state[24][5]
 		selected = state[24][6]
 		preferred = state[24][7]
@@ -769,6 +906,7 @@ func restore(state):
 			g.ammo = entry[4]
 			g.visited = entry[5]
 			g.life = entry[6]
+			skills.seed_member(g)
 			g.home = entry[7]
 			g.next = g.p
 			if entry.size()>=16:
@@ -779,7 +917,7 @@ func restore(state):
 				g.goal = entry[12]
 				g.wait = entry[13]
 				g.event_time = entry[14]
-				g.in_car = entry[15] and driving
+				g.in_car = entry[15]
 				if entry.size()>16: g.encounter = entry[16]
 			else:
 				g.joined = g.body!=medic or recruited
@@ -828,13 +966,14 @@ func sync_car():
 	truck.position = pos(car_pos)
 	hero.visible = not driving
 	for g in guards:
-		if driving and g.order=="follow" and g.hp>0 and g.p.distance_to(car_pos)<6 and room_at(g.p)==null and clear_line(g.p,outside_car(g.p.move_toward(car_pos,5.0))):
+		if driving and g.order=="follow" and g.hp>0 and g.p.distance_to(car_pos)<6 and room_at(g.p)==null and can_board(g.p):
 			g.in_car = true
 			g.body.visible = false
 		elif not driving and g.in_car:
+			var exit_point = door_point(g.body)
+			if exit_point==null: continue
 			g.in_car = false
-			var exit_point = player+Vector2.from_angle(g.id*2.4)*1.2
-			g.p = exit_point if clear_at(exit_point) and not inside_car(exit_point) and clear_line(player,exit_point) else player
+			g.p = exit_point
 			g.body.visible = g.hp>0
 			g.body.position = pos(g.p)
 	hero.position = pos(player)
@@ -872,7 +1011,42 @@ func shamble(body,phase,strike):
 		var reach = .42+.097*sin(t+side*1.5)+.195*push
 		bend_arm(body,j,Vector3(side*.317,1.208+push*.152,-.246),Vector3(side*.203,1.212+.088*cos(t+side)+push*.255,-reach))
 
+var walking = Vector2.ZERO
+
+func move_member(g,d):
+	var old = g.p
+	g.p = move_actor(old,d,g.body)
+	g.life.run = minf(56,g.life.run+old.distance_to(g.p)*.056)
+
+func make_way(g,dt):
+	if driving or walking.length_squared()<.01 or g.active or g.need=="med": return false
+	if g.get("sidestep",0)>0:
+		g.sidestep -= dt
+		var old = g.p
+		move_member(g,g.evade*minf(dt*4.8,.26))
+		g.body.position = pos(g.p)
+		if g.p!=old: return true
+		g.sidestep = 0
+	var to = g.p-player
+	var dir = walking.normalized()
+	if to.length_squared()>2.25 or to.dot(dir)<.01 or absf(dir.cross(to))>.8 or not clear_line(g.p,player): return false
+	var lateral = dir.orthogonal()
+	if lateral.dot(to)<0: lateral = -lateral
+	for v in [lateral,-lateral,dir]:
+		var d = v*minf(dt*4.5,.26)
+		if not floor_clear(g.p+v*.21) or occupied_by_actor(g.p+d,g.body): continue
+		move_member(g,d)
+		g.body.position = pos(g.p)
+		g.repath = 0
+		g.task = "หลบทาง"
+		g.sidestep = .26
+		g.evade = v
+		stride(g.body,dt,.9)
+		return true
+	return false
+
 func travel(axis,dt):
+	walking = axis
 	if loading>0:
 		loading -= dt
 		if loading<=0:
@@ -883,30 +1057,28 @@ func travel(axis,dt):
 	food = maxf(0,food-dt*.42)
 	if driving:
 		if axis.length()>.1:
-			truck.rotation.y = atan2(-axis.x,-axis.y)
-			for step in [Vector2(axis.x,0),Vector2(0,axis.y)]:
-				var dest = player+step*dt*10
-				if road_clear(dest): player = dest
+			drive_step(axis,dt)
 		car_pos = player
 		refresh_vehicle()
 		truck.position = pos(player)
 		for g in guards:
 			if g.in_car: g.p = player
 	else:
-		if axis.length()>.1:
-			xp[2] += dt*.28
-			energy = maxf(0,energy-dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2])))
-		elif swing_time<=0:
+		if axis.length()<=.1 and swing_time<=0:
 			energy = minf(100,energy+dt*(15 if player.distance_to(camp)<3 else 7)*(1.4 if talent(5) else 1.0))
 		var speed = (5.0 if energy>10 and food>0 else 3.1)*(1.16 if talent(0) else 1.0)
+		if skills.branches[2]==1: speed *= 1.12
+		var before = player
 		player = move_actor(player,axis*dt*speed)
-		stride(hero,dt,axis.length())
+		var meters = before.distance_to(player)
+		if meters>.001:
+			skills.award(self,2,meters*.056)
+			if skills.branches[2]!=2:
+				energy = maxf(0,energy-dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2])))
+		stride(hero,dt,axis.length() if meters>.001 else 0.)
 
 func road_clear(point):
-	for x in [-1.22,0,1.22]:
-		for y in [-1.22,0,1.22]:
-			if not clear_at(point+Vector2(x,y)) or room_at(point+Vector2(x,y))!=null: return false
-	return true
+	return room_at(point)==null and truck_clear(point,-PI/2,false)
 
 func eat():
 	if meals>0 and food<100:
@@ -1039,6 +1211,7 @@ func landscape():
 		for z in [-6,6]:
 			for side in [-1,1]:
 				var base = Vector3(x+side*3.27,0,z-2.43)
+				obstacle(Vector2(base.x,base.z),.15)
 				prop(base+Vector3.UP*1.46,Vector3(.24,2.96,.26),"594532")
 				for i in range(13):
 					var v = Vector3(randf_range(-1,1),randf_range(-.5,1),randf_range(-1,1))
@@ -1053,6 +1226,7 @@ func landscape():
 		prop(point,Vector3(randf_range(.032,.16),.014,randf_range(.061,.25)),["766649","b29c68","4c493e","736f60"].pick_random(),Vector3(0,randf()*PI,0))
 	for x in [-2.22,2.22]:
 		var pole = Vector3(x,0,8.36)
+		obstacle(Vector2(x,8.36),.13)
 		prop(pole+Vector3.UP*1.75,Vector3(.087,3.5,.087),"303e40")
 		prop(pole+Vector3.UP*.34,Vector3(.2,.68,.2),"364143")
 		prop(pole+Vector3(0,3.51,.42),Vector3(.088,.09,.93),"364143")
@@ -1251,6 +1425,7 @@ func add_guard(point,title,existing=null):
 	init_member(guards.back(),guards.size()-1)
 
 func defend(dt):
+	if not driving and guards.any(func(g):return g.in_car): sync_car()
 	for g in guards:
 		g.beam -= dt
 		g.hit -= dt
@@ -1265,14 +1440,16 @@ func defend(dt):
 				continue
 			g.hp = 100
 			g.body.visible = true
-			g.p = camp if g.order=="base" and camp!=HOME else g.watch if g.joined else g.home
+			var recovery = free_place(camp if g.order=="base" and camp!=HOME else g.watch if g.joined else g.home,g.body)
+			if recovery==null:
+				g.hp = 0
+				g.body.visible = false
+				continue
+			g.p = recovery
 			g.body.position = pos(g.p)
 			g.goal = null
 			g.ammo = 12
 
-		if inside_car(g.p):
-			g.p = outside_car(g.p)
-			g.body.position = pos(g.p)
 		var foe = null
 		var reach = 9.6 if g.bio.perk==4 else 6.8
 		for e in enemies:
@@ -1290,6 +1467,21 @@ func defend(dt):
 		if not g.active or g.life.job==8:
 			var draw_gun = (foe!=null and (g.ammo>0 or g.body==medic)) or g.beam>-.46 and g.fire>0 and g.aim!=g.home
 			combat_pose(g.body,draw_gun,dt)
+		if foe!=null and g.body!=medic and g.ammo==0 and reach<1.13:
+			g.task = "สวนกลับ"
+			g.body.rotation.y = atan2(g.p.x-foe.p.x,g.p.y-foe.p.y)
+			if g.fire<=0:
+				g.fire = .85*(1.-.05*rank_of(g.life.fight))
+				g.life.fight = mini(56,g.life.fight+1)
+				g.punch = .22
+				foe.hp -= 1
+				foe.stagger = .25
+				if foe.hp<=0:
+					collapse(foe.body,g.p.direction_to(foe.p))
+					enemies.erase(foe)
+			g.punch = maxf(0,g.get("punch",0.)-dt)
+			bend_arm(g.body,1,Vector3(.29,1.27,-.25),Vector3(.14,1.32,-.32-.38*sin(g.punch*PI/.22)))
+			continue
 		if foe!=null and g.body!=medic and g.ammo==0 and reach>2.5:
 			orders(g,dt)
 			continue
@@ -1301,7 +1493,7 @@ func defend(dt):
 			g.body.rotation.y = atan2(-aim.x,-aim.y)
 			if g.fire<=0:
 				g.fire = (.84 if g.body!=medic else 1.25)*(1.0-.05*rank_of(g.life.shots))*(.72 if g.bio.perk==0 else 1.0)
-				g.life.shots += 1
+				g.life.shots = mini(56,g.life.shots+1)
 				g.beam = .115
 				g.aim = foe.p
 				if g.body!=medic: g.ammo -= 1
@@ -1360,7 +1552,7 @@ func loot_save():
 func begin_search(p):
 	searching = p
 	elapsed = 0
-	duration = {"DRAWERS":1.5,"POWER BANK":2.5,"GUN LOCKER":3.0}.get(caches[p].kind,2.0)*(1.0-.065*rank_of(xp[1]))*(.74 if talent(1) else 1.0)
+	duration = {"DRAWERS":1.5,"POWER BANK":2.5,"GUN LOCKER":3.0}.get(caches[p].kind,2.0)*(1.0-.065*rank_of(xp[1]))*(.74 if talent(1) else 1.0)*(.75 if skills.branches[1]==1 else 1.)
 	if caches[p].seen: advance_search(duration)
 
 func advance_search(dt):
@@ -1374,7 +1566,8 @@ func advance_search(dt):
 	opened = searching
 	searching = null
 	if not caches[opened].seen:
-		xp[1] += 1
+		skills.award(self,1,1)
+		if skills.branches[1]==2: caches[opened].items.Parts = caches[opened].items.get("Parts",0)+1
 		open_drawer(opened)
 		caches[opened].seen = true
 	fingers.clear()
@@ -1423,17 +1616,16 @@ var blocked_paths = {}
 var last_pose = Vector3.INF
 
 func car_distance(p):
-	var local = (p-car_pos).rotated(truck.rotation.y).abs()-Vector2(.87,1.56)
-	return Vector2(maxf(local.x,0),maxf(local.y,0)).length()
+	return vehicle_gap(p,car_pos,truck.rotation.y)
 
-func inside_car(p,padding=.23):
+func inside_car(p,padding=RADIUS):
 	return car_distance(p)<padding
 
 func outside_car(p):
 	var v = (p-car_pos).rotated(truck.rotation.y)
 	var sx = 1 if v.x>=0 else -1
 	var sy = 1 if v.y>=0 else -1
-	var exits = [Vector2(sx*1.21,v.y),Vector2(v.x,sy*1.91),Vector2(-sx*1.21,v.y),Vector2(v.x,-sy*1.91)]
+	var exits = [Vector2(sx*1.34,v.y),Vector2(v.x,sy*2.0),Vector2(-sx*1.34,v.y),Vector2(v.x,-sy*2.0)]
 	exits.sort_custom(func(a,b):return a.distance_squared_to(v)<b.distance_squared_to(v))
 	for side in exits:
 		var q = car_pos+side.rotated(-truck.rotation.y)
@@ -1462,11 +1654,6 @@ func refresh_vehicle():
 				var cell = Vector2i(q)
 				nav.set_point_solid(cell)
 				occupied.append(cell)
-	for enemy in enemies:
-		if inside_car(enemy.p):
-			enemy.p = outside_car(enemy.p)
-			enemy.body.position = pos(enemy.p)
-			enemy.delay = 0
 
 func safe_tile(p):
 	var start = Vector2i(p.round())
@@ -1483,6 +1670,22 @@ func safe_tile(p):
 				cost = d
 	return best
 
+func route_around(start,end):
+	var a = Vector2i(start)
+	var b = Vector2i(end)
+	var path = nav.get_point_path(a,b)
+	if path.size()<3: return path
+	var skip = []
+	for i in range(1,mini(6,path.size()-1)):
+		if occupied_by_actor(path[i],null):
+			var cell = Vector2i(path[i])
+			nav.set_point_solid(cell)
+			skip.append(cell)
+	if skip.is_empty(): return path
+	var detour = nav.get_point_path(a,b)
+	for cell in skip: nav.set_point_solid(cell,false)
+	return path if detour.is_empty() else detour
+
 func next_step(p,goal):
 	var start = safe_tile(p)
 	var end = safe_tile(goal)
@@ -1494,12 +1697,12 @@ func next_step(p,goal):
 		var tangent = edge.rotated(-truck.rotation.y)*side
 		return p+tangent if clear_line(p,p+tangent*.38) else p-tangent
 	if blocked_paths.has(end): return p
-	var path = nav.get_point_path(Vector2i(start),Vector2i(end))
+	var path = route_around(start,end)
 	if path.is_empty():
 		blocked_paths[end] = true
 		return p
 	if path.size()>1: return path[1]
-	if inside_car(goal): return outside_car(p.move_toward(goal,.65)) if car_distance(p)<.95 else p.move_toward(goal,.6)
+	if inside_car(goal): return p.move_toward(goal,.6)
 	return goal if p.distance_to(goal)<1.25 else p
 
 func flee(g,danger,dt):
@@ -1513,7 +1716,7 @@ func flee(g,danger,dt):
 		if score>high:
 			best = g.p+step
 			high = score
-	g.p = move_actor(g.p,g.p.direction_to(best)*dt*3.45)
+	move_member(g,g.p.direction_to(best)*dt*3.45*pace(g))
 	g.body.position = pos(g.p)
 	g.task = "RETREAT"
 	g.repath = 0
@@ -1559,8 +1762,9 @@ func survive(g,dt):
 			g.body.rotation.y = PI/2
 			bend_arm(g.body,1,Vector3(.298,1.085,-.247),Vector3(.135,1.137,-.53+.127*sin(g.wait*7)))
 		g.wait += dt
-		if g.wait>=2.4:
+		if g.wait>=2.4*(1.-.06*rank_of(g.life.sense)):
 			if g.goal!=refuge:
+				g.life.sense = mini(56,g.life.sense+1)
 				g.stock += 1
 				g.visited.append(g.goal)
 			g.goal = null
@@ -1575,7 +1779,7 @@ func survive(g,dt):
 			return
 		g.repath = .32
 	var direction = g.p.direction_to(g.next)
-	g.p = move_actor(g.p,direction*minf(g.p.distance_to(g.next),dt*(3.9 if g.order!="base" else 2.45)*pace(g)))
+	move_member(g,direction*minf(g.p.distance_to(g.next),dt*(3.9 if g.order!="base" else 2.45)*pace(g)))
 	g.body.position = pos(g.p)
 	g.body.rotation.y = atan2(-direction.x,-direction.y)
 	stride(g.body,dt,.82)
@@ -1767,6 +1971,7 @@ func build_island():
 		if skip: continue
 		var v = randf_range(.7,1.52)
 		if i%3==0:
+			rocks.append([p,.8*v])
 			prop(pos(p,.16),Vector3(1.6,.65,1.3)*v,"71735f",Vector3(.13,p.x,.1),true)
 		elif i%3==1 or p.y<0:
 			grid.set_point_solid(Vector2i(p))
@@ -1778,6 +1983,7 @@ func build_island():
 		else:
 			for j in 4:
 				prop(pos(p+Vector2.from_angle(j*1.5)*.4,.26),Vector3(.165,.75,.24),"979248",Vector3(.45,j*1.5,0))
+	for rock in rocks: obstacle(rock[0],rock[1])
 	add_child(flag)
 	block(flag,Vector3(-.85,1.53,3.48),Vector3(.067,3.06,.067),"292f2c")
 	block(flag,Vector3(-1.36,2.65,3.48),Vector3(1.04,.65,.06),"139777")
@@ -2206,6 +2412,7 @@ func repair(site,restoring=false):
 	if not restoring:
 		if player.distance_to(gate(site)+Vector2.DOWN)>=1.85 or parts<f.cost or danger(gate(site)): return
 		parts -= f.cost
+		skills.award(self,4,4)
 	f.fixed = true
 	f.debris.visible = false
 	var cell = Vector2i(gate(site))
@@ -2227,9 +2434,11 @@ func output(k):
 
 func production(dt):
 	if camp==HOME: return
-	supply_time += dt
+	supply_time += dt*(1.+.04*rank_of(xp[4]))
 	if supply_time<90: return
 	supply_time -= 90
+	if skills.branches[4]==1: meals += 2
+	if skills.branches[4]==2: kits += 1
 	meals += output(1)
 	reserve[0] += output(2)
 	reserve[1] += output(3)
@@ -2247,15 +2456,17 @@ func improve(k):
 	var f = forts[camp]
 	if level(k)>=3 or parts<build_cost(k) or (level(k)==0 and f.levels.size()>=f.slots): return
 	parts -= build_cost(k)
+	skills.award(self,4,3)
 	f.levels[k] = level(k)+1
 	model(camp,k)
 	for g in guards:
 		if g.p.distance_to(camp)>17: continue
-		if not clear_at(g.p):
+		if not floor_clear(g.p) and not g.in_car:
 			end_shift(g)
 			g.p = open_spot(g.p,camp)
 			g.body.position = pos(g.p)
 		elif g.life.job in [6,7,8] or g.life.job==k: end_shift(g)
+	reseat()
 	if auto_save: checkpoint()
 	hud.queue_redraw()
 
@@ -2506,7 +2717,7 @@ func protection():
 
 func show_armor():
 	if armor_models.is_empty():
-		armor_models.Helmet = oval(hero.get_node("Head"),Vector3(0,.14,.012),Vector3(.404,.28,.454),"797850")
+		armor_models.Helmet = oval(hero.get_node("Head"),Vector3(0,.092,.012),Vector3(.272,.176,.305),"797850")
 		armor_models.Vest = oval(hero,Vector3(0,1.25,0),Vector3(.565,.55,.41),"4b503d")
 	for key in armor_models: armor_models[key].visible = key in worn
 
@@ -2702,13 +2913,14 @@ func draw_bag():
 		item_art(pointer,slot_key(held_slot))
 
 # Community routines and saved experience
-var xp = [0,0,0.0]
+var skills = preload("res://skills.gd").new()
+var xp = [0,0,0.0,0,0]
 var team_open = false
 const DUTY = ["รักษาแผล","พรวนดิน","ตีชิ้นส่วน","จัดกระสุน","คัดเศษโลหะ","ติดต่อทางวิทยุ","พักผ่อน","กินข้าว","เฝ้าประตู"]
 const ROLES = ["ลาดตระเวน","คุ้มกัน","สำรวจ","แพทย์","เกษตรกร","ช่าง","สื่อสาร"]
 
 func rank_of(value):
-	return mini(5,int(value/8.0))
+	return mini(7,int(value/8.0))
 
 func init_member(g,id):
 	g.life = {"energy":float([85,75,90,89,78,17,72][id]),"food":80.0,"mood":70.0,"work":0,"shots":0,"job":-1,"time":0.0,"target":Vector2.ZERO,"focus":Vector2.ZERO,"cursor":[2,3,4,0,1,2,5][id],"preference":-1}
@@ -2725,6 +2937,7 @@ func init_member(g,id):
 	g.bio = people[id+1]
 	g.life.shots = g.bio.shots
 	g.life.work = g.bio.work
+	skills.seed_member(g)
 	g.life.mood = g.bio.mood
 	g.active = false
 	g.route = PackedVector2Array()
@@ -2753,6 +2966,7 @@ func members():
 
 func give_order(g,order):
 	end_shift(g)
+	if not g.joined: skills.award(self,4,4)
 	g.joined = true
 	g.order = order
 	g.watch = g.p
@@ -2778,13 +2992,14 @@ func go_to(g,goal,dt,speed,stop):
 		g.next = goal if g.p.distance_to(goal)<5 and clear_line(g.p,goal) else next_step(g.p,goal)
 		g.repath = .24
 	var direction = g.p.direction_to(g.next)
-	g.p = move_actor(g.p,direction*minf(speed*dt,g.p.distance_to(g.next)))
+	move_member(g,direction*minf(speed*dt*pace(g),g.p.distance_to(g.next)))
 	g.body.position = pos(g.p)
 	if direction.length_squared()>.01: g.body.rotation.y = atan2(-direction.x,-direction.y)
 	stride(g.body,dt,minf(1,speed*.28))
 	return false
 
 func orders(g,dt):
+	if make_way(g,dt): return
 	if not g.joined:
 		if g.need=="med":
 			g.task = "บาดเจ็บ • ต้องการยา"
@@ -2833,7 +3048,7 @@ func orders(g,dt):
 			var d = g.p.distance_to(player)
 			if driving:
 				g.task = "ตามไปที่รถ"
-				if d<3 and room_at(g.p)==null:
+				if d<3 and room_at(g.p)==null and can_board(g.p):
 					g.in_car = true
 					g.body.visible = false
 					return
@@ -2860,7 +3075,7 @@ func open_spot(origin,look):
 	for x in range(-4,5):
 		for y in range(-4,5):
 			var p = origin.round()+Vector2(x,y)
-			if not clear_at(p) or inside_car(p) or not Geometry2D.is_point_in_polygon(p-camp,forts[camp].outline): continue
+			if not floor_clear(p) or occupied_by_actor(p,null) or not Geometry2D.is_point_in_polygon(p-camp,forts[camp].outline): continue
 			var cost = p.distance_squared_to(origin)+p.distance_to(look)*.08
 			for g in guards:
 				if g.life.job>=0 and g.life.target.distance_to(p)<1.3: cost += 40
@@ -2938,12 +3153,12 @@ func shift_length(g):
 
 func walk_to_duty(g,dt):
 	var s = g.life
-	if g.p.distance_to(s.target)<.14: return true
+	if g.p.distance_to(s.target)<.14: return floor_clear(s.target) and not occupied_by_actor(s.target,g.body)
 	g.task = "ไป"+DUTY[s.job] if g.p.distance_to(camp)<16 else "กลับฐาน"
 	g.repath -= dt
 	if g.route.is_empty() or g.repath<=0:
 		var start = safe_tile(g.p)
-		g.route = nav.get_point_path(Vector2i(start),Vector2i(s.target))
+		g.route = route_around(start,s.target)
 		g.step = 0
 		g.repath = 5.0
 		if g.route.is_empty():
@@ -2953,8 +3168,8 @@ func walk_to_duty(g,dt):
 	var next = g.route[g.step]
 	var d = g.p.direction_to(next)
 	var before = g.p
-	g.p = move_actor(g.p,d*minf(g.p.distance_to(next),dt*(2.65 if s.energy>20 else 2.06)*pace(g)))
-	if before==g.p: g.repath = 0
+	move_member(g,d*minf(g.p.distance_to(next),dt*(2.65 if s.energy>20 else 2.06)*pace(g)))
+	if before==g.p or occupied_by_actor(next,g.body): g.repath = 0
 	g.body.position = pos(g.p)
 	g.body.rotation.y = atan2(-d.x,-d.y)
 	stride(g.body,dt,.8)
@@ -2999,7 +3214,7 @@ func routine(g,dt):
 	animate_duty(g)
 	if s.time>=shift_length(g):
 		if k in [1,2,3,4,5]:
-			s.work += 1
+			s.work = mini(56,s.work+1)
 			var amount = 1+int(rank_of(s.work)>=3)+int(g.bio.perk==6)
 			match k:
 				1: meals += amount
@@ -3011,7 +3226,7 @@ func routine(g,dt):
 				notice = thai(g.title)+" • "+EFFECT[k]+" +"+str(amount*([1,1,3,2,1,1][k]))
 				notice_time = 1.8
 		elif k==0 and g.body==medic:
-			s.work += 1
+			s.work = mini(56,s.work+1)
 			kits += 1
 		if k==s.preference and k in [6,7,8]: s.preference = -1
 		end_shift(g)
@@ -3131,11 +3346,13 @@ func team_input(e):
 	var tap = (e is InputEventScreenTouch or e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT) and e.pressed
 	if key==KEY_C or (not team_open and tap and team_button().has_point(e.position)) or (team_open and (key==KEY_ESCAPE or tap and Rect2(hud.size/2+Vector2(400,-308),Vector2(150,55)).has_point(e.position))):
 		team_open = not team_open
+		skills.shown = false
 		fingers.clear()
 		shooting = false
 		hud.queue_redraw()
 		return true
 	if not team_open: return false
+	if skills.handle(self,e,key,tap): return true
 	var roster = members()
 	for i in roster.size():
 		var g = roster[i]
@@ -3158,17 +3375,20 @@ func draw_team():
 	var pale = Color("b2c6c5")
 	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("060d12b7"))
 	hud.draw_rect(Rect2(p-Vector2(576,328),Vector2(1152,656)),Color("102026fa"))
+	chip(Rect2(p+Vector2(400,-308),Vector2(150,55)),"ปิด [C]")
+	chip(skills.toggle_rect(self),"ชุมชน [K]" if skills.shown else "ดูทักษะ [K]")
+	if skills.shown:
+		skills.draw(self)
+		return
 	label_at(p+Vector2(-545,-270),"ชุมชน   /   "+shelters.get(camp,"สถานีสื่อสาร"),26,gold)
 	var gift = HERO_TALENTS[people[0].perk]
-	label_at(p+Vector2(-176,-271),people[0].name+"  •  "+gift[0]+"   /   "+gift[1],20,mint)
-	chip(Rect2(p+Vector2(400,-308),Vector2(150,55)),"ปิด [C]")
-	for i in 3:
-		var left = p+Vector2(-543+i*362,-216)
+	label_at(p+Vector2(-541,-224),people[0].name+"   •   "+gift[0]+"   /   "+gift[1],20,mint)
+	for i in 5:
+		var left = p+Vector2(-543+i*219,-185)
 		var rank = rank_of(xp[i])
-		label_at(left,["เล็งยิง","ค้นของ","ความอึด"][i]+"   ระดับ %d"%rank,20,Color.WHITE)
-		label_at(left+Vector2(178,0),["ยิงเร็วขึ้น","ค้นเร็วขึ้น","ใช้แรงลดลง"][i]+" %d%%"%roundi(rank*[4.5,6.5,7][i]),17,mint)
-		hud.draw_rect(Rect2(left+Vector2(0,13),Vector2(317,5)),Color("34474a"))
-		hud.draw_rect(Rect2(left+Vector2(0,13),Vector2(317*(1 if rank==5 else fmod(xp[i],8)/8),5)),gold)
+		label_at(left,skills.TITLES[i]+"   %d / 7"%rank,18,Color.WHITE)
+		for j in 7:
+			hud.draw_rect(Rect2(left+Vector2(j*27,10),Vector2(24,5)),gold if j<rank else Color("3c5157"))
 	var coords = [12,266,339,412,485,564,624,695,917]
 	for j in coords.size():
 		label_at(p+Vector2(-550+coords[j],-132),["สมาชิก","ชีวิต","กำลัง","อิ่ม","ขวัญ","ยิง","งาน","กิจกรรม","มอบหมาย"][j],18,pale)
@@ -3182,8 +3402,9 @@ func draw_team():
 		var a = row.position+Vector2(0,34)
 		var s = g.life
 		hud.draw_rect(row,Color("1b3135" if g.id%2==0 else "16292f"))
-		label_at(a+Vector2(12,-10),str(i+1)+"  "+g.title+"   •   "+ROLES[g.id],17,Color.WHITE)
-		label_at(a+Vector2(12,12),TRAITS[g.bio.perk],15,gold)
+		tailor.cast.picture(hud,g.bio.face,Rect2(a+Vector2(2,-31),Vector2(48,48)))
+		label_at(a+Vector2(54,-10),str(i+1)+"  "+g.title+"   •   "+ROLES[g.id],17,Color.WHITE)
+		label_at(a+Vector2(54,12),TRAITS[g.bio.perk].split(" • ")[0],15,gold)
 		for j in 4:
 			var val = [g.hp,s.energy,s.food,s.mood][j]
 			var pt = a+Vector2(coords[1+j],-5)
@@ -3297,14 +3518,15 @@ func resolve_swing():
 	for i in mini(targets.size(),3 if swing_key=="Bat" else 2 if swing_key=="Crowbar" else 1):
 		var e = targets[i]
 		var push = player.direction_to(e.p)
-		e.hp -= stats[1]
+		skills.award(self,3,1)
+		e.hp -= stats[1]+int(skills.branches[3]==1)
 		e.stagger = .34 if swing_key in ["Crowbar","Bat"] else .14
 		dust_hits.append([pos(e.p,1.28),.22])
 		if e.hp<=0:
 			collapse(e.body,push)
 			enemies.erase(e)
 		else:
-			for step in 6: e.p = move_actor(e.p,push*stats[6]/6)
+			for step in 6: e.p = move_actor(e.p,push*stats[6]/6,e.body)
 			e.body.position = pos(e.p)
 			e.delay = 0
 		kick = .046 if swing_key in ["Fists","Knife"] else .095
@@ -3543,7 +3765,7 @@ const TRAITS = [
 	"อึด • ใช้กำลังลดลง 45%","ตาเหยี่ยว • เห็นศัตรูไกล 9.6 ม.","ขยัน • ทำงานเร็วขึ้น 35%",
 	"มือทอง • ผลผลิตเพิ่ม 1 ชุด","ฟื้นตัวไว • รักษาเร็วขึ้น 60%","ยิงจ่อ • ระยะใกล้แรงขึ้น 2 เท่า"]
 const NICKNAMES = ["เลียม","โคล","ไอวี่","มีอา","อีธาน","โซอี้","โนอาห์","ลูคัส","สกาย","เคท","เจค","ฮาร์เปอร์","แจ็ค","มอร์แกน","เรย์","ลูซี่","ลีโอ","แอช","ไมลส์","โนรา","อีฟ","ซาราห์","เอวา","โลแกน","เวส","ไคล์","เอริค","คลารา","เคน","อเล็กซ์","ไมล่า","โอเวน","ดีแลน","ลิลลี่","เกรซ","เฮนรี"]
-const COATS = ["506d65","9a5038","617d94","b3884c","82464b","486878","514b6a","4c6141","73674b","855a41"]
+const COATS = ["495a50","755444","485662","836746","5b3e3a","3b4a47","494747","55553d","6a5a47","5d4939"]
 
 func choose_unused(pool,rng):
 	return pool.pop_at(rng.randi_range(0,pool.size()-1))
@@ -3562,6 +3784,7 @@ func roll_survivors():
 		people.append({"name":choose_unused(names,rng),"perk":rng.randi_range(0,5) if id==0 else choose_unused(traits,rng),
 			"coat":choose_unused(coats,rng),"look":rng.randi_range(0,3),"shots":rng.randi_range(0,18),
 			"work":rng.randi_range(0,18),"mood":rng.randi_range(57,91),"height":rng.randf_range(.94,1.07)})
+	tailor.cast.assign(people,run_seed)
 	car_pos = Vector2(4,11)
 	start_region = run_seed%7
 	var hub = HOME if start_region==6 else TOWNS[start_region]
@@ -3571,6 +3794,12 @@ func roll_survivors():
 			if road_clear(hub+offset):
 				car_pos = hub+offset
 				break
+	if not road_clear(car_pos):
+		for j in range(1,201):
+			var q = hub+(Vector2.from_angle(j*2.4)*sqrt(j)).round()
+			if road_clear(q):
+				car_pos = q
+				break
 	var available = []
 	for x in range(-12,13):
 		for y in range(-12,13):
@@ -3579,7 +3808,7 @@ func roll_survivors():
 			if start_region!=6 and not highway.has(Vector2i(pt)): continue
 			if start_region==6 and pt.length()>19: continue
 			if SITES.any(func(base):return pt.distance_to(base)<15): continue
-			if not road_clear(pt): continue
+			if not road_clear(pt) or not truck_clear(pt,0,false): continue
 			available.append(pt)
 	var choices = available.filter(func(pt):return pt.distance_to(hub)<=6)
 	if choices.is_empty(): choices = available
@@ -3613,13 +3842,13 @@ func talent(id):
 	return not people.is_empty() and people[0].perk==id
 
 func swing_cost(stats):
-	return roundi(stats[3]*(.7 if talent(2) else 1.0))
+	return maxf(1.,stats[3]*(.7 if talent(2) else 1.0)*(1.-.06*rank_of(xp[3])))
 
 func reload_seconds():
-	return (1.6 if rifle else 1.1)*(.7 if talent(4) else 1.0)
+	return (1.6 if rifle else 1.1)*(.7 if talent(4) else 1.0)*(.65 if skills.branches[0]==2 else 1.)
 
 func pace(g):
-	return 1.22 if g.bio.perk==1 else 1.0
+	return (1.22 if g.bio.perk==1 else 1.0)*(1.+.02*rank_of(g.life.run))
 
 func draw_county():
 	var name_text = "ย่านสถานีสื่อสาร" if player.length()<30 else "เส้นทางรอบเกาะ"

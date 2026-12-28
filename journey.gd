@@ -6,7 +6,7 @@ const MINT = Color("84e4c6")
 const SLATE = Color("a4babb")
 const VOCATIONS = ["นักส่งของ","นักข่าว","ครูฝึกมวย","นักดับเพลิง","เจ้าหน้าที่รักษาความปลอดภัย","นักปีนเขา"]
 const STORIES = [
-	"ผมตามรอยคนที่ทิ้งรถไว้บนถนนสายนี้",
+	"กำลังตามรอยคนที่ทิ้งรถไว้บนถนนสายนี้",
 	"ได้ยินเสียงปืนจากบ้านหลังถัดไป ระวังด้วย",
 	"ฉันกำลังตามหาเสบียงสำหรับคืนนี้",
 	"กระเป๋ายาหายตอนหนีออกจากคลินิก",
@@ -45,45 +45,13 @@ func prepare(w):
 		bio.height = rng.randf_range(.94,1.07)
 		candidates.append(bio)
 
-func portrait(w,bio,id):
-	var v = SubViewport.new()
-	v.size = Vector2i(480,332)
-	v.own_world_3d = true
-	v.transparent_bg = true
-	v.msaa_3d = Viewport.MSAA_2X
-	v.render_target_update_mode = SubViewport.UPDATE_ONCE
-	w.add_child(v)
-	portraits.append(v)
-	var cam = Camera3D.new()
-	v.add_child(cam)
-	cam.position = Vector3(0,1.56,3.0)
-	cam.rotation.x = -.047
-	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 1.02
-	cam.environment = Environment.new()
-	cam.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	cam.environment.ambient_light_energy = .67
-	cam.environment.ambient_light_color = Color("d2e1f1")
-	var model = Node3D.new()
-	v.add_child(model)
-	model.rotation.y = PI+.37
-	var skin = ["ce9067","ac7050","d59b75","b57950"][(w.run_seed+id)%4]
-	w.tailor.outfit(model,bio.coat,skin,true,id,bio.look)
-	var arms = model.get_children().filter(func(part):return part.has_meta("arm"))
-	model.set_meta("limbs",arms)
-	for j in 2:
-		var s = j*2-1
-		w.bend_arm(model,j,Vector3(s*.308,1.11,-.016),Vector3(s*.26,.87,-.19))
-	model.get_node("Head").rotation.y = -.19
-	for i in 2:
-		var light = DirectionalLight3D.new()
-		v.add_child(light)
-		light.rotation_degrees = Vector3(-29,-38 if i==0 else 141,0)
-		light.light_color = Color("ffdfba" if i==0 else "99ddff")
-		light.light_energy = 1.12 if i==0 else 1.86
+	w.tailor.cast.assign(w.people+candidates.slice(1),w.run_seed)
+	candidates[0] = w.people[0].duplicate()
+
+func portrait(_w,bio,_id):
+	portraits.append(bio.face)
 
 func clear_portraits():
-	for v in portraits: v.queue_free()
 	portraits.clear()
 
 func start(w):
@@ -111,11 +79,7 @@ func text(w,p,s,size,color=Color.WHITE,width=640,align=HORIZONTAL_ALIGNMENT_LEFT
 	w.hud.draw_string(w.ui_font,p,s,align,width,size,color)
 
 func draw_picture(w,i,r):
-	w.hud.draw_rect(r,Color("243539"))
-	for n in 8:
-		w.hud.draw_line(r.position+Vector2(0,12+n*24),r.position+Vector2(r.size.x,12+n*24),Color("455551"),1)
-	w.hud.draw_circle(r.get_center(),r.size.y*.44,Color("be8858"))
-	w.hud.draw_texture_rect(portraits[i].get_texture(),r,false)
+	w.tailor.cast.picture(w.hud,portraits[i],r)
 
 func draw(w):
 	var p = w.hud.size/2
@@ -136,7 +100,8 @@ func draw(w):
 			text(w,q+Vector2(19,233),bio.name,29)
 			text(w,q+Vector2(18,233),VOCATIONS[bio.perk],18,SLATE,314,HORIZONTAL_ALIGNMENT_RIGHT)
 			text(w,q+Vector2(18,280),skill[0]+"   /   "+skill[1],19,MINT)
-			text(w,q+Vector2(18,318),INTRO[bio.perk],19,SLATE)
+			var lead = [2,1,3,4,0,2][bio.perk]
+			text(w,q+Vector2(18,318),w.skills.TITLES[lead]+"  2 / 7   •   "+w.skills.JOBS[bio.perk],18,SLATE)
 			w.chip(Rect2(q+Vector2(16,355),Vector2(320,61)),"เลือก "+bio.name+"   ["+str(i+1)+"]")
 		text(w,p+Vector2(-540,292),"แตะการ์ดหรือกด 1–3  •  ระหว่างทาง เข้าใกล้คนที่พบแล้วแตะคุยเพื่อชวนเข้าทีม",20,SLATE,1080,HORIZONTAL_ALIGNMENT_CENTER)
 		return
@@ -196,7 +161,7 @@ func answer(w,i):
 			open(w,others[(others.find(g)+1)%others.size()])
 			return
 		line = w.TRAITS[g.bio.perk]
-		topic = "ฝีมือยิงระดับ %d   •   งานชุมชนระดับ %d"%[w.rank_of(g.life.shots),w.rank_of(g.life.work)]
+		topic = "ยิง %d   •   ไหวพริบ %d   •   อึด %d   •   ประชิด %d   •   งาน %d"%[w.rank_of(g.life.shots),w.rank_of(g.life.sense),w.rank_of(g.life.run),w.rank_of(g.life.fight),w.rank_of(g.life.work)]
 	elif g.joined:
 		if i==3 and w.camp==w.HOME:
 			line = "เรายังไม่มีที่มั่น"

@@ -5,12 +5,11 @@ extends RefCounted
 var pieces = {}
 var stitch
 var count
-var fabric = StandardMaterial3D.new()
+var fabric = ShaderMaterial.new()
+var cast = preload("res://cast.gd").new()
 
 func _init():
-	fabric.vertex_color_use_as_albedo = true
-	fabric.cull_mode = BaseMaterial3D.CULL_DISABLED
-	fabric.roughness = .86
+	fabric.shader = preload("res://cloth.gdshader")
 
 func start():
 	stitch = SurfaceTool.new()
@@ -85,7 +84,7 @@ func legs(body,alive):
 		finish(knee,key)
 
 func jacket(body,c,skin,alive,id,look):
-	var key = "coat"+c+str(id)
+	var key = "coat"+c+str(id)+skin
 	if not pieces.has(key):
 		start()
 		form(c,[[.801,.164,.125],[.833,.22,.157],[.916,.208,.148],[1.01,.186,.136],[1.074,.203,.153],[1.11,.192,.142],[1.24,.222,.162],[1.345,.249,.17],[1.405,.258,.144],[1.451,.19,.119],[1.48,.074,.079]],Vector3.ZERO,Vector3.ZERO,20)
@@ -108,9 +107,9 @@ func jacket(body,c,skin,alive,id,look):
 				patch("524d36",s*.106,1.135,-.158,.167,.163,.081)
 				patch("393927",s*.111,1.17,-.192,.145,.055,.046)
 				patch("514637",s*.213,.99,.014,.105,.154,.172)
-			var scarf = ["ae522f","b48444","466168","81362a"][look]
-			form(scarf,[[1.379,.102,.146],[1.438,.195,.198],[1.471,.18,.175],[1.506,.167,.163],[1.513,.103,.105]],Vector3(0,0,-.035))
-			patch(scarf,.032,1.401,-.195,.142,.219,.065,-.43)
+			var scarf = ["5f4d42","6b6251","415052","493833"][look]
+			form(scarf,[[1.379,.102,.146],[1.438,.143,.148],[1.471,.124,.133],[1.493,.114,.114],[1.5,.092,.091]],Vector3(0,0,-.035))
+			patch(scarf,.032,1.401,-.149,.142,.219,.065,-.43)
 			patch("bfa977",0,1.17,.425,.15,.063,.016)
 			if id==4:
 				patch("bc3932",0,1.23,.43,.148,.15,.03)
@@ -125,58 +124,36 @@ func jacket(body,c,skin,alive,id,look):
 	var coat = finish(body,key)
 	coat.name = "Coat"
 
-func face(body,skin,look,alive,variant_id):
-	var hair = ["38261d","251d19","51382a","443934"][variant_id%4]
-	var key = "face"+skin+str(look)+hair+str(alive)
+func face(body,skin,i,alive):
+	var head = MeshInstance3D.new()
+	head.mesh = cast.sculpt(i,alive)
+	head.name = "Head"
+	body.add_child(head)
+	head.position = Vector3(0,1.634,-.063)
+	var key = "hair"+str(i)+str(alive)
 	if not pieces.has(key):
 		start()
-		form(skin,[[-.142,.051,.062,-.055],[-.113,.091,.106,-.04],[-.052,.119,.128,-.019],[-.011,.133,.149,-.014],[.026,.131,.148,-.009],[.067,.139,.151],[.118,.127,.137],[.161,.086,.092],[.173,.01,.015]],Vector3.ZERO,Vector3.ZERO,20)
-		patch(skin,0,-.019,-.162,.043,.083,.058)
-		patch("834837" if alive else "473125",0,-.076,-.145,.081,.012,.019)
 		for s in [-1,1]:
-			patch(skin,s*.124,-.013,.004,.047,.082,.06)
-			patch("754538" if alive else "493d34",s*.056,.004,-.147,.067,.034,.014,s*.12,-s*.35)
-			patch("261e1b" if alive else "e0a94b",s*.056,.004,-.154,.035,.019,.011,0,-s*.35)
-			patch(hair,s*.057,.034,-.149,.085,.018,.023,s*.19,-s*.29)
-		if alive:
-			patch(hair,0,.091,.021,.307,.217,.333,0,0,16)
-			patch(hair,0,.028,.096,.268,.239,.147)
+			patch(skin,s*.086,-.012,.012,.028,.062,.041,-s*.14)
+		var hair = cast.HAIR[i]
+		if i in [1,7,8,10]:
+			patch(hair,0,.078,.132,.119,.113,.128,0,0,14)
+			if i!=1:
+				for j in 6: patch(hair,.01*sin(j),.061-j*.033,.151,.063-j*.004,.092,.076)
+		if i in [3,5]:
 			for s in [-1,1]:
-				patch(hair,s*.119,.051,-.014,.052,.151,.158)
-			match look:
-				0:
-					patch(hair,0,.109,.178,.162,.156,.18)
-					for j in 5: patch(hair,.009*sin(j),.061-j*.046,.212,.093-.009*j,.092,.087)
-					patch("a24931",0,.084,.191,.125,.046,.094)
-					for j in 9: patch(hair,-.101+j*.025,.129,-.096,.061,.107,.071,-.59)
-				1:
-					patch("9d733d",0,.124,.0,.335,.184,.366)
-					patch("4a392c",0,.106,.0,.345,.052,.369)
-					patch("ad8853",0,.085,-.016,.497,.037,.498,0,0,20)
-					patch(hair,0,-.122,-.077,.164,.085,.153)
-				2:
-					patch("354d52",0,.134,0,.331,.16,.359)
-					patch("2d3942",0,.08,-.147,.319,.036,.25)
-					patch("d4a24e",0,.139,-.161,.072,.046,.022)
-					for s in [-1,1]: patch("242a2a",s*.145,.001,.0,.062,.128,.104)
-				3:
-					form("45463a",[[-.014,.162,.156],[.061,.158,.172],[.122,.151,.166],[.191,.103,.112],[.222,.001,.001]],Vector3(0,.039,.021))
-					patch("676649",0,.074,.005,.352,.085,.39)
-					patch(hair,0,-.108,-.078,.203,.087,.148)
-		else:
-			patch("494238",.024,.138,.026,.21,.089,.245)
-			patch("793f2e",.097,.068,-.093,.074,.101,.038)
-	var head = finish(body,key)
-	head.name = "Head"
-	head.position = Vector3(0,1.655,-.068)
+				for j in 9:
+					patch(hair,s*(.083+.015*sin(j*.4)),-.034,.105-j*.016,.037,.283+.027*sin(j),.063,s*.11)
+		if not alive: patch("733831",.052,-.034,-.081,.028,.067,.012,-.43)
+	finish(head,key)
 
-func outfit(body,dye,skin,alive,id,look):
+func outfit(body,dye,skin,alive,id,look,i):
 	legs(body,alive)
 	jacket(body,dye,skin,alive,id,look)
-	face(body,skin,look,alive,absi(id))
+	face(body,skin,i,alive)
 	for side in [-1,1]:
 		for part in 3:
-			var key = dye+str(part)+str(alive)
+			var key = dye+str(part)+str(alive)+skin
 			if not pieces.has(key):
 				start()
 				if part==2:
