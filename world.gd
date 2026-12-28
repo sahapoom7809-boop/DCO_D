@@ -134,7 +134,9 @@ func _input(e):
 	if managing:
 		fort_input(e)
 		return
-	if loot_input(e): return
+	if opened!=null or pack:
+		bag_input(e)
+		return
 	if handle_ui(e): return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -235,7 +237,7 @@ func _physics_process(dt):
 	defend(dt)
 	if not driving and not relay_online and boxes.is_empty() and player.distance_to(HOME)<1.5:
 		relay_online = true
-		notice = "RELAY ONLINE    +3 PARTS"
+		notice = "เปิดสถานีแล้ว    อะไหล่ +3"
 		parts += 3
 		notice_time = 4
 	region_tick(dt)
@@ -287,7 +289,7 @@ func _physics_process(dt):
 					prey.down = 18.0
 		elif grace<=0 and result=="":
 			searching = null
-			hp -= 4 if driving else 10
+			hp -= 4 if driving else 10-protection()
 			grace = .75
 			if hp<=0:
 				result = "SIGNAL LOST"
@@ -300,11 +302,17 @@ func _physics_process(dt):
 			auto_save = false
 		elif save_timer<=0: checkpoint()
 
+var ui_font = preload("res://thai.gd").make()
+
 func label_at(p,txt,size,color):
-	hud.draw_string_outline(ThemeDB.fallback_font,p,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,4,Color("101918ab"))
-	hud.draw_string(ThemeDB.fallback_font,p,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
+	txt = thai(txt)
+	hud.draw_string_outline(ui_font,p,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,4,Color("101918ab"))
+	hud.draw_string(ui_font,p,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
 func draw_hud():
+	if pack or opened!=null:
+		draw_bag()
+		return
 	if managing:
 		draw_fort()
 		return
@@ -330,11 +338,11 @@ func draw_hud():
 	hud.draw_colored_polygon(PackedVector2Array([tip,tip-v*23+v.orthogonal()*11,tip-v*23-v.orthogonal()*11]),tint)
 	draw_shots()
 	hud.draw_rect(Rect2(24,22,265,80),ink)
-	label_at(Vector2(34,57),"LAST FRONTIER   HP %d"%hp,20,Color.WHITE)
+	label_at(Vector2(34,57),"พลังชีวิต   %d"%hp,20,Color.WHITE)
 	hud.draw_rect(Rect2(42,73,226,10),Color("354448"))
 	hud.draw_rect(Rect2(42,73,2.26*hp,10),mint if grace<.5 else Color.SALMON)
 	hud.draw_rect(Rect2(hud.size.x-302,22,278,64),ink)
-	label_at(Vector2(hud.size.x-279,63),("FIND BASE" if camp==HOME else "BASE  /  "+shelters[camp]) if relay_online else "RETURN TO RELAY" if boxes.is_empty() else "POWER CELLS   %d / 3"%(3-boxes.size()),24,tint)
+	label_at(Vector2(hud.size.x-279,63),("ค้นหาฐาน" if camp==HOME else "ฐาน  /  "+shelters[camp]) if relay_online else "กลับสถานีสื่อสาร" if boxes.is_empty() else "แบตเตอรี่   %d / 3"%(3-boxes.size()),24,tint)
 	for left in [true,false]:
 		var anchor = Vector2(146 if left else hud.size.x-146,hud.size.y-145)
 		for f in fingers.values():
@@ -351,7 +359,7 @@ func draw_hud():
 		draw_search()
 	if result!="":
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),ink)
-		hud.draw_string(ThemeDB.fallback_font,center-Vector2(300,24),result,HORIZONTAL_ALIGNMENT_CENTER,600,48,tint)
+		hud.draw_string(ui_font,center-Vector2(300,24),"ขาดการติดต่อ",HORIZONTAL_ALIGNMENT_CENTER,600,48,tint)
 		hud.draw_rect(restart_rect(),mint)
 		label_at(center+Vector2(-74,84),"PLAY AGAIN",26,ink)
 
@@ -458,6 +466,7 @@ func use_kit():
 		kits -= 1
 
 func toggle_pack():
+	reset_bag()
 	pack = not pack
 	save_status = "SAVE"
 	shooting = false
@@ -468,7 +477,7 @@ func pack_button():
 	return Rect2(308,22,175,76)
 
 func use_button():
-	return Rect2(hud.size/2+Vector2(-264,83),Vector2(251,77))
+	return bag_button(0)
 
 func action_button():
 	return Rect2(Vector2(hud.size.x/2-200,hud.size.y-112),Vector2(400,82))
@@ -505,24 +514,17 @@ func handle_ui(e):
 	return pack
 
 func chip(rect,txt):
+	txt = thai(txt)
 	hud.draw_rect(rect,Color("101d22db"))
 	hud.draw_rect(rect,Color("e7c38066"),false,1.5)
 	hud.draw_rect(Rect2(rect.position,Vector2(4,rect.size.y)),Color("e7bd71"))
-	hud.draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,rect.size.y/2+8),txt,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,21,Color("f2e3c7"))
+	hud.draw_string(ui_font,rect.position+Vector2(0,rect.size.y/2+8),txt,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,21,Color("f2e3c7"))
 
 func draw_supplies():
 	var mint = Color("9affdf")
 	draw_people()
 	if nearby_action()!="":
 		chip(action_button(),"[E]  "+nearby_action())
-	if pack:
-		var origin = hud.size/2
-		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("081925b8"))
-		hud.draw_rect(Rect2(origin-Vector2(295,205),Vector2(590,410)),Color("142933"))
-		var lines = ["LAST FRONTIER    /    PACK","Medkits   %d      Parts   %d      Cells   %d/3"%[kits,parts,3-boxes.size()],"Medic     "+("At base" if stationed else "Following" if recruited else "Find HELP in the northwest"),"Clinic     "+("Online" if clinic or level(0)>0 else "Manage base or build at Relay"),"Rifle equipped [2]" if rifle else ("Pistol [1]   /   Rifle [2]" if unlocked else "Rifle at west depot   /   west of Relay")]
-		for i in lines.size():
-			label_at(origin+Vector2(-258,-149+i*47),lines[i],22,mint if i==0 else Color.WHITE)
-		chip(use_button(),"[H]  HEAL +40" if kits and hp<100 else ("FULL HEALTH" if hp==100 else "NO MEDKITS"))
 	var hour = int(clock/10)
 	label_at(Vector2(510,65),"%02d:%02d  %s"%[hour,int(clock*6)%60,"NIGHT" if night() else "DAY"],23,Color.WHITE)
 	if pack: chip(save_button(),save_status)
@@ -536,7 +538,7 @@ var sun
 var lamp = OmniLight3D.new()
 var clock = 160.0
 var auto_save = true
-var slot = "user://island09.save"
+var slot = "user://island10.save"
 var save_timer = 15.0
 var save_status = "SAVE"
 
@@ -544,7 +546,7 @@ func weapon_button():
 	return Rect2(hud.size.x-270,110,246,72)
 
 func save_button():
-	return Rect2(hud.size/2+Vector2(13,83),Vector2(251,77))
+	return bag_button(3)
 
 func equip(use_rifle):
 	if loading>0 or (use_rifle and not unlocked): return
@@ -577,9 +579,9 @@ func checkpoint():
 	var foes = []
 	for e in enemies:
 		foes.append([e.p,e.hp])
-	var state = [9,player,hp,kits,parts,clinic,recruited,medic.position,trail,
+	var state = [10,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited]),loot_save(),camp,relay_online,fort_save(),supply_time]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash]]
 	save_timer = 15.0
 	save_status = "SAVE FAILED"
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
@@ -596,7 +598,7 @@ func restore():
 	var file = FileAccess.open(slot,FileAccess.READ)
 	if not file: return
 	var state = file.get_var(false)
-	if not state is Array or state.size()!=24 or state[0]!=9: return
+	if not state is Array or state.size()!=25 or state[0]!=10: return
 	player = state[1]
 	hero.position = pos(player)
 	hp = state[2]
@@ -628,7 +630,12 @@ func restore():
 		enemies.back().hp = foe[1]
 	wave = state[15]
 	heal_timer = state[16]
-	if state.size()==24:
+	if state.size()==25:
+		gear = state[24][0]
+		worn = state[24][1]
+		pockets = state[24][2]
+		stash = state[24][3]
+		show_armor()
 		load_forts(state[22])
 		supply_time = state[23]
 		camp = state[20]
@@ -764,10 +771,10 @@ func reload_rect():
 	return Rect2(hud.size.x-270,194,246,72)
 
 func meal_rect():
-	return Rect2(hud.size/2+Vector2(-265,221),Vector2(248,72))
+	return bag_button(1)
 
 func duty_rect():
-	return Rect2(hud.size/2+Vector2(10,221),Vector2(285,72))
+	return bag_button(2)
 
 func toggle_map():
 	map_open = not map_open
@@ -784,16 +791,7 @@ func extra_input(e):
 	if not pack and (key==KEY_M or (tap and radar_rect().has_point(e.position))):
 		toggle_map()
 		return true
-	if pack:
-		if key==KEY_F or (tap and meal_rect().has_point(e.position)):
-			eat()
-			hud.queue_redraw()
-			return true
-		if key==KEY_B or (tap and duty_rect().has_point(e.position)):
-			assign_medic()
-			hud.queue_redraw()
-			return true
-	elif key==KEY_R or (tap and reload_rect().has_point(e.position)):
+	if key==KEY_R or (tap and reload_rect().has_point(e.position)):
 		reload_gun()
 		return true
 	return false
@@ -801,13 +799,6 @@ func extra_input(e):
 func draw_extras():
 	var ink = Color("10212aef")
 	var mint = Color("87f0cf")
-	if pack:
-		chip(meal_rect(),"[F]  EAT   x%d"%meals)
-		var title = "RESCUE MEDIC" if not recruited else "VISIT BASE ON FOOT"
-		if recruited and not driving and player.distance_to(camp)<=2.5:
-			title = "[B]  FOLLOW" if stationed else "[B]  STAFF BASE"
-		chip(duty_rect(),title)
-		return
 	if not driving:
 		var index = int(rifle)
 		var status = "RELOADING" if loading>0 else "[R]   %d  /  %d"%[rounds[index],reserve[index]]
@@ -816,8 +807,8 @@ func draw_extras():
 	else:
 		label_at(hud.size/2+Vector2(-68,85),"DRIVING",22,mint)
 	hud.draw_rect(Rect2(24,309,186,64),ink)
-	label_at(Vector2(34,334),"FOOD     %d"%food,19,mint if food>25 else Color.SALMON)
-	label_at(Vector2(34,359),"ENERGY  %d"%energy,19,mint if energy>10 else Color.SALMON)
+	label_at(Vector2(34,334),"อาหาร     %d"%food,19,mint if food>25 else Color.SALMON)
+	label_at(Vector2(34,359),"กำลัง  %d"%energy,19,mint if energy>10 else Color.SALMON)
 	draw_island_map()
 
 func oval(parent,p,s,c):
@@ -1034,6 +1025,8 @@ func furnish(site,offset,kind):
 		for i in range(4):
 			block(face,Vector3(i*.14-.21,.24,.06),Vector3(.082,.084,.05),"ffce43")
 	caches[p] = {"kind":kind,"room":site,"face":face,"height":h,"seen":false,"items":contents(kind)}
+	if kind=="AMMO": caches[p].items["Helmet"] = 1
+	if kind=="TOOLBOX": caches[p].items["Vest"] = 1
 
 func nearest_loot():
 	var here = room_at(player)
@@ -1217,6 +1210,7 @@ func advance_search(dt):
 		return
 	elapsed += dt
 	if elapsed<duration: return
+	reset_bag()
 	opened = searching
 	searching = null
 	if not caches[opened].seen:
@@ -1227,14 +1221,15 @@ func advance_search(dt):
 	hud.queue_redraw()
 
 func take(index):
-	if opened==null: return
-	var items = caches[opened].items
+	if opened==null and not near_store(): return
+	var items = container_items()
 	if index>=items.size(): return
 	var keys = items.keys() if index<0 else [items.keys()[index]]
 	for key in keys:
 		var number = items[key]
 		match key:
 			"Power cell": boxes.erase(opened)
+			"Helmet","Vest": gear[key] += number
 			"Parts": parts += number
 			"Food": meals += number
 			"Medkit": kits += number
@@ -1245,55 +1240,19 @@ func take(index):
 				loading = 0
 				equip(true)
 		items.erase(key)
-	notice = "COLLECTED  "+", ".join(keys)
+	notice = "เก็บแล้ว  "+", ".join(keys.map(func(k):return thai(k)))
 	notice_time = 1.7
-	if items.is_empty():
-		caches.erase(opened)
+	if items.is_empty() and opened!=null:
 		opened = null
 	hud.queue_redraw()
-
-func loot_rect(index):
-	var mid = hud.size/2
-	if index<0: return Rect2(mid+Vector2(-280 if index==-1 else 10,108),Vector2(270,78))
-	return Rect2(mid+Vector2(-280,-99+index*92),Vector2(560,80))
-
-func loot_input(e):
-	if opened==null: return false
-	var key = e.keycode if e is InputEventKey and e.pressed and not e.echo else 0
-	var tap = (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)) and e.pressed
-	if key==KEY_ESCAPE or (tap and loot_rect(-2).has_point(e.position)):
-		opened = null
-		hud.queue_redraw()
-	elif key in [KEY_E,KEY_ENTER] or (tap and loot_rect(-1).has_point(e.position)):
-		take(-1)
-	else:
-		for i in caches[opened].items.size():
-			if key==KEY_1+i or (tap and loot_rect(i).has_point(e.position)):
-				take(i)
-				break
-	return true
 
 func draw_search():
 	var mid = hud.size/2
 	if searching!=null:
 		hud.draw_rect(Rect2(mid+Vector2(-186,95),Vector2(372,68)),Color("112027ef"))
-		label_at(mid+Vector2(-163,126),"SEARCHING    %.1f s"%(duration-elapsed),22,Color.WHITE)
+		label_at(mid+Vector2(-163,126),"กำลังค้นหา    %.1f วินาที"%(duration-elapsed),22,Color.WHITE)
 		hud.draw_rect(Rect2(mid+Vector2(-163,141),Vector2(326,7)),Color("405456"))
 		hud.draw_rect(Rect2(mid+Vector2(-163,141),Vector2(326*elapsed/duration,7)),Color("ffcd76"))
-	if opened==null: return
-	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("06101299"))
-	hud.draw_rect(Rect2(mid-Vector2(310,212),Vector2(620,424)),Color("142327fa"))
-	label_at(mid+Vector2(-279,-148),caches[opened].kind,30,Color("f6ce83"))
-	var items = caches[opened].items
-	for i in items.size():
-		var row = loot_rect(i)
-		var key = items.keys()[i]
-		hud.draw_rect(row,Color("283c40"))
-		item_art(row.position+Vector2(46,40),key)
-		label_at(row.position+Vector2(97,48),"[%d]  %s   ×%d"%[i+1,key,items[key]],23,Color.WHITE)
-		label_at(row.position+Vector2(470,48),"TAKE",19,Color("94eacb"))
-	chip(loot_rect(-1),"[E]   TAKE ALL")
-	chip(loot_rect(-2),"CLOSE")
 
 var nav = AStarGrid2D.new()
 var occupied = []
@@ -1568,7 +1527,7 @@ func draw_shots():
 					hud.draw_line(end+mark*4,end+mark*9,Color("fff1d3"),2,true)
 
 const TOWNS = [Vector2(-88,-70),Vector2(32,-116),Vector2(105,-38),Vector2(83,81),Vector2(-41,111),Vector2(-119,28)]
-const NAMES = ["CEDAR","HAVEN","QUARRY","PALMS","FIELDS","COVE"]
+const NAMES = ["ซีดาร์","เฮเวน","เหมืองหิน","ปาล์ม","ทุ่งทอง","อ่าวลึก"]
 var shelters = {}
 var coast = PackedVector2Array()
 var routes = []
@@ -1662,6 +1621,7 @@ func landmark(town,index):
 		prop(pos(q,.78),Vector3(.23,.22,.23),"dfaa47",Vector3.ZERO,true)
 	var signboard = Label3D.new()
 	add_child(signboard)
+	signboard.font = ui_font
 	signboard.text = NAMES[index]
 	signboard.position = pos(p+Vector2(0,3.42),2.83)
 	signboard.font_size = 66
@@ -1727,7 +1687,7 @@ func claim(site):
 			g.goal = camp
 			g.visited.clear()
 			g.repath = 0
-	notice = "BASE  /  "+shelters[site]
+	notice = "ฐาน  /  "+shelters[site]
 	notice_time = 3
 	if auto_save: checkpoint()
 
@@ -1743,7 +1703,7 @@ func draw_camp_hint():
 		if player.distance_to(target)>13: continue
 		var anchor = camera.unproject_position(pos(target,3.6))
 		label_at(anchor-Vector2(96,0),f.title+"  /  "+f.size,18,Color("ffe3a2"))
-		if camp!=site: label_at(anchor+Vector2(-96,23),"Claim at flag" if f.fixed else "Repair from outside",17,Color.WHITE)
+		if camp!=site: label_at(anchor+Vector2(-96,23),"ยึดที่ธงกลางฐาน" if f.fixed else "ซ่อมจากด้านนอก",17,Color.WHITE)
 
 func spawn_local():
 	for i in 14:
@@ -1772,15 +1732,15 @@ func draw_island_map():
 	var dark = Color("10232b")
 	if map_open:
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("081822f8"))
-		label_at(mid+Vector2(-603,-223),"NORTH TIDE",27,cream)
-		label_at(mid+Vector2(-603,-187),"ISLAND  /  09",17,Color("98b7ae"))
-		label_at(mid+Vector2(-603,-118),"Secure a compound",21,Color.WHITE)
-		label_at(mid+Vector2(-603,-84),"Repair the outer gate",17,green)
-		label_at(mid+Vector2(-603,-57),"Claim at the center flag",17,green)
-		label_at(mid+Vector2(-603,37),"CURRENT BASE",16,cream)
+		label_at(mid+Vector2(-603,-223),"เกาะคลื่นเหนือ",27,cream)
+		label_at(mid+Vector2(-603,-187),"แผนที่เกาะ",17,Color("98b7ae"))
+		label_at(mid+Vector2(-603,-118),"ยึดที่มั่น",21,Color.WHITE)
+		label_at(mid+Vector2(-603,-84),"ซ่อมประตูด้านนอก",17,green)
+		label_at(mid+Vector2(-603,-57),"ยึดที่ธงกลางฐาน",17,green)
+		label_at(mid+Vector2(-603,37),"ฐานหลัก",16,cream)
 		label_at(mid+Vector2(-603,73),shelters.get(camp,"RELAY"),25,Color.WHITE)
-		label_at(mid+Vector2(-603,240),"Tap to close   /   M",18,Color("bad1cc"))
-		var legend = {"You":"ffffff","Compound":"ffcf70","Base":"6aedac","Power cell":"ffae3d","Truck":"fd8258","Survivor":"b399ff","Infected":"ff5c55"}
+		label_at(mid+Vector2(-603,240),"แตะเพื่อปิด   /   M",18,Color("bad1cc"))
+		var legend = {"คุณ":"ffffff","ที่มั่น":"ffcf70","ฐานหลัก":"6aedac","แบตเตอรี่":"ffae3d","รถ":"fd8258","ผู้รอดชีวิต":"b399ff","ซอมบี้":"ff5c55"}
 		for i in legend.size():
 			var point = mid+Vector2(393,-149+i*49)
 			hud.draw_circle(point,6,Color(legend.values()[i]))
@@ -1821,9 +1781,12 @@ func draw_island_map():
 		var q = origin+p*scale_px
 		if rect.grow(-10).has_point(q):
 			var color = green if p==camp else cream
-			hud.draw_rect(Rect2(q-Vector2(5,3),Vector2(10,9)),color)
-			hud.draw_colored_polygon(PackedVector2Array([q+Vector2(-8,-3),q+Vector2(0,-10),q+Vector2(8,-3)]),color)
-			if map_open: label_at(q-Vector2(26,16),shelters[p]+" / "+forts[p].size,15,color)
+			var contour = PackedVector2Array()
+			for v in forts[p].outline: contour.append(q+v*scale_px)
+			if map_open or rect.grow(-42).has_point(q):
+				hud.draw_polyline(contour,color,2.2,true)
+			else: hud.draw_circle(q,5,color)
+			if map_open: label_at(q-Vector2(26,21),shelters[p]+" / "+forts[p].size,15,color)
 	for e in enemies: pin(rect,origin,e.p,scale_px,"ff5c55",3)
 	for g in guards:
 		if g.hp>0: pin(rect,origin,g.p,scale_px,"b399ff",4)
@@ -1842,7 +1805,7 @@ func pin(rect,origin,p,s,c,r):
 		hud.draw_circle(q,r,Color(c))
 
 func item_art(center,key):
-	hud.draw_set_transform(center)
+	hud.draw_set_transform(center,0,Vector2(.86,.86))
 	var cream = Color("f5e6bf")
 	var gold = Color("ffbe58")
 	var dark = Color("152325")
@@ -1876,6 +1839,18 @@ func item_art(center,key):
 			hud.draw_rect(Rect2(-23,-13,46,32),Color("be4e42"))
 			hud.draw_rect(Rect2(-4,-9,8,24),cream)
 			hud.draw_rect(Rect2(-12,-1,24,8),cream)
+		"Helmet":
+			hud.draw_arc(Vector2(0,6),14,PI,TAU,24,Color("aab189"),15,true)
+			hud.draw_line(Vector2(-21,5),Vector2(21,5),edge,6)
+			hud.draw_line(Vector2(-15,6),Vector2(-12,17),gold,5)
+		"Vest":
+			for x in [-13,5]: hud.draw_rect(Rect2(x,-22,9,21),edge)
+			hud.draw_rect(Rect2(-18,-11,36,31),Color("81855c"))
+			for x in [-15,-4,7]: hud.draw_rect(Rect2(x,0,8,14),Color("484c38"))
+		"Pistol":
+			hud.draw_rect(Rect2(-21,-11,43,11),edge)
+			hud.draw_line(Vector2(-10,-5),Vector2(-15,18),Color("906649"),13)
+			hud.draw_rect(Rect2(-7,-2,13,10),edge,false,2)
 		"Rifle":
 			hud.draw_line(Vector2(-26,15),Vector2(27,-14),edge,4,true)
 			hud.draw_line(Vector2(-24,15),Vector2(-11,8),Color("b87e42"),11,true)
@@ -1891,9 +1866,9 @@ func item_art(center,key):
 	hud.draw_set_transform(Vector2.ZERO)
 
 const SITES = [Vector2(-99,-94),Vector2(21,-140),Vector2(78,-45),Vector2(72,55),Vector2(-15,92),Vector2(-92,34)]
-const TYPES = ["RANGER POST","FIELD HOSPITAL","STEEL WORKS","ARMY DEPOT","FARMSTEAD","SHIPYARD"]
-const FAC = ["Infirmary","Garden","Workshop","Armory","Recycling","Radio post"]
-const EFFECT = ["Faster healing","Meals","Pistol ammo","Rifle ammo","Spare parts","Medkits"]
+const TYPES = ["ค่ายป่าไม้","โรงพยาบาลสนาม","โรงถลุงเหล็ก","คลังทหาร","ไร่นา","อู่ต่อเรือ"]
+const FAC = ["เต็นท์พยาบาล","แปลงผัก","โรงช่าง","คลังอาวุธ","ลานรีไซเคิล","เสาวิทยุ"]
+const EFFECT = ["ฟื้นเลือดเร็วขึ้น","อาหาร","กระสุนปืนพก","กระสุนไรเฟิล","อะไหล่","ชุดปฐมพยาบาล"]
 const BONUS = [5,0,2,3,1,4]
 const PAINT = ["477870","7a8544","af632e","536272","93795b","88624c"]
 var forts = {}
@@ -1907,48 +1882,63 @@ func build_fort(i):
 	var site = SITES[i]
 	var tier = [0,1,2,2,0,1][i]
 	var r = 6+tier*2
-	var f = {"r":r,"cost":tier+2,"slots":[3,4,6][tier],"size":["S","M","L"][tier],"title":TYPES[i],"fixed":false,"levels":{},"bonus":BONUS[i],"models":{}}
+	var f = {"r":r,"cost":tier+2,"slots":[3,4,6][tier],"size":["เล็ก","กลาง","ใหญ่"][tier],"title":TYPES[i],"fixed":false,"levels":{},"bonus":BONUS[i],"models":{}}
 	forts[site] = f
-	meadow(site)
 	var paint = ["694a32","828775","695a4c","4a594b","836345","475d65"][i]
-	for a in range(-r,r+1):
-		for b in [-r,r]:
-			grid.set_point_solid(Vector2i(site+Vector2(a,b)))
-			grid.set_point_solid(Vector2i(site+Vector2(b,a)))
-	for face in 4:
-		var angle = face*PI/2
-		var turn = Vector3(0,-angle,0)
-		for j in range(-r,r):
-			if face==0 and j in [-1,0]: continue
-			var panel = site+Vector2(j+.5,r).rotated(angle)
-			var h = 2.16+.09*sin(j*29+i)
-			prop(pos(panel,h*.5),Vector3(.986,h,.26),paint,turn)
-			prop(pos(panel,.27),Vector3(1,.54,.48),"5d5950",turn)
-			for k in [-.36,-.12,.12,.36]:
-				prop(pos(panel+Vector2(k,.14).rotated(angle),1.31),Vector3(.048,1.61,.069),"47453e",turn)
-			if j%2==0:
-				prop(pos(site+Vector2(j,r).rotated(angle),1.25),Vector3(.16,2.5,.4),"393d39",turn)
-			for height in [1.98,2.32,2.46]:
-				prop(pos(panel,height),Vector3(1,.026,.039),"383832",turn)
+	# Each perimeter starts at the right gatepost and ends at the left.
+	var outline = PackedVector2Array()
+	for pair in SHAPES[i]: outline.append(Vector2(pair[0],pair[1]))
+	f.outline = outline
+	meadow(site)
+	for j in outline.size()-1:
+		var start = outline[j]
+		var end = outline[j+1]
+		var axis = end-start
+		var turn = Vector3(0,-axis.angle(),0)
+		var count = ceili(axis.length())
+		var length = axis.length()/count
+		for x in range(floori(min(start.x,end.x))-1,ceili(max(start.x,end.x))+2):
+			for z in range(floori(min(start.y,end.y))-1,ceili(max(start.y,end.y))+2):
+				var cell = Vector2(x,z)
+				if cell.distance_to(Geometry2D.get_closest_point_to_segment(cell,start,end))<.73:
+					grid.set_point_solid(Vector2i(site+cell))
+		for n in count:
+			var point = site+start+axis*n/count
+			var panel = point+axis*.5/count
+			var h = [1.84,1.72,2.35,2.15,1.46,1.92][i]+sin(n*21+j)*.06
+			prop(pos(point,h*.54),Vector3(.15,h*1.12,.24),"403e36",turn)
+			if i in [0,4]:
+				for y in [.34,.83]:
+					prop(pos(panel,h*y),Vector3(length+.02,.16,.18),paint,turn)
+				for k in 4:
+					var q = point+axis*(k+.5)/(count*4)
+					prop(pos(q,h*.48),Vector3(length*.21 if i==0 else .075,h*.96,.12),paint,turn)
+			else:
+				prop(pos(panel,h*.5),Vector3(length,h,.24),paint,turn)
+				prop(pos(panel,.25),Vector3(length,.5,.48),"545148",turn)
+				for y in [.87,1.04,1.11]:
+					prop(pos(panel,h*y),Vector3(length,.043,.07),"383832",turn)
+				if i in [2,5]:
+					for k in range(1,5):
+						prop(pos(point+axis*k/(5*count),h*.52),Vector3(.043,h,.31),"524c41",turn)
+	grid.set_point_solid(Vector2i(gate(site)))
 	for x in [-1,1]:
 		var p = gate(site)+Vector2(x*1.21,0)
 		prop(pos(p,1.44),Vector3(.42,2.88,.57),"383a35")
-		for j in 4:
-			prop(pos(p,.55+j*.39),Vector3(.44,.16,.6),"d29c41")
-		for j in 5:
-			for k in 3:
-				prop(pos(p+Vector2(x*(.73+j*.73),.52+.09*k),.17+k*.255),Vector3(.93,.41,.59),"928162",Vector3(0,j*.07,0),true)
-		var tower = site+Vector2(x*(r-1.5),1.5-r)
+		for j in 4: prop(pos(p,.55+j*.39),Vector3(.44,.16,.6),"d29c41")
+		if i in [1,3]:
+			for j in 4:
+				for k in 3:
+					prop(pos(p+Vector2(x*(.73+j*.73),.52+.09*k),.17+k*.255),Vector3(.93,.41,.59),"928162",Vector3(0,j*.07,0),true)
+		if i!=3 and (x==1 or i!=0): continue
+		var tower = site+Vector2(x*6,-8) if i==3 else site+Vector2(-1,-5)
+		grid.set_point_solid(Vector2i(tower))
 		for a in [-1,1]:
-			for b in [-1,1]:
-				prop(pos(tower+Vector2(a,b)*.86,1.94),Vector3(.14,3.88,.14),"403731")
-		for h in [2.36,3.99]:
-			prop(pos(tower,h),Vector3(2.46,.16,2.46),paint)
+			for b in [-1,1]: prop(pos(tower+Vector2(a,b)*.86,1.94),Vector3(.14,3.88,.14),"403731")
+		for h in [2.36,3.99]: prop(pos(tower,h),Vector3(2.46,.16,2.46),paint)
 		for j in [-1,1]:
 			prop(pos(tower+Vector2(j,0),2.77),Vector3(.1,.72,2),paint)
 			prop(pos(tower+Vector2(0,j),2.77),Vector3(2,.72,.1),paint)
-		for j in 3:
-			prop(pos(tower+Vector2(0,1.11),3.11+j*.07),Vector3(.96,.058,.05),"caad73")
 	var debris = Node3D.new()
 	add_child(debris)
 	debris.position = pos(gate(site))
@@ -1960,6 +1950,7 @@ func build_fort(i):
 	prop(pos(gate(site),2.9),Vector3(3.48,.62,.41),paint)
 	var signboard = Label3D.new()
 	add_child(signboard)
+	signboard.font = ui_font
 	signboard.text = NAMES[i]+"  //  "+f.title
 	signboard.position = pos(gate(site)+Vector2(0,.23),2.91)
 	signboard.pixel_size = .005
@@ -1967,24 +1958,75 @@ func build_fort(i):
 	signboard.outline_size = 8
 	signboard.modulate = Color("ffe5ab")
 	signboard.visibility_range_end = 50
-	var floor_node = block(self,pos(site,.022),Vector3(r*2,.04,r*2),"626053")
-	floor_node.material_override = patina("6a6556",false,true)
+	if i not in [0,4]:
+		var surface = SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var ids = Geometry2D.triangulate_polygon(outline)
+		for j in range(0,ids.size(),3):
+			for k in [0,1,2]:
+				surface.set_normal(Vector3.UP)
+				surface.add_vertex(pos(site+outline[ids[j+k]],.042))
+		var floor_node = MeshInstance3D.new()
+		floor_node.mesh = surface.commit()
+		add_child(floor_node)
+		floor_node.material_override = patina("797162" if i!=1 else "988f7c",false,true)
 	prop(pos(site+Vector2(-.93,0),1.61),Vector3(.07,3.22,.07),"393f3a")
 	prop(pos(site+Vector2(-.47,0),2.82),Vector3(.91,.5,.05),paint)
-	for n in f.slots:
-		var pad = pad_at(site,n)
-		for a in [-1,1]:
-			prop(pos(pad+Vector2(0,a*1.52),.055),Vector3(3,.018,.07),"b29e70")
-			prop(pos(pad+Vector2(a*1.51,0),.055),Vector3(.07,.018,3),"b29e70")
-		for a in range(-1,2):
-			for b in range(-1,2): grid.set_point_solid(Vector2i(pad+Vector2(a,b)))
-		prop(pos(pad,.14),Vector3(2.97,.17,2.96),"48453e")
-		for j in 10:
-			prop(pos(pad+Vector2(0,j*.29-1.31),.242),Vector3(2.88,.05,.272),"81664d")
+	var landmark_at = site+[Vector2(-1,-5),Vector2(0,-7),Vector2(-7,-8),Vector2(6,-8),Vector2(-5,-3),Vector2(-7,-3)][i]
+	grid.set_point_solid(Vector2i(landmark_at))
+	if i==1:
+		for span in [Vector3(2,.42,.14),Vector3(.42,2,.14)]:
+			prop(pos(landmark_at,2.55),span,"c24438")
+		prop(pos(landmark_at,1.15),Vector3(.16,2.3,.16),"484136")
+	if i in [2,4]:
+		var anchor = Node3D.new()
+		add_child(anchor)
+		anchor.position = pos(landmark_at)
+		if i==4:
+			drum(anchor,Vector3(0,1.58,0),1,3.16,"aa8356")
+			drum(anchor,Vector3(0,3.6,0),1.11,.89,"72554a",.05)
+		else:
+			for col in 3:
+				var height = 5.7-col*.94
+				drum(anchor,Vector3(col,height*.5,0),.47,height,"874733",.34)
+				for m in 3: drum(anchor,Vector3(col,height-.35-m*.58,0),.39,.24,"d4c4a5")
+				grid.set_point_solid(Vector2i(landmark_at+Vector2(col,0)))
+	if i==5:
+		prop(pos(landmark_at,2),Vector3(.31,4,.31),"cd8744")
+		prop(pos(landmark_at+Vector2(1.5,0),4),Vector3(5,.29,.26),"d99c42",Vector3(0,0,.22))
+		prop(pos(landmark_at+Vector2(3.8,0),3.22),Vector3(.049,2.62,.049),"353533")
+		prop(pos(landmark_at+Vector2(3.8,0),1.85),Vector3(.38,.43,.24),"c79737")
+
+const SHAPES = [
+	[[1,6],[4,6],[7,2],[6,-4],[1,-7],[-4,-6],[-7,-2],[-6,3],[-3,6],[-1,6]],
+	[[1,8],[4,8],[4,5],[9,5],[9,-4],[4,-4],[4,-9],[-4,-9],[-4,-4],[-9,-4],[-9,5],[-4,5],[-4,8],[-1,8]],
+	[[1,10],[6,10],[10,6],[10,-3],[6,-3],[6,-7],[1,-10],[-10,-10],[-10,3],[-6,3],[-6,8],[-3,10],[-1,10]],
+	[[1,10],[6,10],[10,6],[10,3],[8,1],[10,-2],[10,-6],[6,-10],[-6,-10],[-10,-6],[-10,-2],[-8,1],[-10,3],[-10,6],[-6,10],[-1,10]],
+	[[1,6],[8,6],[8,2],[5,-5],[-5,-6],[-8,-3],[-8,2],[-3,6],[-1,6]],
+	[[1,8],[6,8],[10,3],[10,-3],[5,-6],[-5,-6],[-10,-4],[-10,4],[-6,7],[-1,8]]
+]
+const SITES_PLAN = [
+	[[-4,0],[3,-2],[3,3]],
+	[[-5,-1],[5,2],[0,-5],[-2,4]],
+	[[-6,-4],[6,1],[-3,5],[3,-4],[4,7],[-6,0]],
+	[[-5,-4],[5,-4],[-6,3],[6,3],[-2,7],[3,7]],
+	[[1,-3],[-4,1],[5,3]],
+	[[-6,2],[5,-2],[-2,-3],[4,4]]
+]
 
 func pad_at(site,n):
-	var f = forts[site]
-	return site+Vector2((-1 if n%2==0 else 1)*(f.r-3),[-f.r+4,f.r-3,1][n/2])
+	var pair = SITES_PLAN[SITES.find(site)][n]
+	return site+Vector2(pair[0],pair[1])
+
+func drum(parent,p,r,h,c,top=-1):
+	var node = block(parent,p,Vector3.ONE,c)
+	var shape = CylinderMesh.new()
+	shape.radial_segments = 20
+	shape.height = h
+	shape.bottom_radius = r
+	shape.top_radius = top if top>=0 else r
+	node.mesh = shape
+	return node
 
 func repair(site,restoring=false):
 	var f = forts[site]
@@ -2022,7 +2064,7 @@ func production(dt):
 	parts += output(4)
 	kits += output(5)
 	if forts[camp].levels.size()>0:
-		notice = "BASE / SUPPLIES RECEIVED"
+		notice = "ได้รับเสบียงจากฐาน"
 		notice_time = 2.0
 
 func build_cost(k):
@@ -2045,45 +2087,90 @@ func model(site,k):
 	var root_node = Node3D.new()
 	add_child(root_node)
 	f.models[k] = root_node
-	root_node.position = pos(pad_at(site,f.levels.keys().find(k)),.27)
-	var paint = PAINT[k]
-	if k==1:
-		for j in 3:
-			block(root_node,Vector3(j*.9-.9,.18,0),Vector3(.8,.35,2.73),"4c3827")
-			for m in 6:
-				oval(root_node,Vector3(j*.9-.9,.49,m*.43-1.1),Vector3(.65,.38+n*.16,.57),"688647" if m%2 else "456338")
-	else:
-		block(root_node,Vector3(0,.91,-1.24),Vector3(2.74,1.82,.19),paint)
-		for side in [-1,1]:
-			block(root_node,Vector3(1.27*side,.94,0),Vector3(.14,1.88,2.52),paint)
+	var anchor = pad_at(site,f.levels.keys().find(k))
+	root_node.position = pos(anchor,.055)
+	root_node.rotation.y = [.24,-.39,.53,-.33,.21,-.14][k]
+	for x in range(-1,2):
+		for y in range(-1,2):
+			var cell = Vector2i(anchor)+Vector2i(x,y)
+			grid.set_point_solid(cell)
+			if nav.region.has_point(cell): nav.set_point_solid(cell)
+	blocked_paths.clear()
+	var t = root_node
+	var iron = "454944"
+	var wood = "836041"
+	match k:
+		0:
+			for x in [-1,1]:
+				block(t,Vector3(x*.81,1.99,0),Vector3(1.99,.11,3.54),"bdba98").rotation.z = -x*.54
+				block(t,Vector3(x*1.54,.78,0),Vector3(.07,1.56,3.34),"8e967a")
+				block(t,Vector3(x*.91,.47,.32),Vector3(.85,.25,2.08),"d3c6a4")
+				block(t,Vector3(x*.91,.66,-.42),Vector3(.71,.15,.47),"eee7ce")
+				for z in [-1,1]:
+					block(t,Vector3(x*1.52,.8,z*1.7),Vector3(.085,1.6,.085),iron)
+			block(t,Vector3(0,1.1,-1.62),Vector3(3.1,2.2,.09),"979676")
+			for span in [Vector3(.28,.055,1.38),Vector3(1.32,.05,.27)]:
+				block(t,Vector3(.81,2.09,0),span,"b33429").rotation.z = -.54
+			block(t,Vector3(0,1.87,1.71),Vector3(.81,.74,.06),"dfdbc0")
+			for span in [Vector3(.15,.6,.06),Vector3(.58,.15,.06)]: block(t,Vector3(0,1.87,1.75),span,"b52f2b")
+		1:
+			for j in 3:
+				var bed = Node3D.new()
+				t.add_child(bed)
+				bed.position = Vector3(j*1.05-1,.12,0)
+				bed.rotation.y = (j-1)*.13
+				block(bed,Vector3.ZERO,Vector3(.85,.24,3.1),"523626")
+				for x in [-1,1]: block(bed,Vector3(x*.43,.07,0),Vector3(.07,.28,3.14),wood)
+				for m in 6:
+					for l in 5:
+						var leaf = oval(bed,Vector3(cos(l*1.26)*.14,.3+n*.06,m*.49-1.24+sin(l*1.26)*.12),Vector3(.22,.28+n*.11,.21),"64823f" if l%2 else "96a953")
+						leaf.rotation = Vector3(.64,l*1.26,0)
+			drum(t,Vector3(1.29,.57,-1.4),.4,1.14,"386164")
+		2:
+			for x in [-1,1]:
+				for z in [-1,1]: block(t,Vector3(1.54*x,1.04,z*1.24),Vector3(.15,2.08+z*.42,.15),iron)
+			for j in 15:
+				block(t,Vector3(-1.75+j*.25,2.19,0),Vector3(.26,.09+(j%2)*.05,3.18),"9a573b" if j%4 else "86533a").rotation.x = -.17
+			block(t,Vector3(0,.85,-.66),Vector3(2.98,.2,.89),wood)
+			block(t,Vector3(0,.42,-.66),Vector3(2.52,.84,.7),iron)
+			for j in 6: block(t,Vector3(-1.28+j*.33,1.1,-.66),Vector3(.23,.29,.24),"c88444")
+			for j in 3: drum(t,Vector3(-1,.13+j*.26,.82),.51,.24,"292d2b")
+			drum(t,Vector3(1.12,.55,.83),.38,1.1,"91513b")
+		3:
+			for j in 16:
+				var a = (j+.5)*PI/16
+				block(t,Vector3(1.62*cos(a),.3+1.62*sin(a),0),Vector3(.335,.13,3.48),"465b50" if j%4 else "737e6b").rotation.z = a-PI/2
+			for j in 4:
+				block(t,Vector3(-.97+j*.47,.48,.09),Vector3(.15,1.43,.15),wood).rotation.x = .27
 			for j in 11:
-				block(root_node,Vector3(1.37*side,.97,-1.19+j*.233),Vector3(.07,1.88,.053),"343e38")
-			block(root_node,Vector3(1.23*side,.96,1.12),Vector3(.17,1.92,.17),"392e21")
-		block(root_node,Vector3(0,.52,.13),Vector3(2.34,1.04,.79),"564538")
-		for j in 3:
-			block(root_node,Vector3(-.8+j*.78,1.2,.14),Vector3(.63,.32,.44),paint)
-		block(root_node,Vector3(0,1.98,0),Vector3(2.99,.14,2.98),paint).rotation.x = .07
-		for j in 12:
-			block(root_node,Vector3(-1.39+j*.25,2.06,0),Vector3(.047,.053,2.98),"42483e").rotation.x = .07
-		if k==0:
-			for size in [Vector3(.4,.09,1.58),Vector3(1.58,.09,.4)]:
-				block(root_node,Vector3(0,2.13,0),size,"eee9d8").rotation.x = .07
-		if k==5:
-			block(root_node,Vector3(.86,2.98,0),Vector3(.055,2,.055),"363833")
-			for j in 4: block(root_node,Vector3(.86,3.26+j*.18,0),Vector3(1-j*.12,.038,.05),"a9ad9f")
-		if k in [2,3,4]:
-			for j in k-1:
-				var vent = block(root_node,Vector3(-.82+j*.79,2.28,0),Vector3(.69,.4,1.3),"807968")
-				for m in 7: block(vent,Vector3(0,.21,-.48+.16*m),Vector3(.55,.03,.096),"323735")
-	for j in n:
-		block(root_node,Vector3(-.98+j*.48,1.84 if k!=1 else .44,1.45),Vector3(.38,.12,.19),"efc260")
+				var a = j*.31
+				oval(t,Vector3(cos(a)*1.44,.23,sin(a)*.67+1.04),Vector3(.74,.48,.55),"a99469")
+		4:
+			for j in 7:
+				var a = j*2.33
+				drum(t,Vector3(cos(a)*1.12,.53,sin(a)*1.12),.39,1.06,"566860" if j%2 else "8b4f38")
+				drum(t,Vector3(cos(a)*1.12,1.07,sin(a)*1.12),.35,.03,iron)
+			for j in 6: block(t,Vector3(0,.32+j*.24,0),Vector3(.37,.19,2.74),iron).rotation.y = j*.87
+		5:
+			var h = 3.5+n*.8
+			for j in 3:
+				var a = j*TAU/3
+				block(t,Vector3(cos(a)*.34,h*.5,sin(a)*.34),Vector3(.081,h,.081),"b45132")
+				for m in 6:
+					block(t,Vector3(cos(a)*.17,(m+.5)*h/6,sin(a)*.17),Vector3(.068,h/5,.068),iron).rotation = Vector3(.61,-a,0)
+			drum(t,Vector3(0,h,0),.19,.23,"eb6429")
+			drum(t,Vector3(0,h*.69,.43),.18,.44,"ede6cf",.86).rotation.x = 1.03
+			block(t,Vector3(-1,.6,.76),Vector3(.82,1.2,.81),"496158")
+			for j in 3: block(t,Vector3(-1,.59+j*.14,1.19),Vector3(.66,.06,.034),iron)
 	if n>=2:
-		for j in 2:
-			block(root_node,Vector3(-1.35+j*2.7,1.27,1.35),Vector3(.088,2.54,.088),"484337")
-		block(root_node,Vector3(0,2.56,1.35),Vector3(2.87,.13,.16),"beb8a4")
-	if n==3:
-		block(root_node,Vector3(0,2.67,.74),Vector3(2.71,.09,1.47),"253746").rotation.x = .12
-		for j in 9: block(root_node,Vector3(-1.32+j*.33,2.73,.74),Vector3(.029,.02,1.47),"a6a8a3").rotation.x = .12
+		var light_at = Vector3(-1.56,0,1.34)
+		drum(t,light_at+Vector3.UP*1.21,.045,2.42,iron)
+		drum(t,light_at+Vector3.UP*2.47,.16,.26,"ffdf87")
+	if n>=3:
+		var panel = block(t,Vector3(1.35,1.68,1.3),Vector3(1.45,.1,.98),"273e4e")
+		panel.rotation.x = .5
+		drum(t,Vector3(1.35,.82,1.3),.058,1.64,iron)
+		for j in 6: block(panel,Vector3(-.68+j*.27,.054,0),Vector3(.023,.02,.98),"b3bfbb")
 
 func fort_save():
 	var data = {}
@@ -2098,8 +2185,8 @@ func load_forts(data):
 
 func fort_rect(i):
 	var p = hud.size/2
-	if i>=6: return Rect2(p+Vector2(-399+(i-6)*413,201),Vector2(384,67))
-	return Rect2(p+Vector2(-399+(i%2)*413,-169+(i/2)*119),Vector2(384,108))
+	if i>=6: return Rect2(p+Vector2(-399+(i-6)*413,209),Vector2(384,67))
+	return Rect2(p+Vector2(-43,-190+i*64),Vector2(552,63))
 
 func fort_input(e):
 	var i = -1
@@ -2125,23 +2212,34 @@ func draw_fort():
 	var mint = Color("93dbb8")
 	var gold = Color("f0c47c")
 	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("070d1399"))
-	hud.draw_rect(Rect2(p-Vector2(430,300),Vector2(860,600)),Color("111e23fa"))
-	label_at(p+Vector2(-399,-245),shelters[camp]+"   /   "+f.title+"   "+f.size,29,gold)
-	label_at(p+Vector2(-399,-201),"PARTS  %d       SLOTS  %d / %d       SUPPLIES  %ds"%[parts,f.levels.size(),f.slots,ceil(90-supply_time)],20,mint)
+	hud.draw_rect(Rect2(p-Vector2(533,303),Vector2(1066,606)),Color("111e23fa"))
+	label_at(p+Vector2(-493,-247),shelters[camp]+"   /   "+f.title+"ขนาด"+f.size,29,gold)
+	label_at(p+Vector2(-493,-201),"อะไหล่  %d      อาคาร  %d / %d      เสบียงใน  %d วินาที"%[parts,f.levels.size(),f.slots,ceil(90-supply_time)],19,mint)
+	var scale_map = 155.0/f.r
+	var mid = p+Vector2(-278,0)
+	var outline = PackedVector2Array()
+	for q in f.outline: outline.append(mid+q*scale_map)
+	hud.draw_colored_polygon(outline,Color("294239"))
+	hud.draw_polyline(outline,Color("bbac87"),4,true)
+	hud.draw_circle(mid,5,gold)
 	for k in 6:
 		var rect = fort_rect(k)
-		var v = rect.position+Vector2(15,28)
+		var v = rect.position+Vector2(8,26)
 		var n = level(k)
 		var full = n==0 and f.levels.size()>=f.slots
-		var c = build_cost(k)
-		hud.draw_rect(rect,Color("243736" if n else "1f2b31"))
-		hud.draw_rect(Rect2(rect.position,Vector2(4,108)),mint if n else gold)
-		label_at(v,"[%d]  %s   Lv %d"%[k+1,FAC[k],n],21,Color.WHITE)
-		label_at(v+Vector2(0,32),EFFECT[k]+("  +%d"%output(k) if n else "")+("   /   BONUS" if f.bonus==k else ""),18,mint)
-		var action = "MAX" if n==3 else "NO SLOT" if full else ("UPGRADE" if n else "BUILD")+"   /   %d parts"%c
-		label_at(v+Vector2(0,64),action,18,gold if n<3 and parts>=c and not full else Color("acb4b4"))
-	chip(fort_rect(6),"[R]   REST & SAVE")
-	chip(fort_rect(7),"[E]   CLOSE")
+		var cost = build_cost(k)
+		if n:
+			var at = mid+(pad_at(camp,f.levels.keys().find(k))-camp)*scale_map
+			hud.draw_circle(at,16,Color("102329"))
+			hud.draw_arc(at,16,0,TAU,32,mint,1.6,true)
+			label_at(at+Vector2(-5,7),str(k+1),19,mint)
+		hud.draw_line(rect.position,rect.position+Vector2(rect.size.x,0),Color("394941"))
+		label_at(v,"%d   %s"%[k+1,FAC[k]]+("  ระดับ %d"%n if n else ""),21,mint if n else Color.WHITE)
+		label_at(v+Vector2(28,28),EFFECT[k]+("  +%d"%output(k) if n else "")+("   /   โบนัส" if f.bonus==k else ""),17,Color("adc4ba"))
+		var action = "เต็มระดับ" if n==3 else "พื้นที่เต็ม" if full else ("อัปเกรด" if n else "สร้าง")+"  /  %d อะไหล่"%cost
+		label_at(v+Vector2(350,10),action,18,gold if n<3 and parts>=cost and not full else Color("acb4b4"))
+	chip(fort_rect(6),"[R]   พักและบันทึก")
+	chip(fort_rect(7),"[E]   ปิด")
 
 func patina(color,leaf=false,yard=false):
 	var mat = ShaderMaterial.new()
@@ -2160,7 +2258,7 @@ func meadow(site):
 	for i in 960:
 		var a = rng.randf_range(-r-5,r+5)
 		var b = rng.randf_range(-r-5,r+5)
-		if max(abs(a),abs(b))<r+.33 or (abs(a)<1.35 and b>0): continue
+		if Geometry2D.is_point_in_polygon(Vector2(a,b),forts[site].outline) or (abs(a)<1.35 and b>0): continue
 		var local = Vector2(a,b)
 		if i%38==0:
 			for j in 6:
@@ -2185,3 +2283,230 @@ func meadow(site):
 	mat.vertex_color_use_as_albedo = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	node.material_override = mat
+
+const TH = {"POWER":"แบตเตอรี่","RELAY":"สถานีสื่อสาร","MOVE":"เดิน","FIRE":"ยิง","PLAY AGAIN":"เริ่มใหม่","CANCEL SEARCH":"หยุดค้นหา","EXIT TRUCK":"ลงรถ","RESCUE":"ช่วยหมอ","CLEAR GATE FIRST":"กำจัดซอมบี้หน้าประตู","CLEAR AREA FIRST":"กำจัดซอมบี้ในพื้นที่","CLAIM BASE":"ยึดฐาน","MANAGE BASE":"จัดการฐาน","BUILD CLINIC":"สร้างห้องพยาบาล","DRIVE":"ขับรถ","FRIDGE":"ตู้เย็น","DRAWERS":"ลิ้นชัก","POWER BANK":"ตู้แบตเตอรี่","MEDICINE":"ตู้ยา","TOOLBOX":"กล่องเครื่องมือ","GUN LOCKER":"ตู้ปืน","AMMO":"ตู้กระสุน","Pistol":"ปืนพก","Helmet":"หมวกนิรภัย","Vest":"เสื้อเกราะ","Power cell":"แบตเตอรี่","Parts":"อะไหล่","Food":"อาหาร","Medkit":"ชุดปฐมพยาบาล","Pistol rounds":"กระสุนปืนพก","Rifle rounds":"กระสุนไรเฟิล","Rifle":"ปืนไรเฟิล","MEDIC":"หมอ","HELP":"ช่วยด้วย","NOK":"นก","KAI":"ไก่","MIN":"มิน","DOC":"หมอ","DEFEND":"ป้องกัน","RETREAT":"ถอย","REST":"พัก","RETURN":"กลับฐาน","SEARCH":"ค้นหา","SCOUT":"สำรวจ","TRUCK":"รถกระบะ","DRIVING":"กำลังขับรถ","MELEE":"ประชิด","RELOADING":"เติมกระสุน","RIFLE  [2]":"ไรเฟิล  [2]","PISTOL  [1]":"ปืนพก  [1]","PACK  [TAB]":"กระเป๋า [Tab]","CLOSE":"ปิด","SAVE":"บันทึก","SAVED":"บันทึกแล้ว","SAVE FAILED":"บันทึกไม่สำเร็จ","PATROL":"ลาดตระเวน","IDLE":"รอ"}
+func thai(txt):
+	if TH.has(txt): return TH[txt]
+	if txt.begins_with("[E]  "): return "[E]  "+thai(txt.substr(5))
+	if txt.begins_with("REPAIR GATE / "): return "ซ่อมประตู  /  อะไหล่ "+txt.split(" ")[3]+" ชิ้น"
+	if txt.begins_with("NEED "): return "ต้องใช้อะไหล่ "+txt.split(" ")[1]+" ชิ้น"
+	if txt.begins_with("SEARCH "): return "ค้น"+thai(txt.substr(7))
+	if txt.begins_with("OPEN "): return "เปิด"+thai(txt.substr(5))
+	return txt.replace("  NIGHT","  กลางคืน").replace("  DAY","  กลางวัน")
+
+var gear = {"Helmet":0,"Vest":0}
+var worn = []
+var pockets = ["Pistol","Rifle","Medkit","Food","Pistol rounds","Rifle rounds","Parts","Power cell","Helmet","Vest","","","","","",""]
+var stash = {}
+var selection = -1
+var held_slot = -1
+var pointer = Vector2.ZERO
+var last_tap = 0
+var armor_models = {}
+const BAG_KEYS = ["Medkit","Food","Parts","Pistol rounds","Rifle rounds","Helmet","Vest"]
+const INFO = {"Pistol":"อาวุธหลัก • ใช้กระสุนปืนพก","Rifle":"อาวุธระยะไกล • ใช้กระสุนไรเฟิล","Medkit":"ฟื้นพลังชีวิต 40 หน่วย","Food":"อาหาร +45  กำลัง +20","Parts":"ใช้ซ่อมประตูและก่อสร้าง","Helmet":"ลดความเสียหายจากซอมบี้ 10%","Vest":"ลดความเสียหายจากซอมบี้ 20%","Power cell":"นำกลับไปที่สถานีสื่อสาร","Pistol rounds":"กระสุนสำรองสำหรับปืนพก","Rifle rounds":"กระสุนสำรองสำหรับไรเฟิล"}
+
+func reset_bag():
+	selection = -1
+	held_slot = -1
+	last_tap = 0
+
+func protection():
+	return int("Helmet" in worn)+2*int("Vest" in worn)
+
+func show_armor():
+	if armor_models.is_empty():
+		armor_models.Helmet = oval(hero,Vector3(0,1.79,-.06),Vector3(.37,.26,.41),"797850")
+		armor_models.Vest = oval(hero,Vector3(0,1.25,0),Vector3(.565,.55,.41),"4b503d")
+	for key in armor_models: armor_models[key].visible = key in worn
+
+func near_store():
+	return not driving and camp!=HOME and player.distance_to(camp)<2.2
+
+func container_items():
+	if opened!=null: return caches[opened].items
+	return stash if near_store() else {}
+
+func carried():
+	return {"Pistol":1,"Rifle":int(unlocked),"Medkit":kits,"Food":meals,"Parts":parts,"Pistol rounds":reserve[0],"Rifle rounds":reserve[1],"Power cell":3-boxes.size(),"Helmet":gear.Helmet,"Vest":gear.Vest}
+
+func deposit(k):
+	if not k in BAG_KEYS or (opened==null and not near_store()): return
+	var count = carried()[k]-int(k in worn)
+	if count<=0: return
+	var items = container_items()
+	items[k] = items.get(k,0)+count
+	match k:
+		"Medkit": kits -= count
+		"Food": meals -= count
+		"Parts": parts -= count
+		"Pistol rounds": reserve[0] -= count
+		"Rifle rounds": reserve[1] -= count
+		_: gear[k] -= count
+
+func bag_rect(i):
+	var p = hud.size/2
+	if i>=32: return Rect2(p+Vector2(-557+(i-32)*82,-128),Vector2(68,68))
+	if i>=16: return Rect2(p+Vector2(227+(i-16)%4*78,-180+(i-16)/4*77),Vector2(70,70))
+	if i<4: return Rect2(p+Vector2(-208+i*84,-180),Vector2(70,70))
+	return Rect2(p+Vector2(-208+(i-4)%4*84,-55+(i-4)/4*77),Vector2(70,70))
+
+func loot_rect(i):
+	if i<0: return bag_button(4 if i==-1 else 7)
+	return bag_rect(i+16)
+
+func bag_button(i):
+	var p = hud.size/2
+	if i==7: return Rect2(p+Vector2(466,-305),Vector2(103,52))
+	if i==6: return Rect2(p+Vector2(-65,188),Vector2(175,52))
+	if i>=4: return Rect2(p+Vector2(223+(i-4)*158,149),Vector2(150,64))
+	return Rect2(p+Vector2(-560+i*283,250),Vector2(270,56))
+
+func slot_key(i):
+	if i<0: return ""
+	if i>=32:
+		var name_key = ["Helmet","Vest","Rifle" if rifle else "Pistol"][i-32]
+		return name_key if i==34 or name_key in worn else ""
+	if i>=16:
+		var keys = container_items().keys()
+		return keys[i-16] if i-16<keys.size() else ""
+	var k = pockets[i]
+	return k if carried().get(k,0)>int(k in worn) else ""
+
+func activate_slot(i):
+	var k = slot_key(i)
+	if k=="": return
+	if i>=16 and i<32:
+		take(i-16)
+	elif k in gear:
+		if k in worn: worn.erase(k)
+		else: worn.append(k)
+		show_armor()
+	elif k=="Pistol" or k=="Rifle": equip(k=="Rifle")
+	elif k=="Food": eat()
+	elif k=="Medkit": use_kit()
+	elif k in ["Pistol rounds","Rifle rounds"]: reload_gun()
+
+func drop_slot(a,b):
+	if a<0 or b<0 or a==b: return
+	var k = slot_key(a)
+	if k=="": return
+	if a<16 and b<16:
+		pockets[a] = pockets[b]
+		pockets[b] = k
+	elif a<16 and b<32: deposit(k)
+	elif a>=16 and a<32 and b<16:
+		take(a-16)
+		var j = pockets.find(k)
+		if j>=0:
+			pockets[j] = pockets[b]
+			pockets[b] = k
+	elif a>=32 and a<34 and b<16: activate_slot(a)
+	elif b==32 and k=="Helmet" or b==33 and k=="Vest" or b==34 and k in ["Pistol","Rifle"]:
+		if a<16: activate_slot(a)
+	reset_bag()
+
+func bag_action(i):
+	match i:
+		0: use_kit()
+		1: eat()
+		2: assign_medic()
+		3:
+			if auto_save: checkpoint()
+		4: take(-1)
+		5:
+			for k in BAG_KEYS: deposit(k)
+		6:
+			var counts = carried()
+			pockets.sort_custom(func(a,b):return counts.get(a,0)>counts.get(b,0))
+		7:
+			opened = null
+			pack = false
+	reset_bag()
+	hud.queue_redraw()
+
+func bag_input(e):
+	if e is InputEventKey and e.pressed and not e.echo:
+		var keys = [KEY_H,KEY_F,KEY_B,KEY_NONE,KEY_E,KEY_P,KEY_T,KEY_ESCAPE]
+		if e.keycode==KEY_TAB: bag_action(7)
+		elif e.keycode in keys: bag_action(keys.find(e.keycode))
+		elif e.keycode>=KEY_1 and e.keycode<=KEY_9:
+			var i = e.keycode-KEY_1
+			if opened!=null: take(i)
+			else: activate_slot(i)
+		hud.queue_redraw()
+		return
+	if e is InputEventMouseMotion or e is InputEventScreenDrag:
+		pointer = e.position
+		if held_slot>=0: hud.queue_redraw()
+		return
+	if not (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)): return
+	pointer = e.position
+	var idx = -1
+	for i in 35:
+		if bag_rect(i).has_point(pointer): idx = i
+	if e.pressed:
+		for i in 8:
+			if bag_button(i).has_point(pointer):
+				bag_action(i)
+				return
+		held_slot = idx
+		if idx>=0 and slot_key(idx)!="" and idx==selection and Time.get_ticks_msec()-last_tap<520:
+			activate_slot(idx)
+			reset_bag()
+		else:
+			selection = idx
+			last_tap = Time.get_ticks_msec()
+	else:
+		drop_slot(held_slot,idx)
+		held_slot = -1
+	hud.queue_redraw()
+
+func draw_bag():
+	var p = hud.size/2
+	var gold = Color("f2c174")
+	var mint = Color("95dbc4")
+	var plain = Color("ebece2")
+	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("050b10a8"))
+	var panel = Rect2(p-Vector2(590,323),Vector2(1180,646))
+	hud.draw_rect(panel,Color("121d22f3"))
+	hud.draw_rect(panel,Color("78847d"),false,1)
+	for x in [-249,178]:
+		hud.draw_line(p+Vector2(x,-230),p+Vector2(x,224),Color("435350"),1)
+	label_at(p+Vector2(-555,-266),"สัมภาระ",31,gold)
+	label_at(p+Vector2(-218,-267),"แตะดูข้อมูล • แตะซ้ำเพื่อใช้หรือหยิบ • ลากเพื่อย้าย",20,mint)
+	label_at(p+Vector2(-555,-203),"อุปกรณ์ที่สวม",23,plain)
+	label_at(p+Vector2(-209,-201),"ช่องด่วน   1–4",22,gold)
+	label_at(p+Vector2(-209,-71),"กระเป๋าเป้",22,plain)
+	var remote = opened!=null or near_store()
+	label_at(p+Vector2(226,-201),thai(caches[opened].kind) if opened!=null else "คลังฐาน" if remote else "คลังอยู่ที่ธงกลางฐาน",22,gold)
+	var items = container_items()
+	var counts = carried()
+	for i in 35:
+		var rect = bag_rect(i)
+		var k = slot_key(i)
+		hud.draw_rect(rect,Color("213037" if i<16 else "302e29" if remote else "1b2528"))
+		if k!="":
+			item_art(rect.get_center(),k)
+			var n = items[k] if i>=16 and i<32 else counts[k]-int(k in worn) if i<16 else 1
+			if n>1: label_at(rect.end-Vector2(29,5),str(n),18,plain)
+		if i>=32: label_at(rect.position-Vector2(0,10),["ศีรษะ","ลำตัว","อาวุธ"][i-32],16,mint)
+		hud.draw_rect(rect,gold if i==selection else Color("536765"),false,3 if i==selection else 1)
+	for j in 4:
+		var q = p+Vector2(-555,-7+j*43)
+		var value = [hp,energy,food,protection()*10][j]
+		label_at(q,["ชีวิต","กำลัง","อาหาร","เกราะ"][j],19,plain)
+		hud.draw_rect(Rect2(q+Vector2(70,-14),Vector2(131,11)),Color("33403f"))
+		hud.draw_rect(Rect2(q+Vector2(70,-14),Vector2(1.31*value,11)),[Color("d26958"),mint,gold,Color("87b2dd")][j])
+		label_at(q+Vector2(211,0),str(int(value)),18,plain)
+	var chosen = slot_key(selection)
+	if chosen!="":
+		label_at(p+Vector2(-555,176),thai(chosen),20,gold)
+		label_at(p+Vector2(-555,211),INFO.get(chosen,""),18,plain)
+	elif remote: label_at(p+Vector2(-555,193),"ลากของข้ามฝั่งเพื่อเก็บหรือฝาก",18,mint)
+	else: label_at(p+Vector2(-555,193),"เปิดตู้เพื่อแลกเปลี่ยนของ",18,mint)
+	for i in 8:
+		if not remote and i in [4,5]: continue
+		chip(bag_button(i),["ใช้ยา [H]","กินอาหาร [F]",("ให้ตาม [B]" if stationed else "ให้อยู่ฐาน [B]") if recruited and player.distance_to(camp)<=2.5 and not driving else "ไปที่ฐานพร้อมหมอ",thai(save_status),"เก็บหมด [E]","ฝากหมด [P]","จัดเรียง [T]","ปิด"][i])
+	if held_slot>=0 and slot_key(held_slot)!="" and pointer.distance_to(bag_rect(held_slot).get_center())>36:
+		item_art(pointer,slot_key(held_slot))
