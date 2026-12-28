@@ -84,7 +84,15 @@ func sculpt(i,alive):
 			var col = Color(SKIN[i]).lerp(Color(HAIR[i])*(.91+.07*cos(theta*39+h*14)+.042*sin(theta*11-h*7)),hair)
 			col.a = smoothstep(.04,.55,front)*(1.-smoothstep(.56,.88,h))*(1.-smoothstep(.89,1.,-h))
 			st.set_color(col)
-			st.set_uv(Vector2(m[0]-u*m[3],m[1]-h*(m[2]-m[1])*.97)/ATLAS.get_size())
+			# Some crops have less forehead than chin. Keep mip samples in
+			# this portrait even near the crown where the hair fades in.
+			var reach = (m[2]-m[1])*.97
+			var top = int(i/4)*362+19
+			var v = m[1]-h*reach
+			if h>.44:
+				var brow = m[1]-.44*reach
+				v = lerpf(brow,maxf(top,m[1]-reach),(h-.44)/.56)
+			st.set_uv(Vector2(m[0]-u*m[3],v)/ATLAS.get_size())
 			st.set_uv2(Vector2(1 if alive else 0,h))
 			st.add_vertex(Vector3(x,y,z))
 			if j:

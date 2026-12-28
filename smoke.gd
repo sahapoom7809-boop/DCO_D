@@ -567,6 +567,11 @@ func test():
 	trip.give_order(ally,"scout")
 	# Progress survives a real input choice and reload.
 	assert(trip.xp.size()==5 and trip.xp[4]>=28)
+	for tile in 12:
+		var mesh = trip.tailor.cast.sculpt(tile,true)
+		var bounds = Rect2(Vector2(tile%4,int(tile/4))*362,Vector2(362,362)).grow(-16)
+		for uv in mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]:
+			assert(bounds.has_point(uv*trip.tailor.cast.ATLAS.get_size()))
 	var ids = {}
 	for entry in trip.people:
 		assert(not ids.has(entry.face))
