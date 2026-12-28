@@ -29,8 +29,7 @@ func block(parent,p,s,color):
 	m.mesh = BoxMesh.new()
 	m.mesh.size = s
 	if not materials.has(color):
-		var mat = StandardMaterial3D.new()
-		mat.albedo_color = Color(color)
+		var mat = patina(color)
 		materials[color] = mat
 	m.material_override = materials[color]
 	parent.add_child(m)
@@ -41,7 +40,7 @@ func actor(p,ally):
 	var n = Node3D.new()
 	add_child(n)
 	n.position = pos(p)
-	var jacket = "24736d" if ally else ["7e4031","493930","5b6548","815337"].pick_random()
+	var jacket = "455947" if ally else ["7e4031","493930","5b6548","815337"].pick_random()
 	var skin = "db9e74" if ally else "a2a07e"
 	build_body(n,jacket,skin,ally)
 	return n
@@ -58,7 +57,11 @@ func _ready():
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-31,-53,0)
 	sun.shadow_enabled = true
-	sun.light_color = Color("ffdfae")
+	sun.directional_shadow_max_distance = 55
+	sun.shadow_bias = .045
+	sun.shadow_normal_bias = .55
+	get_viewport().msaa_3d = Viewport.MSAA_2X
+	sun.light_color = Color("ffe7c5")
 	sun.light_energy = 1.35
 	var env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -66,6 +69,9 @@ func _ready():
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("d0e4ff")
 	env.ambient_light_energy = .62
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.09
+	env.adjustment_saturation = .82
 	camera.environment = env
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -124,6 +130,9 @@ func _input(e):
 	if result != "":
 		if e.is_action_pressed("ui_accept") or ((e is InputEventScreenTouch or e is InputEventMouseButton) and e.pressed and restart_rect().has_point(e.position)):
 			get_tree().reload_current_scene()
+		return
+	if managing:
+		fort_input(e)
 		return
 	if loot_input(e): return
 	if handle_ui(e): return
@@ -193,10 +202,11 @@ func fire(direction):
 		kick = .105 if rifle else .075
 
 func _physics_process(dt):
-	if pack or map_open or opened!=null: return
+	if managing or pack or map_open or opened!=null: return
 	if result!="":
 		return
 	update_fx(dt)
+	production(dt)
 	clock = fmod(clock+dt,240.0)
 	apply_light()
 	cooldown -= dt
@@ -295,6 +305,9 @@ func label_at(p,txt,size,color):
 	hud.draw_string(ThemeDB.fallback_font,p,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
 func draw_hud():
+	if managing:
+		draw_fort()
+		return
 	var center = hud.size/2
 	var gold = Color("ffd16b")
 	var mint = Color("76d4bc")
@@ -307,7 +320,9 @@ func draw_hud():
 			label_at(camera.unproject_position(pos(boxes[p]+Vector2(0,3),2.6))-Vector2(40,0),"POWER",18,gold)
 	draw_camp_hint()
 	if current_room==null: label_at(camera.unproject_position(pos(HOME,1.9))-Vector2(34,0),"RELAY",21,mint)
-	if relay_online and camp==HOME: target = closest_shelter()
+	if relay_online and camp==HOME:
+		target = closest_shelter()
+		if not forts[target].fixed: target = gate(target)+Vector2.DOWN
 	if boxes.has(target) and current_room!=boxes[target]: target = boxes[target]+Vector2(0,3.3)
 	var v = (camera.unproject_position(pos(target))-center).normalized()
 	var tip = center+v*102
@@ -319,7 +334,7 @@ func draw_hud():
 	hud.draw_rect(Rect2(42,73,226,10),Color("354448"))
 	hud.draw_rect(Rect2(42,73,2.26*hp,10),mint if grace<.5 else Color.SALMON)
 	hud.draw_rect(Rect2(hud.size.x-302,22,278,64),ink)
-	label_at(Vector2(hud.size.x-279,63),("FIND SHELTER" if camp==HOME else "BASE  /  "+shelters[camp]) if relay_online else "RETURN TO RELAY" if boxes.is_empty() else "POWER CELLS   %d / 3"%(3-boxes.size()),24,tint)
+	label_at(Vector2(hud.size.x-279,63),("FIND BASE" if camp==HOME else "BASE  /  "+shelters[camp]) if relay_online else "RETURN TO RELAY" if boxes.is_empty() else "POWER CELLS   %d / 3"%(3-boxes.size()),24,tint)
 	for left in [true,false]:
 		var anchor = Vector2(146 if left else hud.size.x-146,hud.size.y-145)
 		for f in fingers.values():
@@ -364,13 +379,17 @@ func nearby_action():
 	if p!=null: return ("OPEN " if caches[p].seen else "SEARCH ")+caches[p].kind
 	if not recruited and medic.visible and player.distance_to(RESCUE)<2:
 		return "RESCUE"
-	if shelters.has(current_room) and player.distance_to(current_room)<1.15 and camp!=current_room:
-		if danger(current_room): return "CLEAR AREA FIRST"
-		return "CLAIM BASE  /  2 PARTS" if parts>=2 else "NEED 2 PARTS"
-	if not clinic and player.distance_to(camp)<2 and parts>=2:
+	for site in forts:
+		var f = forts[site]
+		if not f.fixed and player.distance_to(gate(site)+Vector2.DOWN)<1.85:
+			if danger(gate(site)): return "CLEAR GATE FIRST"
+			return "REPAIR GATE / %d PARTS"%f.cost if parts>=f.cost else "NEED %d PARTS"%f.cost
+		if f.fixed and player.distance_to(site)<2.2:
+			if camp==site: return "MANAGE BASE"
+			return "CLEAR AREA FIRST" if danger(site) else "CLAIM BASE"
+	if camp==HOME and not clinic and player.distance_to(camp)<2 and parts>=2:
 		return "BUILD CLINIC"
 	if player.distance_to(car_pos)<2.2: return "DRIVE"
-	if camp!=HOME and player.distance_to(camp)<1.15: return "REST AT BASE"
 	return ""
 
 func interact():
@@ -383,13 +402,15 @@ func interact():
 		begin_search(selected)
 		return
 	match nearby_action():
-		"CLAIM BASE  /  2 PARTS":
-			claim(current_room)
-		"REST AT BASE":
-			energy = 100
-			notice = "RESTED AND SAVED" if auto_save else "RESTED"
-			notice_time = 2
-			if auto_save: checkpoint()
+		"CLAIM BASE":
+			claim(closest_shelter())
+		"MANAGE BASE":
+			managing = true
+			shooting = false
+			fingers.clear()
+			hud.queue_redraw()
+		var action when action.begins_with("REPAIR GATE"):
+			repair(closest_shelter())
 		"DRIVE","EXIT TRUCK":
 			driving = not driving
 			if driving: player = car_pos
@@ -423,10 +444,10 @@ func aid(dt):
 			if here.distance_to(trail.front())<.05:
 				trail.pop_front()
 	heal_timer -= dt
-	if heal_timer<=0 and hp<100 and (clinic or medic.visible):
-		if (clinic or (stationed and medic.visible)) and player.distance_to(camp)<3:
+	if heal_timer<=0 and hp<100 and (level(0)>0 or clinic or medic.visible):
+		if (level(0)>0 or clinic or (stationed and medic.visible)) and player.distance_to(camp)<3:
 			hp = min(100,hp+10)
-			heal_timer = .6
+			heal_timer = .6 / max(1,output(0))
 		elif recruited and medic.visible and not driving and medic.position.distance_to(hero.position)<3:
 			hp = min(100,hp+5)
 			heal_timer = 3
@@ -498,7 +519,7 @@ func draw_supplies():
 		var origin = hud.size/2
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("081925b8"))
 		hud.draw_rect(Rect2(origin-Vector2(295,205),Vector2(590,410)),Color("142933"))
-		var lines = ["LAST FRONTIER    /    PACK","Medkits   %d      Parts   %d      Cells   %d/3"%[kits,parts,3-boxes.size()],"Medic     "+("At base" if stationed else "Following" if recruited else "Find HELP in the northwest"),"Clinic     "+("Online" if clinic else "Build at Relay with 2 parts"),"Rifle equipped [2]" if rifle else ("Pistol [1]   /   Rifle [2]" if unlocked else "Rifle at west depot   /   west of Relay")]
+		var lines = ["LAST FRONTIER    /    PACK","Medkits   %d      Parts   %d      Cells   %d/3"%[kits,parts,3-boxes.size()],"Medic     "+("At base" if stationed else "Following" if recruited else "Find HELP in the northwest"),"Clinic     "+("Online" if clinic or level(0)>0 else "Manage base or build at Relay"),"Rifle equipped [2]" if rifle else ("Pistol [1]   /   Rifle [2]" if unlocked else "Rifle at west depot   /   west of Relay")]
 		for i in lines.size():
 			label_at(origin+Vector2(-258,-149+i*47),lines[i],22,mint if i==0 else Color.WHITE)
 		chip(use_button(),"[H]  HEAL +40" if kits and hp<100 else ("FULL HEALTH" if hp==100 else "NO MEDKITS"))
@@ -515,7 +536,7 @@ var sun
 var lamp = OmniLight3D.new()
 var clock = 160.0
 var auto_save = true
-var slot = "user://island08.save"
+var slot = "user://island09.save"
 var save_timer = 15.0
 var save_status = "SAVE"
 
@@ -556,9 +577,9 @@ func checkpoint():
 	var foes = []
 	for e in enemies:
 		foes.append([e.p,e.hp])
-	var state = [8,player,hp,kits,parts,clinic,recruited,medic.position,trail,
+	var state = [9,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited]),loot_save(),camp,relay_online]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited]),loot_save(),camp,relay_online,fort_save(),supply_time]
 	save_timer = 15.0
 	save_status = "SAVE FAILED"
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
@@ -575,7 +596,7 @@ func restore():
 	var file = FileAccess.open(slot,FileAccess.READ)
 	if not file: return
 	var state = file.get_var(false)
-	if not state is Array or state.size()!=22 or state[0]!=8: return
+	if not state is Array or state.size()!=24 or state[0]!=9: return
 	player = state[1]
 	hero.position = pos(player)
 	hp = state[2]
@@ -607,7 +628,9 @@ func restore():
 		enemies.back().hp = foe[1]
 	wave = state[15]
 	heal_timer = state[16]
-	if state.size()==22:
+	if state.size()==24:
+		load_forts(state[22])
+		supply_time = state[23]
 		camp = state[20]
 		relay_online = state[21]
 		position_camp()
@@ -800,8 +823,8 @@ func draw_extras():
 func oval(parent,p,s,c):
 	var obj = block(parent,p,s,c)
 	var shape = SphereMesh.new()
-	shape.radial_segments = 9
-	shape.rings = 4
+	shape.radial_segments = 16
+	shape.rings = 8
 	shape.radius = .5
 	shape.height = 1
 	obj.mesh = shape
@@ -839,14 +862,13 @@ func prop(p,s,c,rot=Vector3.ZERO,round_shape=false):
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		if round_shape:
 			var shape = SphereMesh.new()
-			shape.radial_segments = 7
-			shape.rings = 3
+			shape.radial_segments = 12
+			shape.rings = 6
 			shape.height = 1
 			mm.mesh = shape
 		else:
 			mm.mesh = BoxMesh.new()
-		var mat = StandardMaterial3D.new()
-		mat.albedo_color = Color(c)
+		var mat = patina(c,round_shape and c in ["385539","677736","889046","294d3a","435738","61713a","798043","324535","658042"])
 		mm.mesh.material = mat
 		var node = MultiMeshInstance3D.new()
 		node.multimesh = mm
@@ -912,7 +934,7 @@ func update_roofs():
 		if current_room!=null: roofs[current_room].visible = true
 		current_room = entered
 		if entered!=null: roofs[entered].visible = false
-	camera.size = 10.8 if entered!=null else 13.5
+	camera.size = 10.8 if entered!=null else 17.5 if SITES.any(func(p):return player.distance_to(p)<14) else 13.5
 
 func storefront(x,z):
 	var site = Vector2(x,z)
@@ -954,6 +976,11 @@ func storefront(x,z):
 		block(roof,Vector3(0,2.68,side*3.17),Vector3(6.45,.28,.14),"a59981")
 	for i in range(-5,6):
 		block(roof,Vector3(.55*i,2.625,0),Vector3(.535,.045,6.1),"64665e")
+	var ac = block(roof,Vector3(-1.6,2.96,-1.55),Vector3(1.63,.58,.94),"898779")
+	for j in 12:
+		block(ac,Vector3(-.69+j*.125,.295,0),Vector3(.078,.024,.71),"2e3330")
+	for j in 2:
+		block(roof,Vector3(2.43+j*.18,2.73,-1.24),Vector3(.105,.13,3.73),"8c8071")
 	for i in range(-6,7):
 		var awning = block(roof,Vector3(i*.45,2.24,3.49),Vector3(.45,.1,.8),trim if i%2 else "d6c598")
 		awning.rotation.x = .26
@@ -1577,7 +1604,7 @@ func build_island():
 		var middle = (town+start)*.5
 		var bend = (town-start).normalized().orthogonal()*13
 		make_road([start,start.lerp(middle,.56)+bend,middle,middle.lerp(town,.44)-bend,town],false)
-		var safe = town+Vector2(-8,-8)
+		var safe = SITES[i]
 		shelters[safe] = NAMES[i]
 		for shift in [Vector2(-8,-8),Vector2(10,-9),Vector2(8,9),Vector2(-11,10)]:
 			var site = town+shift
@@ -1587,6 +1614,7 @@ func build_island():
 				prop(pos(town+Vector2(shift+j*.7-3,-3),.13),Vector3(.55,.25,.32),"88715a")
 		landmark(town,i)
 	make_road(ring,true)
+	for i in 6: build_fort(i)
 	for i in 4400:
 		var p = Vector2(randi_range(-184,184),randi_range(-184,184))
 		if maxf(abs(p.x),abs(p.y))<25 or p.length()>shore(p.angle())-6: continue
@@ -1594,6 +1622,8 @@ func build_island():
 		var skip = false
 		for t in TOWNS:
 			if t.distance_to(p)<18: skip = true
+		for t in SITES:
+			if p.distance_to(t)<16: skip = true
 		if skip: continue
 		var v = randf_range(.7,1.52)
 		if i%3==0:
@@ -1678,7 +1708,7 @@ func make_road(points,closed):
 
 func danger(site):
 	for enemy in enemies:
-		if enemy.p.distance_to(site)<5.8: return true
+		if enemy.p.distance_to(site)<(forts[site].r+1 if forts.has(site) else 5.8): return true
 	return false
 
 func closest_shelter():
@@ -1688,8 +1718,7 @@ func closest_shelter():
 	return found
 
 func claim(site):
-	if not shelters.has(site) or camp==site or player.distance_to(site)>1.15 or parts<2 or danger(site): return
-	parts -= 2
+	if not forts.has(site) or not forts[site].fixed or camp==site or player.distance_to(site)>=2.2 or danger(site): return
 	camp = site
 	position_camp()
 	if stationed: medic.position = pos(camp+Vector2(-1,0))
@@ -1704,23 +1733,22 @@ func claim(site):
 
 func position_camp():
 	flag.visible = camp!=HOME
-	flag.position = pos(camp)
-	if clinic_sign: clinic_sign.position = pos(camp+Vector2(1.4,3.4 if camp!=HOME else 1.0),2.45)
+	flag.position = pos(camp+Vector2(0,0.2))
+	if clinic_sign: clinic_sign.visible = camp==HOME
 
 func draw_camp_hint():
-	for site in shelters:
-		if player.distance_to(site)>16: continue
-		var anchor = camera.unproject_position(pos(site+Vector2(0,3.35),3.45))
-		if current_room==site: anchor = hud.size/2+Vector2(0,-182)
-		var msg = "BASE" if camp==site else "SHELTER"
-		label_at(anchor-Vector2(50,0),msg,19,Color("9affcf") if camp==site else Color("ffe3a2"))
-		if current_room==site and camp!=site and player.distance_to(site)>1.15:
-			label_at(anchor+Vector2(-129,27),"Claim at center  /  2 parts",19,Color.WHITE)
+	for site in forts:
+		var f = forts[site]
+		var target = site if f.fixed else gate(site)
+		if player.distance_to(target)>13: continue
+		var anchor = camera.unproject_position(pos(target,3.6))
+		label_at(anchor-Vector2(96,0),f.title+"  /  "+f.size,18,Color("ffe3a2"))
+		if camp!=site: label_at(anchor+Vector2(-96,23),"Claim at flag" if f.fixed else "Repair from outside",17,Color.WHITE)
 
 func spawn_local():
 	for i in 14:
 		var point = (player+Vector2.from_angle(randf()*TAU)*randf_range(14,20)).round()
-		if clear_at(point) and not inside_car(point) and room_at(point)==null and point.distance_to(camp)>8:
+		if not SITES.any(func(p):return point.distance_to(p)<15) and clear_at(point) and not inside_car(point) and room_at(point)==null and point.distance_to(camp)>8:
 			spawn(point)
 			break
 
@@ -1746,13 +1774,13 @@ func draw_island_map():
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("081822f8"))
 		label_at(mid+Vector2(-603,-223),"NORTH TIDE",27,cream)
 		label_at(mid+Vector2(-603,-187),"ISLAND  /  09",17,Color("98b7ae"))
-		label_at(mid+Vector2(-603,-118),"Claim a shelter",21,Color.WHITE)
-		label_at(mid+Vector2(-603,-84),"Clear nearby infected",17,green)
-		label_at(mid+Vector2(-603,-57),"Stand inside with 2 parts",17,green)
+		label_at(mid+Vector2(-603,-118),"Secure a compound",21,Color.WHITE)
+		label_at(mid+Vector2(-603,-84),"Repair the outer gate",17,green)
+		label_at(mid+Vector2(-603,-57),"Claim at the center flag",17,green)
 		label_at(mid+Vector2(-603,37),"CURRENT BASE",16,cream)
 		label_at(mid+Vector2(-603,73),shelters.get(camp,"RELAY"),25,Color.WHITE)
 		label_at(mid+Vector2(-603,240),"Tap to close   /   M",18,Color("bad1cc"))
-		var legend = {"You":"ffffff","Shelter":"ffcf70","Base":"6aedac","Power cell":"ffae3d","Truck":"fd8258","Survivor":"b399ff","Infected":"ff5c55"}
+		var legend = {"You":"ffffff","Compound":"ffcf70","Base":"6aedac","Power cell":"ffae3d","Truck":"fd8258","Survivor":"b399ff","Infected":"ff5c55"}
 		for i in legend.size():
 			var point = mid+Vector2(393,-149+i*49)
 			hud.draw_circle(point,6,Color(legend.values()[i]))
@@ -1789,11 +1817,13 @@ func draw_island_map():
 		var q = origin+p*scale_px
 		if not rect.grow(-10).has_point(q): continue
 		hud.draw_rect(Rect2(q-Vector2.ONE*2.7*scale_px,Vector2.ONE*5.4*scale_px),Color("6c7665"))
-		if shelters.has(p):
+	for p in shelters:
+		var q = origin+p*scale_px
+		if rect.grow(-10).has_point(q):
 			var color = green if p==camp else cream
 			hud.draw_rect(Rect2(q-Vector2(5,3),Vector2(10,9)),color)
 			hud.draw_colored_polygon(PackedVector2Array([q+Vector2(-8,-3),q+Vector2(0,-10),q+Vector2(8,-3)]),color)
-			if map_open: label_at(q-Vector2(26,16),shelters[p],16,color)
+			if map_open: label_at(q-Vector2(26,16),shelters[p]+" / "+forts[p].size,15,color)
 	for e in enemies: pin(rect,origin,e.p,scale_px,"ff5c55",3)
 	for g in guards:
 		if g.hp>0: pin(rect,origin,g.p,scale_px,"b399ff",4)
@@ -1859,3 +1889,299 @@ func item_art(center,key):
 				hud.draw_rect(Rect2(x-5,16,10,4),cream)
 				hud.draw_colored_polygon(PackedVector2Array([Vector2(x-4,19-h),Vector2(x,8-h),Vector2(x+4,19-h)]),Color("c77a49"))
 	hud.draw_set_transform(Vector2.ZERO)
+
+const SITES = [Vector2(-99,-94),Vector2(21,-140),Vector2(78,-45),Vector2(72,55),Vector2(-15,92),Vector2(-92,34)]
+const TYPES = ["RANGER POST","FIELD HOSPITAL","STEEL WORKS","ARMY DEPOT","FARMSTEAD","SHIPYARD"]
+const FAC = ["Infirmary","Garden","Workshop","Armory","Recycling","Radio post"]
+const EFFECT = ["Faster healing","Meals","Pistol ammo","Rifle ammo","Spare parts","Medkits"]
+const BONUS = [5,0,2,3,1,4]
+const PAINT = ["477870","7a8544","af632e","536272","93795b","88624c"]
+var forts = {}
+var managing = false
+var supply_time = 0.0
+
+func gate(site):
+	return site+Vector2(0,forts[site].r)
+
+func build_fort(i):
+	var site = SITES[i]
+	var tier = [0,1,2,2,0,1][i]
+	var r = 6+tier*2
+	var f = {"r":r,"cost":tier+2,"slots":[3,4,6][tier],"size":["S","M","L"][tier],"title":TYPES[i],"fixed":false,"levels":{},"bonus":BONUS[i],"models":{}}
+	forts[site] = f
+	meadow(site)
+	var paint = ["694a32","828775","695a4c","4a594b","836345","475d65"][i]
+	for a in range(-r,r+1):
+		for b in [-r,r]:
+			grid.set_point_solid(Vector2i(site+Vector2(a,b)))
+			grid.set_point_solid(Vector2i(site+Vector2(b,a)))
+	for face in 4:
+		var angle = face*PI/2
+		var turn = Vector3(0,-angle,0)
+		for j in range(-r,r):
+			if face==0 and j in [-1,0]: continue
+			var panel = site+Vector2(j+.5,r).rotated(angle)
+			var h = 2.16+.09*sin(j*29+i)
+			prop(pos(panel,h*.5),Vector3(.986,h,.26),paint,turn)
+			prop(pos(panel,.27),Vector3(1,.54,.48),"5d5950",turn)
+			for k in [-.36,-.12,.12,.36]:
+				prop(pos(panel+Vector2(k,.14).rotated(angle),1.31),Vector3(.048,1.61,.069),"47453e",turn)
+			if j%2==0:
+				prop(pos(site+Vector2(j,r).rotated(angle),1.25),Vector3(.16,2.5,.4),"393d39",turn)
+			for height in [1.98,2.32,2.46]:
+				prop(pos(panel,height),Vector3(1,.026,.039),"383832",turn)
+	for x in [-1,1]:
+		var p = gate(site)+Vector2(x*1.21,0)
+		prop(pos(p,1.44),Vector3(.42,2.88,.57),"383a35")
+		for j in 4:
+			prop(pos(p,.55+j*.39),Vector3(.44,.16,.6),"d29c41")
+		for j in 5:
+			for k in 3:
+				prop(pos(p+Vector2(x*(.73+j*.73),.52+.09*k),.17+k*.255),Vector3(.93,.41,.59),"928162",Vector3(0,j*.07,0),true)
+		var tower = site+Vector2(x*(r-1.5),1.5-r)
+		for a in [-1,1]:
+			for b in [-1,1]:
+				prop(pos(tower+Vector2(a,b)*.86,1.94),Vector3(.14,3.88,.14),"403731")
+		for h in [2.36,3.99]:
+			prop(pos(tower,h),Vector3(2.46,.16,2.46),paint)
+		for j in [-1,1]:
+			prop(pos(tower+Vector2(j,0),2.77),Vector3(.1,.72,2),paint)
+			prop(pos(tower+Vector2(0,j),2.77),Vector3(2,.72,.1),paint)
+		for j in 3:
+			prop(pos(tower+Vector2(0,1.11),3.11+j*.07),Vector3(.96,.058,.05),"caad73")
+	var debris = Node3D.new()
+	add_child(debris)
+	debris.position = pos(gate(site))
+	f.debris = debris
+	for j in 7:
+		block(debris,Vector3(0,.19+j*.21,.15),Vector3(2.2,.23,.33),["534032","916143","684934"][j%3]).rotation.z = sin(j*2.4)*.43
+	for x in [-1,1]:
+		block(debris,Vector3(x*.33,1.08,.38),Vector3(.19,2.42,.14),"c78a39").rotation.z = .87*x
+	prop(pos(gate(site),2.9),Vector3(3.48,.62,.41),paint)
+	var signboard = Label3D.new()
+	add_child(signboard)
+	signboard.text = NAMES[i]+"  //  "+f.title
+	signboard.position = pos(gate(site)+Vector2(0,.23),2.91)
+	signboard.pixel_size = .005
+	signboard.font_size = 43
+	signboard.outline_size = 8
+	signboard.modulate = Color("ffe5ab")
+	signboard.visibility_range_end = 50
+	var floor_node = block(self,pos(site,.022),Vector3(r*2,.04,r*2),"626053")
+	floor_node.material_override = patina("6a6556",false,true)
+	prop(pos(site+Vector2(-.93,0),1.61),Vector3(.07,3.22,.07),"393f3a")
+	prop(pos(site+Vector2(-.47,0),2.82),Vector3(.91,.5,.05),paint)
+	for n in f.slots:
+		var pad = pad_at(site,n)
+		for a in [-1,1]:
+			prop(pos(pad+Vector2(0,a*1.52),.055),Vector3(3,.018,.07),"b29e70")
+			prop(pos(pad+Vector2(a*1.51,0),.055),Vector3(.07,.018,3),"b29e70")
+		for a in range(-1,2):
+			for b in range(-1,2): grid.set_point_solid(Vector2i(pad+Vector2(a,b)))
+		prop(pos(pad,.14),Vector3(2.97,.17,2.96),"48453e")
+		for j in 10:
+			prop(pos(pad+Vector2(0,j*.29-1.31),.242),Vector3(2.88,.05,.272),"81664d")
+
+func pad_at(site,n):
+	var f = forts[site]
+	return site+Vector2((-1 if n%2==0 else 1)*(f.r-3),[-f.r+4,f.r-3,1][n/2])
+
+func repair(site,restoring=false):
+	var f = forts[site]
+	if f.fixed: return
+	if not restoring:
+		if player.distance_to(gate(site)+Vector2.DOWN)>=1.85 or parts<f.cost or danger(gate(site)): return
+		parts -= f.cost
+	f.fixed = true
+	f.debris.visible = false
+	var cell = Vector2i(gate(site))
+	grid.set_point_solid(cell,false)
+	if nav.region.has_point(cell): nav.set_point_solid(cell,false)
+	blocked_paths.clear()
+	for x in [-1,1]:
+		var door = block(self,pos(gate(site)+Vector2(.88*x,-.57),1.14),Vector3(.16,2.28,1.14),"456258")
+		for h in [-.86,.86]:
+			block(door,Vector3(0,h,0),Vector3(.2,.12,1.16),"252e2a")
+	if auto_save and not restoring: checkpoint()
+
+func level(k):
+	return forts[camp].levels.get(k,0) if camp!=HOME else 0
+
+func output(k):
+	var n = level(k)
+	return (n+(1 if forts[camp].bonus==k else 0))*[1,1,8,5,1,1][k] if n>0 else 0
+
+func production(dt):
+	if camp==HOME: return
+	supply_time += dt
+	if supply_time<90: return
+	supply_time -= 90
+	meals += output(1)
+	reserve[0] += output(2)
+	reserve[1] += output(3)
+	parts += output(4)
+	kits += output(5)
+	if forts[camp].levels.size()>0:
+		notice = "BASE / SUPPLIES RECEIVED"
+		notice_time = 2.0
+
+func build_cost(k):
+	return level(k)+2-int(forts[camp].bonus==k)
+
+func improve(k):
+	if camp==HOME or player.distance_to(camp)>=2.2: return
+	var f = forts[camp]
+	if level(k)>=3 or parts<build_cost(k) or (level(k)==0 and f.levels.size()>=f.slots): return
+	parts -= build_cost(k)
+	f.levels[k] = level(k)+1
+	model(camp,k)
+	if auto_save: checkpoint()
+	hud.queue_redraw()
+
+func model(site,k):
+	var f = forts[site]
+	var n = f.levels[k]
+	if f.models.has(k): f.models[k].queue_free()
+	var root_node = Node3D.new()
+	add_child(root_node)
+	f.models[k] = root_node
+	root_node.position = pos(pad_at(site,f.levels.keys().find(k)),.27)
+	var paint = PAINT[k]
+	if k==1:
+		for j in 3:
+			block(root_node,Vector3(j*.9-.9,.18,0),Vector3(.8,.35,2.73),"4c3827")
+			for m in 6:
+				oval(root_node,Vector3(j*.9-.9,.49,m*.43-1.1),Vector3(.65,.38+n*.16,.57),"688647" if m%2 else "456338")
+	else:
+		block(root_node,Vector3(0,.91,-1.24),Vector3(2.74,1.82,.19),paint)
+		for side in [-1,1]:
+			block(root_node,Vector3(1.27*side,.94,0),Vector3(.14,1.88,2.52),paint)
+			for j in 11:
+				block(root_node,Vector3(1.37*side,.97,-1.19+j*.233),Vector3(.07,1.88,.053),"343e38")
+			block(root_node,Vector3(1.23*side,.96,1.12),Vector3(.17,1.92,.17),"392e21")
+		block(root_node,Vector3(0,.52,.13),Vector3(2.34,1.04,.79),"564538")
+		for j in 3:
+			block(root_node,Vector3(-.8+j*.78,1.2,.14),Vector3(.63,.32,.44),paint)
+		block(root_node,Vector3(0,1.98,0),Vector3(2.99,.14,2.98),paint).rotation.x = .07
+		for j in 12:
+			block(root_node,Vector3(-1.39+j*.25,2.06,0),Vector3(.047,.053,2.98),"42483e").rotation.x = .07
+		if k==0:
+			for size in [Vector3(.4,.09,1.58),Vector3(1.58,.09,.4)]:
+				block(root_node,Vector3(0,2.13,0),size,"eee9d8").rotation.x = .07
+		if k==5:
+			block(root_node,Vector3(.86,2.98,0),Vector3(.055,2,.055),"363833")
+			for j in 4: block(root_node,Vector3(.86,3.26+j*.18,0),Vector3(1-j*.12,.038,.05),"a9ad9f")
+		if k in [2,3,4]:
+			for j in k-1:
+				var vent = block(root_node,Vector3(-.82+j*.79,2.28,0),Vector3(.69,.4,1.3),"807968")
+				for m in 7: block(vent,Vector3(0,.21,-.48+.16*m),Vector3(.55,.03,.096),"323735")
+	for j in n:
+		block(root_node,Vector3(-.98+j*.48,1.84 if k!=1 else .44,1.45),Vector3(.38,.12,.19),"efc260")
+	if n>=2:
+		for j in 2:
+			block(root_node,Vector3(-1.35+j*2.7,1.27,1.35),Vector3(.088,2.54,.088),"484337")
+		block(root_node,Vector3(0,2.56,1.35),Vector3(2.87,.13,.16),"beb8a4")
+	if n==3:
+		block(root_node,Vector3(0,2.67,.74),Vector3(2.71,.09,1.47),"253746").rotation.x = .12
+		for j in 9: block(root_node,Vector3(-1.32+j*.33,2.73,.74),Vector3(.029,.02,1.47),"a6a8a3").rotation.x = .12
+
+func fort_save():
+	var data = {}
+	for p in forts: data[p] = [forts[p].fixed,forts[p].levels]
+	return data
+
+func load_forts(data):
+	for p in data:
+		if data[p][0]: repair(p,true)
+		forts[p].levels = data[p][1]
+		for k in forts[p].levels: model(p,k)
+
+func fort_rect(i):
+	var p = hud.size/2
+	if i>=6: return Rect2(p+Vector2(-399+(i-6)*413,201),Vector2(384,67))
+	return Rect2(p+Vector2(-399+(i%2)*413,-169+(i/2)*119),Vector2(384,108))
+
+func fort_input(e):
+	var i = -1
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode>=KEY_1 and e.keycode<=KEY_6: i = e.keycode-KEY_1
+		if e.keycode==KEY_R: i = 6
+		if e.keycode in [KEY_ESCAPE,KEY_E]: i = 7
+	if (e is InputEventScreenTouch or e is InputEventMouseButton) and e.pressed:
+		for j in 8:
+			if fort_rect(j).has_point(e.position): i = j
+	if i<0: return
+	if i<6: improve(i)
+	else:
+		managing = false
+		if i==6:
+			energy = 100
+			if auto_save: checkpoint()
+	hud.queue_redraw()
+
+func draw_fort():
+	var f = forts[camp]
+	var p = hud.size/2
+	var mint = Color("93dbb8")
+	var gold = Color("f0c47c")
+	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("070d1399"))
+	hud.draw_rect(Rect2(p-Vector2(430,300),Vector2(860,600)),Color("111e23fa"))
+	label_at(p+Vector2(-399,-245),shelters[camp]+"   /   "+f.title+"   "+f.size,29,gold)
+	label_at(p+Vector2(-399,-201),"PARTS  %d       SLOTS  %d / %d       SUPPLIES  %ds"%[parts,f.levels.size(),f.slots,ceil(90-supply_time)],20,mint)
+	for k in 6:
+		var rect = fort_rect(k)
+		var v = rect.position+Vector2(15,28)
+		var n = level(k)
+		var full = n==0 and f.levels.size()>=f.slots
+		var c = build_cost(k)
+		hud.draw_rect(rect,Color("243736" if n else "1f2b31"))
+		hud.draw_rect(Rect2(rect.position,Vector2(4,108)),mint if n else gold)
+		label_at(v,"[%d]  %s   Lv %d"%[k+1,FAC[k],n],21,Color.WHITE)
+		label_at(v+Vector2(0,32),EFFECT[k]+("  +%d"%output(k) if n else "")+("   /   BONUS" if f.bonus==k else ""),18,mint)
+		var action = "MAX" if n==3 else "NO SLOT" if full else ("UPGRADE" if n else "BUILD")+"   /   %d parts"%c
+		label_at(v+Vector2(0,64),action,18,gold if n<3 and parts>=c and not full else Color("acb4b4"))
+	chip(fort_rect(6),"[R]   REST & SAVE")
+	chip(fort_rect(7),"[E]   CLOSE")
+
+func patina(color,leaf=false,yard=false):
+	var mat = ShaderMaterial.new()
+	mat.shader = preload("res://patina.gdshader")
+	mat.set_shader_parameter("tint",Color(color))
+	mat.set_shader_parameter("leaf",leaf)
+	mat.set_shader_parameter("yard",yard)
+	return mat
+
+func meadow(site):
+	var rng = RandomNumberGenerator.new()
+	rng.seed = int(50000+site.x*80+site.y)
+	var r = forts[site].r
+	var mesh = SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 960:
+		var a = rng.randf_range(-r-5,r+5)
+		var b = rng.randf_range(-r-5,r+5)
+		if max(abs(a),abs(b))<r+.33 or (abs(a)<1.35 and b>0): continue
+		var local = Vector2(a,b)
+		if i%38==0:
+			for j in 6:
+				var p = site+local+Vector2.from_angle(j)*.57
+				prop(pos(p,.54),Vector3(1.3,1.48,1.3),"385539" if j%2 else "677736",Vector3(.3,j,.21),true)
+		for j in 12:
+			var at = pos(local+Vector2.from_angle(j*2.4)*rng.randf_range(.02,.52))
+			var side = Vector3(cos(j),0,sin(j))*.038
+			var tip = at+Vector3(-sin(j)*.13,rng.randf_range(.12,.57),cos(j)*.13)
+			mesh.set_normal(Vector3.UP)
+			mesh.set_color(Color("3a4026"))
+			mesh.add_vertex(at-side)
+			mesh.add_vertex(at+side)
+			mesh.set_color(Color("b4a254" if i%3 else "8c9a59"))
+			mesh.add_vertex(tip)
+	var node = MeshInstance3D.new()
+	add_child(node)
+	node.position = pos(site)
+	node.mesh = mesh.commit()
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat = StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	node.material_override = mat
