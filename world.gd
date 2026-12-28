@@ -82,13 +82,19 @@ func _ready():
 	var asphalt = ShaderMaterial.new()
 	asphalt.shader = preload("res://street.gdshader")
 	road.material_override = asphalt
+	var resume = read_run() if auto_save else []
+	if not resume.is_empty(): run_seed = resume[25]
 	seed(741)
 	build_island()
 	for x in [-16,-6,6,16]:
 		for z in [-6,6]:
 			storefront(x,z)
 	landscape()
+	roll_survivors()
+	player = origins[0]
+	RESCUE = origins[4]
 	hero = actor(player,true)
+	style_person(hero,0)
 	setup_supplies()
 	make_truck()
 	setup_district()
@@ -98,7 +104,16 @@ func _ready():
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.draw.connect(draw_hud)
-	if auto_save: restore()
+	if resume.is_empty():
+		for e in enemies.duplicate():
+			if origins.any(func(pt):return pt.distance_to(e.p)<3.4):
+				e.body.queue_free()
+				enemies.erase(e)
+		if start_region<6:
+			for i in 6: spawn_local()
+		notice = people[0].name+"  •  "+HERO_TALENTS[people[0].perk][0]
+		notice_time = 4
+	else: restore(resume)
 	setup_effects()
 	refresh_vehicle()
 	apply_light()
@@ -215,6 +230,7 @@ func _physics_process(dt):
 	if result!="":
 		return
 	update_fx(dt)
+	if windmill: windmill.rotation.z += dt*.42
 	aim_time = maxf(0,aim_time-dt)
 	production(dt)
 	clock = fmod(clock+dt,240.0)
@@ -293,14 +309,14 @@ func _physics_process(dt):
 			e.body.rotation.y = atan2(-axis.x,-axis.y)
 		elif prey!=null:
 			if prey.hit<=0:
-				prey.hp -= 15
+				prey.hp -= 10 if prey.bio.perk==2 else 15
 				prey.hit = .9
 				if prey.hp<=0:
 					prey.body.visible = false
 					prey.down = 18.0
 		elif grace<=0 and result=="":
 			searching = null
-			hp -= 4 if driving else 10-protection()
+			hp -= 4 if driving else 10-protection()-(2 if talent(3) else 0)
 			grace = .75
 			if hp<=0:
 				result = "SIGNAL LOST"
@@ -352,7 +368,7 @@ func draw_hud():
 	hud.draw_colored_polygon(PackedVector2Array([tip,tip-v*23+v.orthogonal()*11,tip-v*23-v.orthogonal()*11]),tint)
 	draw_shots()
 	hud.draw_rect(Rect2(24,22,265,80),ink)
-	label_at(Vector2(34,57),"พลังชีวิต   %d"%hp,20,Color.WHITE)
+	label_at(Vector2(34,57),people[0].name+"   •   ชีวิต %d"%hp,20,Color.WHITE)
 	hud.draw_rect(Rect2(42,73,226,10),Color("354448"))
 	hud.draw_rect(Rect2(42,73,2.26*hp,10),mint if grace<.5 else Color.SALMON)
 	hud.draw_rect(Rect2(hud.size.x-302,22,278,64),ink)
@@ -377,7 +393,7 @@ func draw_hud():
 		hud.draw_rect(restart_rect(),mint)
 		label_at(center+Vector2(-74,84),"PLAY AGAIN",26,ink)
 
-const RESCUE = Vector2(-11,-7)
+var RESCUE = Vector2(-11,-7)
 var caches = {}
 var kits = 0
 var parts = 0
@@ -390,9 +406,8 @@ var heal_timer = 0.0
 
 func setup_supplies():
 	medic = actor(RESCUE,true)
-	for p in [Vector2(-2,11),Vector2(11,-2),Vector2(-11,2)]:
-		add_guard(p,["NOK","KAI","MIN"][guards.size()])
-	add_guard(RESCUE,"DOC",medic)
+	for i in 3: add_guard(origins[i+1],people[i+1].name)
+	add_guard(RESCUE,people[4].name,medic)
 
 func nearby_action():
 	if driving: return "EXIT TRUCK"
@@ -562,7 +577,7 @@ var sun
 var lamp = OmniLight3D.new()
 var clock = 160.0
 var auto_save = true
-var slot = "user://island12.save"
+var slot = "user://island13.save"
 var save_timer = 15.0
 var save_status = "SAVE"
 
@@ -599,9 +614,9 @@ func checkpoint():
 	var foes = []
 	for e in enemies:
 		foes.append([e.p,e.hp])
-	var state = [12,player,hp,kits,parts,clinic,recruited,medic.position,trail,
+	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode]]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode],run_seed]
 	save_timer = 15.0
 	save_status = "SAVE FAILED"
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
@@ -613,12 +628,14 @@ func checkpoint():
 	if error==OK and DirAccess.rename_absolute(ProjectSettings.globalize_path(slot+".tmp"),ProjectSettings.globalize_path(slot))==OK:
 		save_status = "SAVED"
 
-func restore():
-	if not FileAccess.file_exists(slot): return
+func read_run():
+	if not FileAccess.file_exists(slot): return []
 	var file = FileAccess.open(slot,FileAccess.READ)
-	if not file: return
-	var state = file.get_var(false)
-	if not state is Array or state.size()!=25 or state[0]!=12: return
+	if not file: return []
+	var data = file.get_var(false)
+	return data if data is Array and data.size()==26 and data[0]==13 else []
+
+func restore(state):
 	player = state[1]
 	hero.position = pos(player)
 	hp = state[2]
@@ -650,7 +667,7 @@ func restore():
 		enemies.back().hp = foe[1]
 	wave = state[15]
 	heal_timer = state[16]
-	if state.size()==25:
+	if state.size()==26:
 		gear = state[24][0]
 		worn = state[24][1]
 		pockets = state[24][2]
@@ -689,6 +706,7 @@ func restore():
 			g.ammo = entry[4]
 			g.visited = entry[5]
 			g.life = entry[6]
+			g.home = entry[7]
 			g.next = g.p
 			if g.body!=medic: g.body.position = pos(g.p)
 			g.body.visible = g.hp>0 and not (g.body==medic and driving and recruited and not stationed)
@@ -709,7 +727,7 @@ func reload_gun():
 	if selected in CLOSE or swing_time>0: return
 	var index = int(rifle)
 	if not driving and loading<=0 and rounds[index]<[12,20][index] and reserve[index]>0:
-		loading = 1.6 if rifle else 1.1
+		loading = reload_seconds()
 
 func make_truck():
 	add_child(truck)
@@ -727,7 +745,6 @@ func make_truck():
 			wheel(side*.86,z,.178,.04,"aaa295")
 	detail_truck()
 	block(medic,Vector3(0,1.86,0),Vector3(.12,.05,.37),"ffffff")
-	detail_truck()
 	block(medic,Vector3(0,1.86,0),Vector3(.37,.05,.12),"ffffff")
 
 func sync_car():
@@ -772,8 +789,8 @@ func travel(axis,dt):
 			xp[2] += dt*.28
 			energy = maxf(0,energy-dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2])))
 		elif swing_time<=0:
-			energy = minf(100,energy+dt*(15 if player.distance_to(camp)<3 else 7))
-		var speed = 5.0 if energy>10 and food>0 else 3.1
+			energy = minf(100,energy+dt*(15 if player.distance_to(camp)<3 else 7)*(1.4 if talent(5) else 1.0))
+		var speed = (5.0 if energy>10 and food>0 else 3.1)*(1.16 if talent(0) else 1.0)
 		player = move_actor(player,axis*dt*speed)
 		stride(hero,dt,axis.length())
 
@@ -839,7 +856,7 @@ func draw_extras():
 			var stats = CLOSE[selected]
 			var text_at = reload_rect()
 			hud.draw_rect(text_at,Color("101d22d9"))
-			label_at(text_at.position+Vector2(14,29),"ระยะ %.2f ม.   ใช้แรง %d"%[stats[0],stats[3]],17,Color("fae6ba"))
+			label_at(text_at.position+Vector2(14,29),"ระยะ %.2f ม.   ใช้แรง %d"%[stats[0],swing_cost(stats)],17,Color("fae6ba"))
 			hud.draw_rect(Rect2(text_at.position+Vector2(14,45),Vector2(216,7)),Color("32423e"))
 			hud.draw_rect(Rect2(text_at.position+Vector2(14,45),Vector2(216*(1-clampf(cooldown/stats[2],0,1)),7)),mint)
 		else: chip(reload_rect(),"หมด • "+thai(backup()) if rounds[index]+reserve[index]==0 else status)
@@ -850,6 +867,7 @@ func draw_extras():
 	label_at(Vector2(34,334),"อาหาร     %d"%food,19,mint if food>25 else Color.SALMON)
 	label_at(Vector2(34,359),"กำลัง  %d"%energy,19,mint if energy>10 else Color.SALMON)
 	draw_island_map()
+	if not map_open: draw_county()
 
 func oval(parent,p,s,c):
 	var obj = block(parent,p,s,c)
@@ -972,12 +990,16 @@ func update_roofs():
 func storefront(x,z):
 	var site = Vector2(x,z)
 	var origin = pos(site)
+	var district = district_ids.get(site,-1)
 	var roof = Node3D.new()
 	add_child(roof)
 	roof.position = origin
 	roofs[site] = roof
 	var paint = ["a95339","657864","c19766","597579","aa875e"][int(abs(x+z))%5]
 	var trim = "973b2a" if x*z>0 else "2a625e"
+	if district>=0:
+		paint = district_art.WALLS[district][district_sites[district].find(site)%2]
+		trim = district_art.ACCENT[district]
 	for i in range(-3,4):
 		for j in range(-3,4):
 			if (abs(i)==3 or abs(j)==3) and not (i==0 and j==3):
@@ -1009,23 +1031,26 @@ func storefront(x,z):
 	for i in [-1,0,1]:
 		prop(origin+Vector3(i*.38,.077,3.51),Vector3(.18,.017,.53),"f4cb76")
 	block(roof,Vector3(0,2.53,0),Vector3(6.55,.16,6.56),"38443f")
-	for side in [-1,1]:
-		block(roof,Vector3(side*3.17,2.68,0),Vector3(.14,.28,6.42),"a59981")
-		block(roof,Vector3(0,2.68,side*3.17),Vector3(6.45,.28,.14),"a59981")
-	for i in range(-5,6):
-		block(roof,Vector3(.55*i,2.625,0),Vector3(.535,.045,6.1),"64665e")
-	var ac = block(roof,Vector3(-1.6,2.96,-1.55),Vector3(1.63,.58,.94),"898779")
-	for j in 12:
-		block(ac,Vector3(-.69+j*.125,.295,0),Vector3(.078,.024,.71),"2e3330")
-	for j in 2:
-		block(roof,Vector3(2.43+j*.18,2.73,-1.24),Vector3(.105,.13,3.73),"8c8071")
-	for i in range(-6,7):
-		var awning = block(roof,Vector3(i*.45,2.24,3.49),Vector3(.45,.1,.8),trim if i%2 else "d6c598")
-		awning.rotation.x = .26
-	block(roof,Vector3(-1.57,2.87,-1),Vector3(1.44,.48,1.3),"958f7a")
-	oval(roof,Vector3(-1.57,3.115,-1),Vector3(1,.05,1),"28332e")
-	for i in range(-3,4):
-		block(roof,Vector3(-1.57+.14*i,3.16,-1),Vector3(.045,.04,1.05),"a19f8e")
+	if district>=0:
+		district_art.architecture(self,roof,district,district_sites[district].find(site))
+	else:
+		for side in [-1,1]:
+			block(roof,Vector3(side*3.17,2.68,0),Vector3(.14,.28,6.42),"a59981")
+			block(roof,Vector3(0,2.68,side*3.17),Vector3(6.45,.28,.14),"a59981")
+		for i in range(-5,6):
+			block(roof,Vector3(.55*i,2.625,0),Vector3(.535,.045,6.1),"64665e")
+		var ac = block(roof,Vector3(-1.6,2.96,-1.55),Vector3(1.63,.58,.94),"898779")
+		for j in 12:
+			block(ac,Vector3(-.69+j*.125,.295,0),Vector3(.078,.024,.71),"2e3330")
+		for j in 2:
+			block(roof,Vector3(2.43+j*.18,2.73,-1.24),Vector3(.105,.13,3.73),"8c8071")
+		for i in range(-6,7):
+			var awning = block(roof,Vector3(i*.45,2.24,3.49),Vector3(.45,.1,.8),trim if i%2 else "d6c598")
+			awning.rotation.x = .26
+		block(roof,Vector3(-1.57,2.87,-1),Vector3(1.44,.48,1.3),"958f7a")
+		oval(roof,Vector3(-1.57,3.115,-1),Vector3(1,.05,1),"28332e")
+		for i in range(-3,4):
+			block(roof,Vector3(-1.57+.14*i,3.16,-1),Vector3(.045,.04,1.05),"a19f8e")
 	var light = OmniLight3D.new()
 	add_child(light)
 	light.position = origin+Vector3(.25,2.12,-.5)
@@ -1073,6 +1098,9 @@ func furnish(site,offset,kind):
 			block(face,Vector3(i*.14-.21,.24,.06),Vector3(.082,.084,.05),"ffce43")
 	caches[p] = {"kind":kind,"room":site,"face":face,"height":h,"seen":false,"items":contents(kind)}
 	if kind=="AMMO": caches[p].items["Helmet"] = 1
+	if district_ids.has(site) and offset==Vector2(0,-2):
+		var bonus = ["Bat","Medkit","Parts","Food","Food","Crowbar"][district_ids[site]]
+		caches[p].items[bonus] = caches[p].items.get(bonus,0)+[1,2,3,2,4,1][district_ids[site]]
 	if kind=="TOOLBOX":
 		caches[p].items["Vest"] = 1
 		caches[p].items["Axe" if site.x>0 else "Crowbar"] = 1
@@ -1104,9 +1132,7 @@ func clear_line(a,b):
 
 func add_guard(point,title,existing=null):
 	var body = existing if existing else actor(point,true)
-	if not existing:
-		var badge = ["af602d","495885","967647","777777","417b7b","c89645","ac5243"][guards.size()]
-		oval(body,Vector3(0,1.77,-.06),Vector3(.345,.172,.35),badge)
+	style_person(body,guards.size()+1)
 	guards.append({"body":body,"p":point,"title":title,"hp":100,"down":0.0,"hit":0.0,"fire":.48,"beam":0.0,"aim":point,"home":point,"wait":0.0,"task":"SCOUT","stock":0,"ammo":12,"visited":[],"goal":null,"next":point,"repath":0.0})
 
 	init_member(guards.back(),guards.size()-1)
@@ -1137,7 +1163,7 @@ func defend(dt):
 			g.p = outside_car(g.p)
 			g.body.position = pos(g.p)
 		var foe = null
-		var reach = 6.8
+		var reach = 9.6 if g.bio.perk==4 else 6.8
 		for e in enemies:
 			var d = e.p.distance_to(g.p)
 			if d<reach and clear_line(g.p,e.p):
@@ -1157,14 +1183,14 @@ func defend(dt):
 			var aim = g.p.direction_to(foe.p)
 			g.body.rotation.y = atan2(-aim.x,-aim.y)
 			if g.fire<=0:
-				g.fire = (.84 if g.body!=medic else 1.25)*(1.0-.05*rank_of(g.life.shots))
+				g.fire = (.84 if g.body!=medic else 1.25)*(1.0-.05*rank_of(g.life.shots))*(.72 if g.bio.perk==0 else 1.0)
 				g.life.shots += 1
 				g.beam = .115
 				g.aim = foe.p
 				if g.body!=medic: g.ammo -= 1
 				blast(g.body,foe.p,true,true)
 				foe.stagger = .1
-				foe.hp -= 1
+				foe.hp -= 2 if g.bio.perk==8 and reach<3.5 else 1
 				if foe.hp<=0:
 					collapse(foe.body,aim)
 					enemies.erase(foe)
@@ -1181,7 +1207,7 @@ func draw_people():
 		if not g.body.visible or room_at(g.p)!=current_room: continue
 		var point = camera.unproject_position(pos(g.p,2.37))
 		if g.body==medic:
-			label_at(point-Vector2(27,0),"MEDIC" if recruited else "HELP",17,Color("b6fbb4"))
+			label_at(point-Vector2(27,0),g.title+" • หมอ" if recruited else g.title+" • ช่วยด้วย",17,Color("b6fbb4"))
 		else:
 			label_at(point-Vector2(18,0),g.title,16,Color("b6fbb4"))
 		hud.draw_rect(Rect2(point+Vector2(-19,4),Vector2(.38*g.hp,3)),Color("78ea92"))
@@ -1273,7 +1299,7 @@ func loot_save():
 func begin_search(p):
 	searching = p
 	elapsed = 0
-	duration = {"DRAWERS":1.5,"POWER BANK":2.5,"GUN LOCKER":3.0}.get(caches[p].kind,2.0)*(1.0-.065*rank_of(xp[1]))
+	duration = {"DRAWERS":1.5,"POWER BANK":2.5,"GUN LOCKER":3.0}.get(caches[p].kind,2.0)*(1.0-.065*rank_of(xp[1]))*(.74 if talent(1) else 1.0)
 	if caches[p].seen: advance_search(duration)
 
 func advance_search(dt):
@@ -1433,13 +1459,14 @@ func flee(g,danger,dt):
 	stride(g.body,dt,1)
 
 func survive(g,dt):
+	var refuge = g.home if camp==HOME and g.home.length()>35 else camp
 	if g.stock>=2 or g.ammo<=3 or g.hp<=55:
-		g.goal = camp
+		g.goal = refuge
 		g.task = "RETURN"
 	if g.goal==null:
 		var best = INF
 		for site in roofs:
-			if blocked_paths.has(site+Vector2(-1,1)) or site==camp or site.distance_to(camp)>48 or site in g.visited: continue
+			if blocked_paths.has(site+Vector2(-1,1)) or site==refuge or site.distance_to(refuge)>48 or site in g.visited: continue
 			var cost = g.p.distance_to(site)+randf_range(0,6)
 			for other in guards:
 				if other!=g and other.goal==site: cost += 30
@@ -1449,12 +1476,12 @@ func survive(g,dt):
 				g.goal = site
 				best = cost
 		if g.goal==null:
-			g.goal = camp
+			g.goal = refuge
 			g.visited.clear()
 		g.repath = 0
-	var target = g.goal if g.goal==camp else g.goal+Vector2(-1,1)
+	var target = g.goal if g.goal==refuge else g.goal+Vector2(-1,1)
 	if g.p.distance_to(target)<.56:
-		if g.goal==camp:
+		if g.goal==refuge:
 			g.task = "REST"
 			g.hp = minf(100,g.hp+dt*12)
 			g.ammo = 12
@@ -1464,22 +1491,22 @@ func survive(g,dt):
 			g.task = "SEARCH"
 		g.wait += dt
 		if g.wait>=2.4:
-			if g.goal!=camp:
+			if g.goal!=refuge:
 				g.stock += 1
 				g.visited.append(g.goal)
 			g.goal = null
 			g.wait = 0
 		return
-	g.task = "RETURN" if g.goal==camp else "SCOUT"
+	g.task = "RETURN" if g.goal==refuge else "SCOUT"
 	g.repath -= dt
 	if g.repath<=0 or g.p.distance_to(g.next)<.14:
 		g.next = next_step(g.p,target)
-		if blocked_paths.has(target) and g.goal!=camp:
+		if blocked_paths.has(target) and g.goal!=refuge:
 			g.goal = null
 			return
 		g.repath = .32
 	var direction = g.p.direction_to(g.next)
-	g.p = move_actor(g.p,direction*dt*2.15)
+	g.p = move_actor(g.p,direction*dt*2.15*pace(g))
 	g.body.position = pos(g.p)
 	g.body.rotation.y = atan2(-direction.x,-direction.y)
 	stride(g.body,dt,.82)
@@ -1579,7 +1606,7 @@ func draw_shots():
 			hud.draw_line(base,base+arm*10,Color("ffefc3"),2,true)
 	if loading>0:
 		var middle = hud.size/2+Vector2(0,42)
-		var amount = 1-loading/(1.6 if rifle else 1.1)
+		var amount = 1-loading/reload_seconds()
 		hud.draw_arc(middle,22,0,TAU,40,Color("142125"),6,true)
 		hud.draw_arc(middle,22,-PI/2,TAU*amount-PI/2,40,Color("ffd884"),4,true)
 	for f in flashes:
@@ -1626,6 +1653,7 @@ func shore(angle):
 	return 165+13*sin(angle*3+.7)+8*sin(angle*7)+5*cos(angle*11)
 
 func residential(site):
+	if district_ids.has(site): return district_sites[district_ids[site]].find(site) in [0,2]
 	return abs(site.x)==6 or shelters.has(site) or site.length()>25 and int(site.x+site.y)%2==0
 
 func build_island():
@@ -1648,13 +1676,14 @@ func build_island():
 		make_road([start,start.lerp(middle,.56)+bend,middle,middle.lerp(town,.44)-bend,town],false)
 		var safe = SITES[i]
 		shelters[safe] = NAMES[i]
-		for shift in [Vector2(-8,-8),Vector2(10,-9),Vector2(8,9),Vector2(-11,10)]:
-			var site = town+shift
+		district_sites.append([])
+		for shift in district_art.PLAN[i]:
+			var site = town+Vector2(shift[0],shift[1])
+			district_ids[site] = i
+			district_sites[i].append(site)
 			storefront(site.x,site.y)
-		for shift in [-8,10]:
-			for j in 11:
-				prop(pos(town+Vector2(shift+j*.7-3,-3),.13),Vector3(.55,.25,.32),"88715a")
-		landmark(town,i)
+			district_art.street_details(self,i,site)
+		district_art.decorate(self,i,town)
 	make_road(ring,true)
 	for i in 6: build_fort(i)
 	for i in 4400:
@@ -1663,7 +1692,7 @@ func build_island():
 		if highway.has(Vector2i(p)) or not clear_at(p): continue
 		var skip = false
 		for t in TOWNS:
-			if t.distance_to(p)<18: skip = true
+			if maxf(abs(t.x-p.x),abs(t.y-p.y))<18: skip = true
 		for t in SITES:
 			if p.distance_to(t)<16: skip = true
 		if skip: continue
@@ -1686,32 +1715,6 @@ func build_island():
 	block(flag,Vector3(-1.37,2.65,3.52),Vector3(.43,.104,.04),"fff7c4")
 	block(flag,Vector3(-1.37,2.65,3.52),Vector3(.104,.43,.04),"fff7c4")
 	flag.visible = false
-
-func landmark(town,index):
-	var p = town+Vector2(-8,-8)
-	for side in [-1,1]:
-		for i in 5:
-			prop(pos(p+Vector2(side*(1.47+i*.65),4.12),.49),Vector3(.14,.98,.14),"785238")
-		for h in [.31,.76]:
-			prop(pos(p+Vector2(side*2.74,4.12),h),Vector3(2.8,.12,.085),"b99062")
-	for i in 2:
-		var q = p+Vector2(4.18,2-i*1.54)
-		prop(pos(q,.42),Vector3(1.02,.84,1.38),"705136")
-		prop(pos(q,.86),Vector3(1.05,.08,1.44),"b68c55")
-	for i in 9:
-		var q = town+Vector2(-15+i*.62,-5)
-		prop(pos(q,.37),Vector3(.82,.85,.83),"658042",Vector3.ZERO,true)
-		prop(pos(q,.78),Vector3(.23,.22,.23),"dfaa47",Vector3.ZERO,true)
-	var signboard = Label3D.new()
-	add_child(signboard)
-	signboard.font = ui_font
-	signboard.text = NAMES[index]
-	signboard.position = pos(p+Vector2(0,3.42),2.83)
-	signboard.font_size = 66
-	signboard.pixel_size = .006
-	signboard.outline_size = 15
-	signboard.modulate = Color("fff4bd")
-	signboard.visibility_range_end = 25
 
 func make_road(points,closed):
 	var line = PackedVector2Array()
@@ -1793,7 +1796,7 @@ func draw_camp_hint():
 func spawn_local():
 	for i in 14:
 		var point = (player+Vector2.from_angle(randf()*TAU)*randf_range(14,20)).round()
-		if not SITES.any(func(p):return point.distance_to(p)<15) and clear_at(point) and not inside_car(point) and room_at(point)==null and point.distance_to(camp)>8:
+		if not SITES.any(func(p):return point.distance_to(p)<15) and not guards.any(func(g):return g.p.distance_to(point)<3.2) and clear_at(point) and not inside_car(point) and room_at(point)==null and point.distance_to(camp)>8:
 			spawn(point)
 			break
 
@@ -1825,7 +1828,7 @@ func draw_island_map():
 		label_at(mid+Vector2(-603,37),"ฐานหลัก",16,cream)
 		label_at(mid+Vector2(-603,73),shelters.get(camp,"RELAY"),25,Color.WHITE)
 		label_at(mid+Vector2(-603,240),"แตะเพื่อปิด   /   M",18,Color("bad1cc"))
-		var legend = {"คุณ":"ffffff","ที่มั่น":"ffcf70","ฐานหลัก":"6aedac","แบตเตอรี่":"ffae3d","รถ":"fd8258","ผู้รอดชีวิต":"b399ff","ซอมบี้":"ff5c55"}
+		var legend = {"คุณ":"ffffff","ที่มั่น":"ffcf70","ฐานหลัก":"6aedac","แบตเตอรี่":"ffae3d","รถ":"fd8258","ผู้รอดชีวิต":"b399ff","หมอ":"68f4ef","ซอมบี้":"ff5c55"}
 		for i in legend.size():
 			var point = mid+Vector2(393,-149+i*49)
 			hud.draw_circle(point,6,Color(legend.values()[i]))
@@ -1874,7 +1877,7 @@ func draw_island_map():
 			if map_open: label_at(q-Vector2(26,21),shelters[p]+" / "+forts[p].size,15,color)
 	for e in enemies: pin(rect,origin,e.p,scale_px,"ff5c55",3)
 	for g in guards:
-		if g.hp>0: pin(rect,origin,g.p,scale_px,"b399ff",4)
+		if g.hp>0: pin(rect,origin,g.p,scale_px,"68f4ef" if g.body==medic else "b399ff",5 if g.body==medic else 4)
 	for p in boxes: pin(rect,origin,p,scale_px,"ffae3d",4)
 	pin(rect,origin,HOME,scale_px,"6aedac",4)
 	pin(rect,origin,camp,scale_px,"6aedac",6)
@@ -2634,6 +2637,10 @@ func rank_of(value):
 func init_member(g,id):
 	g.life = {"energy":float([85,75,90,89,78,17,72][id]),"food":80.0,"mood":70.0,"work":0,"shots":0,"job":-1,"time":0.0,"target":Vector2.ZERO,"focus":Vector2.ZERO,"cursor":[2,3,4,0,1,2,5][id],"preference":-1}
 	g.id = id
+	g.bio = people[id+1]
+	g.life.shots = g.bio.shots
+	g.life.work = g.bio.work
+	g.life.mood = g.bio.mood
 	g.active = false
 	g.route = PackedVector2Array()
 	g.step = 0
@@ -2647,14 +2654,23 @@ func init_member(g,id):
 		if node.has_meta("arm"):
 			g.arms.append(node)
 			node.set_meta("original",node.transform)
-		if node is MeshInstance3D and node.position.y>1.15 and node.position.y<1.4 and abs(node.position.x)<.01 and node.position.z==0:
-			node.material_override = patina(["976041","3b5367","817342","b0baa5","487565","af7333","873e34"][id])
 
 func welcome():
 	if guards.size()>4: return
+	var points = [Vector2(-1,1),Vector2(0,1),Vector2(1,1),Vector2(-1,-1),Vector2(1,-1),Vector2(0,2)]
+	var rng = RandomNumberGenerator.new()
+	rng.seed = run_seed+SITES.find(camp)*103
+	var used = []
 	for i in 3:
-		var start = camp+Vector2(i-1,1)
-		add_guard(start,["บัว","นนท์","แพร"][i])
+		var point = camp+points.pop_at(rng.randi_range(0,points.size()-1))
+		if not clear_at(point) or point.distance_to(player)<.7 or inside_car(point) or point in used:
+			for shift in points:
+				var q = camp+shift
+				if clear_at(q) and q.distance_to(player)>.7 and not inside_car(q) and not q in used:
+					point = q
+					break
+		used.append(point)
+		add_guard(point,people[i+5].name)
 	guards[6].hp = 56
 
 func open_spot(origin,look):
@@ -2756,7 +2772,7 @@ func walk_to_duty(g,dt):
 	var next = g.route[g.step]
 	var d = g.p.direction_to(next)
 	var before = g.p
-	g.p = move_actor(g.p,d*minf(g.p.distance_to(next),dt*(2.65 if s.energy>20 else 2.06)))
+	g.p = move_actor(g.p,d*minf(g.p.distance_to(next),dt*(2.65 if s.energy>20 else 2.06)*pace(g)))
 	if before==g.p: g.repath = 0
 	g.body.position = pos(g.p)
 	g.body.rotation.y = atan2(-d.x,-d.y)
@@ -2769,7 +2785,7 @@ func routine(g,dt):
 		if g.p.distance_to(camp)>17 and (g.id>=4 or g.goal==camp or s.preference>=0 or g.hp<84 or s.energy<=30):
 			begin_shift(g,8)
 		elif g.id<3 and g.goal!=camp and g.hp>=84 and s.energy>30 and g.ammo>3 and s.preference<0:
-			s.energy = maxf(0,s.energy-dt*.75)
+			s.energy = maxf(0,s.energy-dt*.75*(.55 if g.bio.perk==3 else 1.0))
 			s.food = maxf(0,s.food-dt*.28)
 			return false
 		else: begin_shift(g,choose_job(g))
@@ -2792,17 +2808,18 @@ func routine(g,dt):
 	if k==0 and g.body==medic and g.hp>=84: g.task = "เตรียมยา"
 	s.food = maxf(0,s.food-dt*.52)
 	var resting = k in [0,6,7]
-	s.energy = clampf(s.energy+dt*(6.7 if k==6 else 1.1 if resting else -1.43),0,100)
+	s.energy = clampf(s.energy+dt*(6.7 if k==6 else 1.1 if resting else -1.43*(.55 if g.bio.perk==3 else 1.0)),0,100)
 	s.mood = clampf(s.mood+dt*(-1.6 if g.hp<45 or s.food<25 else 1.25 if resting else -.18),0,100)
-	if k==0: g.hp = minf(100,g.hp+dt*(5+output(0)))
-	if k==6: g.hp = minf(100,g.hp+dt*1.8)
+	if k==0: g.hp = minf(100,g.hp+dt*(5+output(0))*(1.6 if g.bio.perk==7 else 1.0))
+	if k==6: g.hp = minf(100,g.hp+dt*(3.0 if g.bio.perk==7 else 1.8))
+	if g.bio.perk==7 and k==6: s.energy = minf(100,s.energy+dt*3.5)
 	if k==7: s.food = minf(100,s.food+dt*11.0)
-	s.time += dt*(1.0 if resting else (.78+s.mood*.003+rank_of(s.work)*.065))
+	s.time += dt*(1.0 if resting else (.78+s.mood*.003+rank_of(s.work)*.065)*(1.35 if g.bio.perk==5 else 1.0))
 	animate_duty(g)
 	if s.time>=shift_length(g):
 		if k in [1,2,3,4,5]:
 			s.work += 1
-			var amount = 1+int(rank_of(s.work)>=3)
+			var amount = 1+int(rank_of(s.work)>=3)+int(g.bio.perk==6)
 			match k:
 				1: meals += amount
 				2: reserve[0] += 3*amount
@@ -2958,7 +2975,9 @@ func draw_team():
 	var pale = Color("b2c6c5")
 	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("060d12b7"))
 	hud.draw_rect(Rect2(p-Vector2(576,328),Vector2(1152,656)),Color("102026fa"))
-	label_at(p+Vector2(-545,-268),"ชุมชน   /   "+shelters.get(camp,"สถานีสื่อสาร"),30,gold)
+	label_at(p+Vector2(-545,-270),"ชุมชน   /   "+shelters.get(camp,"สถานีสื่อสาร"),26,gold)
+	var gift = HERO_TALENTS[people[0].perk]
+	label_at(p+Vector2(-176,-271),people[0].name+"  •  "+gift[0]+"   /   "+gift[1],20,mint)
 	chip(Rect2(p+Vector2(400,-308),Vector2(150,55)),"ปิด [C]")
 	for i in 3:
 		var left = p+Vector2(-543+i*362,-216)
@@ -2967,7 +2986,7 @@ func draw_team():
 		label_at(left+Vector2(178,0),["ยิงเร็วขึ้น","ค้นเร็วขึ้น","ใช้แรงลดลง"][i]+" %d%%"%roundi(rank*[4.5,6.5,7][i]),17,mint)
 		hud.draw_rect(Rect2(left+Vector2(0,13),Vector2(317,5)),Color("34474a"))
 		hud.draw_rect(Rect2(left+Vector2(0,13),Vector2(317*(1 if rank==5 else fmod(xp[i],8)/8),5)),gold)
-	var coords = [12,185,276,367,458,554,619,695,917]
+	var coords = [12,266,339,412,485,564,624,695,917]
 	for j in coords.size():
 		label_at(p+Vector2(-550+coords[j],-132),["สมาชิก","ชีวิต","กำลัง","อิ่ม","ขวัญ","ยิง","งาน","กิจกรรม","มอบหมาย"][j],18,pale)
 	for g in guards:
@@ -2975,8 +2994,8 @@ func draw_team():
 		var a = row.position+Vector2(0,34)
 		var s = g.life
 		hud.draw_rect(row,Color("1b3135" if g.id%2==0 else "16292f"))
-		label_at(a+Vector2(12,0),str(g.id+1)+"  "+thai(g.title),20,Color.WHITE)
-		label_at(a+Vector2(93,0),ROLES[g.id],15,pale)
+		label_at(a+Vector2(12,-10),str(g.id+1)+"  "+g.title+"   •   "+ROLES[g.id],17,Color.WHITE)
+		label_at(a+Vector2(12,12),TRAITS[g.bio.perk],15,gold)
 		for j in 4:
 			var val = [g.hp,s.energy,s.food,s.mood][j]
 			var pt = a+Vector2(coords[1+j],-5)
@@ -3051,7 +3070,7 @@ func cycle_weapon():
 
 func begin_swing(direction,kind):
 	var stats = CLOSE[kind]
-	if energy<stats[3] and kind!="Fists":
+	if energy<swing_cost(stats) and kind!="Fists":
 		notice = "เหนื่อย • ใช้หมัดแทน"
 		notice_time = 1.0
 		kind = "Fists"
@@ -3066,7 +3085,7 @@ func begin_swing(direction,kind):
 	if direction==Vector2.ZERO: return
 	swing_key = kind
 	swing_dir = direction.normalized()
-	energy = maxf(0,energy-stats[3])
+	energy = maxf(0,energy-swing_cost(stats))
 	aim_time = 0.0
 	landed = false
 	cooldown = stats[2]
@@ -3311,3 +3330,115 @@ func overgrowth():
 				for j in 14:
 					var q = p+Vector2(side*rng.randf_range(.28,.57),rng.randf_range(-.48,.7))
 					prop(pos(q,.11),Vector3(.035,rng.randf_range(.14,.42),.054),"87874b",Vector3(.49,j*1.31,.23))
+
+# Settlement art is fixed by region. Character generation uses an independent stream.
+var district_art = preload("res://districts.gd").new()
+var windmill
+var district_ids = {}
+var district_sites = []
+var run_seed = 0
+var start_region = 0
+var people = []
+var origins = []
+const HERO_TALENTS = [
+	["นักวิ่ง","เคลื่อนที่เร็วขึ้น 16%"],["ตาไว","ลดเวลาค้นของ 26%"],
+	["นักสู้","โจมตีประชิดใช้แรงลดลง 30%"],["ใจแกร่ง","ลดความเสียหายจากซอมบี้ 2 หน่วย"],
+	["มือไว","ลดเวลาเติมกระสุน 30%"],["ลมหายใจลึก","ฟื้นกำลังเร็วขึ้น 40%"]]
+const TRAITS = [
+	"ปืนไว • ลดช่วงรอยิง 28%","ฝีเท้าเบา • เดินเร็วขึ้น 22%","ทรหด • รับความเสียหายลดลง 5",
+	"อึด • ใช้กำลังลดลง 45%","ตาเหยี่ยว • เห็นศัตรูไกล 9.6 ม.","ขยัน • ทำงานเร็วขึ้น 35%",
+	"มือทอง • ผลผลิตเพิ่ม 1 ชุด","ฟื้นตัวไว • รักษาเร็วขึ้น 60%","ยิงจ่อ • ระยะใกล้แรงขึ้น 2 เท่า"]
+const NICKNAMES = ["ข้าว","ปลาย","หนาว","จันทร์","ผา","น้ำ","ตะวัน","หมอก","กันต์","ดาว","นที","ฝน","แสง","แพรว","อิง","เมฆ","วิน","จอย","ป่าน","ส้ม","ธาร","ต้น","นิด","เสือ","พิม","ไม้","เพชร","หยก","แป้ง","ฟ้า","ภู","กล้า","เจน","ธันวา","ออม","ไผ่"]
+const COATS = ["506d65","9a5038","617d94","b3884c","82464b","486878","514b6a","4c6141","73674b","855a41"]
+
+func choose_unused(pool,rng):
+	return pool.pop_at(rng.randi_range(0,pool.size()-1))
+
+func roll_survivors():
+	if run_seed<=0:
+		var entropy = RandomNumberGenerator.new()
+		entropy.randomize()
+		run_seed = entropy.randi_range(1,2147483646)
+	var rng = RandomNumberGenerator.new()
+	rng.seed = run_seed
+	var names = NICKNAMES.duplicate()
+	var traits = range(TRAITS.size())
+	var coats = COATS.duplicate()
+	for id in 8:
+		people.append({"name":choose_unused(names,rng),"perk":rng.randi_range(0,5) if id==0 else choose_unused(traits,rng),
+			"coat":choose_unused(coats,rng),"look":rng.randi_range(0,3),"shots":rng.randi_range(0,18),
+			"work":rng.randi_range(0,18),"mood":rng.randi_range(57,91),"height":rng.randf_range(.94,1.07)})
+	car_pos = Vector2(4,11)
+	start_region = run_seed%7
+	var hub = HOME if start_region==6 else TOWNS[start_region]
+	if start_region!=6:
+		car_pos = hub
+		for offset in [Vector2(3,0),Vector2(-3,0),Vector2(0,-3),Vector2(0,3)]:
+			if road_clear(hub+offset):
+				car_pos = hub+offset
+				break
+	var available = []
+	for x in range(-12,13):
+		for y in range(-12,13):
+			var pt = hub+Vector2(x,y)
+			if not clear_at(pt) or room_at(pt)!=null or pt.distance_to(car_pos)<3.3: continue
+			if start_region!=6 and not highway.has(Vector2i(pt)): continue
+			if start_region==6 and pt.length()>19: continue
+			if SITES.any(func(base):return pt.distance_to(base)<15): continue
+			if not road_clear(pt): continue
+			available.append(pt)
+	for id in 5:
+		var choices = available.filter(func(pt):
+			if id==0 and pt.distance_to(hub)>6: return false
+			if origins.any(func(other):return other.distance_to(pt)<4): return false
+			return true)
+		if choices.is_empty():
+			choices = available.filter(func(pt):return not origins.has(pt))
+		origins.append(choices[rng.randi_range(0,choices.size()-1)])
+
+func style_person(body,id):
+	var bio = people[id]
+	var cloth = patina(bio.coat)
+	body.scale.y = bio.height
+	for node in body.get_children():
+		if not node is MeshInstance3D: continue
+		if node.has_meta("arm") and abs(node.position.z)<.48 or abs(node.position.x)<.005 and node.position.y>.95 and node.position.y<1.4 and node.position.z==0:
+			node.material_override = cloth
+	var cap = ["494135","876039","35404a","384439"][bio.look]
+	oval(body,Vector3(0,1.78,-.06),Vector3(.35,.19,.363),cap)
+	match bio.look:
+		0: oval(body,Vector3(0,1.82,.095),Vector3(.172,.17,.18),"312b26")
+		1: oval(body,Vector3(0,1.76,-.05),Vector3(.48,.046,.486),cap)
+		2:
+			for side in [-1,1]:
+				oval(body,Vector3(side*.15,1.664,-.058),Vector3(.079,.145,.117),"25282a")
+		3:
+			oval(body,Vector3(0,1.72,.07),Vector3(.38,.36,.26),bio.coat)
+	block(body,Vector3(0,1.225,.365),Vector3(.176,.075,.021),bio.coat)
+	if id==4:
+		for size in [Vector3(.06,.15,.03),Vector3(.15,.048,.03)]: block(body,Vector3(0,1.23,.38),size,"fff5d5")
+
+func talent(id):
+	return not people.is_empty() and people[0].perk==id
+
+func swing_cost(stats):
+	return roundi(stats[3]*(.7 if talent(2) else 1.0))
+
+func reload_seconds():
+	return (1.6 if rifle else 1.1)*(.7 if talent(4) else 1.0)
+
+func pace(g):
+	return 1.22 if g.bio.perk==1 else 1.0
+
+func draw_county():
+	var name_text = "ย่านสถานีสื่อสาร" if player.length()<30 else "เส้นทางรอบเกาะ"
+	var color = Color("ffda93")
+	for i in 6:
+		if player.distance_to(TOWNS[i])<23:
+			name_text = NAMES[i]+"  /  "+district_art.ZONES[i]
+			color = Color(district_art.SIGNS[i])
+			break
+	var box = Rect2(hud.size.x*.5-151,105,302,37)
+	hud.draw_rect(box,Color("101e24d0"))
+	hud.draw_rect(Rect2(box.position,Vector2(4,37)),color)
+	hud.draw_string(ui_font,box.position+Vector2(0,25),name_text,HORIZONTAL_ALIGNMENT_CENTER,302,18,color)
