@@ -291,5 +291,61 @@ func test():
 	assert(reload_game.level(4)==3 and reload_game.level(0)==1)
 	for p in ai.shelters: assert(reload_game.clear_at(ai.gate(p)))
 	print("All compounds, repairs, claims, production, touch UI and restore passed")
+	var village = load("res://main.tscn").instantiate()
+	village.auto_save = false
+	root.add_child(village)
+	village.set_physics_process(false)
+	village.enemies.clear()
+	var site = village.SITES[2]
+	village.player = village.gate(site)+Vector2.DOWN
+	village.parts = 50
+	village.interact()
+	village.player = site
+	village.interact()
+	for building in [0,1,2,3,4,5]: village.improve(building)
+	assert(village.guards.size()==7)
+	var farmer = village.guards[4]
+	var tired = village.guards[5]
+	var patient = village.guards[6]
+	for i in 120: village.defend(.05)
+	assert(farmer.active and farmer.life.job==1 and farmer.p.distance_to(farmer.life.focus)<2.5)
+	assert(patient.active and patient.life.job==0 and patient.hp>56)
+	assert(tired.active and tired.life.job==6 and tired.life.energy>17)
+	var start_food = village.meals
+	for i in 300: village.defend(.05)
+	assert(village.meals>start_food and farmer.life.work>0)
+	for k in [2,3,4,5,7,8]:
+		for member in village.guards:
+			village.end_shift(member)
+			if member!=farmer:
+				member.hp = 0
+				member.down = 500
+		farmer.life.preference = k
+		farmer.life.energy = 90
+		farmer.life.food = 80
+		for i in 300:
+			village.defend(.05)
+			if farmer.active: break
+		assert(farmer.active and farmer.life.job==k)
+	village.spawn(farmer.p+Vector2.UP)
+	village.defend(.05)
+	assert(not farmer.active and farmer.body.get_node("Gun").visible)
+	finger.pressed = true
+	finger.position = village.team_button().get_center()
+	village._input(finger)
+	assert(village.team_open)
+	finger.position = village.member_row(4).get_center()
+	village._input(finger)
+	assert(farmer.life.preference==-1)
+	village.xp[0] = 24
+	village.slot = "user://life-test.save"
+	village.checkpoint()
+	var saved = load("res://main.tscn").instantiate()
+	saved.slot = village.slot
+	root.add_child(saved)
+	saved.auto_save = false
+	assert(saved.rank_of(saved.xp[0])==3 and saved.guards[4].life==farmer.life)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(saved.slot))
+	print("Residents, tasks, needs, interruptions, skills and saves passed")
 	print("All checks passed")
 	quit()
