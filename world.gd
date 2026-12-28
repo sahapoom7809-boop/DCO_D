@@ -36,13 +36,24 @@ func block(parent,p,s,color):
 	m.position = p
 	return m
 
-func actor(p,ally):
+var tailor = preload("res://tailor.gd").new()
+
+func actor(p,ally,id=-1):
 	var n = Node3D.new()
 	add_child(n)
 	n.position = pos(p)
-	var jacket = "455947" if ally else ["7e4031","493930","5b6548","815337"].pick_random()
-	var skin = "db9e74" if ally else "a2a07e"
-	build_body(n,jacket,skin,ally)
+	var jacket = people[id].coat if ally else ["7e4031","493930","5b6548","815337"].pick_random()
+	var skin = ["ce9067","ac7050","d59b75","b57950"][(run_seed+id)%4] if ally else "989477"
+	tailor.outfit(n,jacket,skin,ally,id,people[id].look if ally else 0)
+	if ally:
+		n.scale.y = people[id].height
+		var gun = block(n,Vector3(.088,1.316,-.62),Vector3(.086,.114,.81),"20242a")
+		gun.name = "Gun"
+		block(gun,Vector3(0,0,-.48),Vector3(.049,.053,.194),"25282c")
+		block(gun,Vector3(0,-.105,.029),Vector3(.07,.179,.103),"312e27")
+	else:
+		n.rotation.x = -.23
+	n.set_meta("offset",fposmod(p.x*3.7+p.y*.32,TAU))
 	dress_actor(n,ally)
 	return n
 
@@ -79,7 +90,7 @@ func _ready():
 	camera.size = 13.5
 	camera.rotation = Vector3(deg_to_rad(-46),YAW,0)
 	var road = block(self,Vector3(0,-.11,0),Vector3(460,.22,460),"404442")
-	var asphalt = ShaderMaterial.new()
+	asphalt = ShaderMaterial.new()
 	asphalt.shader = preload("res://street.gdshader")
 	road.material_override = asphalt
 	var resume = read_run() if auto_save else []
@@ -93,13 +104,13 @@ func _ready():
 	roll_survivors()
 	player = origins[0]
 	RESCUE = origins[4]
-	hero = actor(player,true)
-	style_person(hero,0)
+	hero = actor(player,true,0)
 	setup_supplies()
 	make_truck()
 	setup_district()
 	for p in [Vector2(-11,2),Vector2(11,5),Vector2(2,-9),Vector2(-5,11),Vector2(0,0),Vector2(7,-11)]:
 		spawn(p)
+	setup_weather()
 	add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -123,7 +134,7 @@ func _ready():
 
 func follow():
 	update_roofs()
-	camera.position = pos(player,.32)+camera.basis.z*28+camera.basis.y*kick
+	camera.position = pos(player,.85 if view_mode==1 else .52)+camera.basis.z*28+camera.basis.y*kick
 
 func clear_at(p):
 	return abs(p.x)<=200 and abs(p.y)<=200 and not grid.is_point_solid(Vector2i(p.round()))
@@ -307,19 +318,24 @@ func _physics_process(dt):
 			e.body.position = pos(e.p)
 			stride(e.body,dt,axis.length())
 			e.body.rotation.y = atan2(-axis.x,-axis.y)
-		elif prey!=null:
+		else:
+			stride(e.body,0,0)
+			shamble(e.body,0,true)
+			e.body.rotation.y = atan2(e.p.x-focus.x,e.p.y-focus.y)
+			if prey==null:
+				if grace<=0 and result=="":
+					searching = null
+					hp -= 4 if driving else 10-protection()-(2 if talent(3) else 0)
+					grace = .75
+					if hp<=0: result = "SIGNAL LOST"
+				continue
 			if prey.hit<=0:
 				prey.hp -= 10 if prey.bio.perk==2 else 15
 				prey.hit = .9
 				if prey.hp<=0:
 					prey.body.visible = false
 					prey.down = 18.0
-		elif grace<=0 and result=="":
-			searching = null
-			hp -= 4 if driving else 10-protection()-(2 if talent(3) else 0)
-			grace = .75
-			if hp<=0:
-				result = "SIGNAL LOST"
+
 	hud.queue_redraw()
 
 	if auto_save:
@@ -405,7 +421,7 @@ var trail = []
 var heal_timer = 0.0
 
 func setup_supplies():
-	medic = actor(RESCUE,true)
+	medic = actor(RESCUE,true,4)
 	for i in 3: add_guard(origins[i+1],people[i+1].name)
 	add_guard(RESCUE,people[4].name,medic)
 
@@ -474,6 +490,7 @@ func aid(dt):
 		var here = Vector2(medic.position.x,medic.position.z)
 		if trail.is_empty() or trail.back().distance_to(player)>.35:
 			trail.append(player)
+		stride(medic,dt,1 if trail.size()>3 else 0)
 		if trail.size()>3:
 			var aim = here.direction_to(trail.front())
 			medic.rotation.y = atan2(-aim.x,-aim.y)
@@ -522,12 +539,20 @@ func handle_ui(e):
 			KEY_0: choose_weapon("Fists")
 			KEY_Q: cycle_weapon()
 			KEY_Z: change_view()
+			KEY_G: cycle_detail()
+			KEY_L: toggle_lamp()
 			KEY_TAB, KEY_ESCAPE: toggle_pack()
 			KEY_H: use_kit()
 			KEY_E:
 				if not pack: interact()
 		hud.queue_redraw()
 	if (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)) and e.pressed:
+		if not map_open and graphics_button().has_point(e.position):
+			cycle_detail()
+			return true
+		if not map_open and torch_button().has_point(e.position):
+			toggle_lamp()
+			return true
 		if view_button().has_point(e.position):
 			change_view()
 			return true
@@ -566,7 +591,9 @@ func draw_supplies():
 	label_at(Vector2(510,65),"%02d:%02d  %s"%[hour,int(clock*6)%60,"NIGHT" if night() else "DAY"],23,Color.WHITE)
 	if pack: chip(save_button(),save_status)
 	chip(weapon_button(),thai(selected)+"    [Q]")
-	chip(view_button(),"มุมกล้อง  [Z]")
+	chip(view_button(),["ปกติ","ระยะใกล้","มุมกว้าง"][view_mode]+" [Z]")
+	chip(graphics_button(),"ภาพ "+DETAIL[quality]+" [G]")
+	chip(torch_button(),"ไฟ "+("ปิด" if not lamp_on else "เปิด")+" [L]")
 	chip(pack_button(),"กระเป๋า [Tab]")
 	chip(team_button(),"ชุมชน [C]")
 
@@ -595,11 +622,12 @@ func night():
 
 func apply_light():
 	var daylight = smoothstep(-.24,.24,-cos(clock*TAU/240))
-	sun.light_energy = .16+daylight*1.48
+	sun.light_energy = .15+daylight*1.19
 	sun.light_color = Color("ffb274").lerp(Color("ffedcf"),smoothstep(.0,.85,-cos(clock*TAU/240)))
 	camera.environment.ambient_light_energy = .32+daylight*.3
 	camera.environment.ambient_light_color = Color("7998db").lerp(Color("afc5e1"),daylight)
-	lamp.light_energy = (1.0-daylight)*3.4
+	lamp.light_energy = (1.0-daylight)*1.54
+	update_weather(daylight)
 
 func setup_district():
 	hero.add_child(lamp)
@@ -757,13 +785,37 @@ func sync_car():
 	hero.position = pos(player)
 
 func stride(body,dt,speed):
+	var undead = not body.has_node("Gun")
+	var hurt = body==hero and hp<35
+	var phase = body.get_meta("gait",0.0)+dt*speed*(7.1 if undead else 11.6 if body==hero else 9.6)
 	body.set_meta("moving",speed)
-	var phase = body.get_meta("gait",0.0)+dt*speed*9
 	body.set_meta("gait",phase)
-	for i in [0,1]:
+	var lift = abs(sin(phase))*speed
+	body.position.y = .034*lift
+	if hurt: body.position.y -= maxf(0,sin(phase))*.048*speed
+	var coat = body.get_node("Coat")
+	coat.position.y = .009*sin(breath*2.4+body.get_meta("offset"))
+	coat.rotation.y = -.117*sin(phase)*speed
+	coat.rotation.z = (.049 if hurt else .014)*cos(phase)*speed
+	for i in 2:
 		var leg = body.get_child(i)
-		leg.rotation.x = sin(phase)*speed*(.52 if i==0 else -.52)
-		leg.get_child(1).rotation.x = maxf(0,-leg.rotation.x)*.8
+		var a = phase+i*PI
+		var bend = pow(maxf(0,cos(a)),1.7)*speed
+		var arc = .37 if undead else .66 if body==hero else .49
+		if hurt and i==1: arc *= .53
+		leg.rotation.x = sin(a)*speed*arc+bend*.52
+		leg.get_child(1).rotation.x = -bend*(1.25 if body==hero else .9)-.09*speed
+	if undead: shamble(body,phase,false)
+
+func shamble(body,phase,strike):
+	var t = breath*3.2+body.get_meta("offset")
+	var push = (.5+.5*sin(t*2.25)) if strike else 0.0
+	body.rotation.x = -.17-.051*sin(phase*2)-push*.14
+	body.get_node("Head").rotation = Vector3(.08+.16*sin(t),.18*sin(t*.5),.17*cos(t))
+	for j in 2:
+		var side = j*2-1
+		var reach = .42+.097*sin(t+side*1.5)+.195*push
+		bend_arm(body,j,Vector3(side*.317,1.208+push*.152,-.246),Vector3(side*.203,1.212+.088*cos(t+side)+push*.255,-reach))
 
 func travel(axis,dt):
 	if loading>0:
@@ -918,7 +970,7 @@ func prop(p,s,c,rot=Vector3.ZERO,round_shape=false):
 		else:
 			mm.mesh = BoxMesh.new()
 		if round_shape and c in ["385539","677736","889046","294d3a","435738","61713a","798043","324535","658042","53633b","839050","3f5636"]:
-			mm.mesh = crown(c)
+			mm.mesh = botany.foliage(c)
 		else: mm.mesh.material = patina(c)
 		var node = MultiMeshInstance3D.new()
 		node.multimesh = mm
@@ -985,7 +1037,7 @@ func update_roofs():
 		if current_room!=null: roofs[current_room].visible = true
 		current_room = entered
 		if entered!=null: roofs[entered].visible = false
-	camera.size = [1.0,.69,1.24][view_mode]*(9.6 if entered!=null else 11.8 if camp!=HOME and player.distance_to(camp)<11 else 15.4 if SITES.any(func(p):return player.distance_to(p)<14) else 11.6)
+	camera.size = [.92,.49,1.24][view_mode]*(9.6 if entered!=null else 11.8 if camp!=HOME and player.distance_to(camp)<11 else 15.4 if SITES.any(func(p):return player.distance_to(p)<14) else 11.6)
 
 func storefront(x,z):
 	var site = Vector2(x,z)
@@ -995,6 +1047,7 @@ func storefront(x,z):
 	add_child(roof)
 	roof.position = origin
 	roofs[site] = roof
+	botany.verge(self,site,roof)
 	var paint = ["a95339","657864","c19766","597579","aa875e"][int(abs(x+z))%5]
 	var trim = "973b2a" if x*z>0 else "2a625e"
 	if district>=0:
@@ -1014,7 +1067,12 @@ func storefront(x,z):
 		var offset = side*1.94
 		prop(origin+Vector3(offset,.23,3),Vector3(2.44,.46,.4),paint)
 		block(roof,Vector3(offset,1.47,3),Vector3(2.44,2.04,.4),paint)
-		block(roof,Vector3(offset,1.42,3.22),Vector3(1.77,1.32,.06),"193539")
+		var panes = block(roof,Vector3(offset,1.42,3.22),Vector3(1.77,1.32,.06),"193539")
+		if int(x+z+side)%4!=0: panes.material_override = glass
+		block(roof,Vector3(offset,.72,3.32),Vector3(2.02,.103,.31),"947a54")
+		for end in [-1,1]:
+			block(roof,Vector3(offset+end*.92,1.41,3.27),Vector3(.08,1.417,.11),"9c8b70")
+		block(roof,Vector3(side*3.17,1.258,3.231),Vector3(.146,2.52,.136),"635849")
 		if int(x+z+side)%3!=0:
 			for j in 2:
 				var plank = block(roof,Vector3(offset,1.2+j*.48,3.33+.05*j),Vector3(2.04,.174,.07),"775339" if j==0 else "886749")
@@ -1131,8 +1189,7 @@ func clear_line(a,b):
 	return true
 
 func add_guard(point,title,existing=null):
-	var body = existing if existing else actor(point,true)
-	style_person(body,guards.size()+1)
+	var body = existing if existing else actor(point,true,guards.size()+1)
 	guards.append({"body":body,"p":point,"title":title,"hp":100,"down":0.0,"hit":0.0,"fire":.48,"beam":0.0,"aim":point,"home":point,"wait":0.0,"task":"SCOUT","stock":0,"ammo":12,"visited":[],"goal":null,"next":point,"repath":0.0})
 
 	init_member(guards.back(),guards.size()-1)
@@ -1170,6 +1227,7 @@ func defend(dt):
 				foe = e
 				reach = d
 		if foe!=null and g.life.job>=0: end_shift(g)
+		if not g.active and (g.body!=medic or not recruited or stationed): stride(g.body,0,0)
 		if not g.active or g.life.job==8:
 			var draw_gun = (foe!=null and (g.ammo>0 or g.body==medic)) or g.beam>-.46 and g.fire>0 and g.aim!=g.home
 			combat_pose(g.body,draw_gun,dt)
@@ -1225,55 +1283,6 @@ func draw_people():
 	if notice_time>0:
 		label_at(hud.size/2+Vector2(-97,131),notice,22,Color("ffe293"))
 
-func build_body(n,jacket,skin,ally):
-	var cloth = "2f3940" if ally else "444338"
-	for side in [-1,1]:
-		var hip = Node3D.new()
-		n.add_child(hip)
-		hip.position = Vector3(side*.109,.872,0)
-		oval(hip,Vector3(0,-.195,-.024),Vector3(.207,.491,.244),cloth)
-		var knee = Node3D.new()
-		hip.add_child(knee)
-		knee.position = Vector3(0,-.416,-.034)
-		oval(knee,Vector3(0,-.16,.024),Vector3(.161,.416,.176),cloth)
-		oval(knee,Vector3(0,-.363,-.045),Vector3(.186,.196,.324),"211e1c")
-		if ally:
-			oval(knee,Vector3(0,0,-.072),Vector3(.164,.186,.099),"181e22")
-			block(hip,Vector3(side*.091,-.216,0),Vector3(.057,.173,.165),"58513d")
-	oval(n,Vector3(0,.963,0),Vector3(.421,.447,.321),jacket)
-	oval(n,Vector3(0,1.268,0),Vector3(.518,.52,.328),jacket)
-	oval(n,Vector3(0,.937,0),Vector3(.469,.123,.357),"302b24")
-	oval(n,Vector3(0,1.50,-.042),Vector3(.174,.246,.19),skin)
-	oval(n,Vector3(0,1.65,-.064),Vector3(.276,.361,.315),skin)
-	oval(n,Vector3(0,1.59,-.147),Vector3(.225,.224,.183),skin)
-	oval(n,Vector3(0,1.62,-.237),Vector3(.054,.087,.067),skin)
-	for side in [-1,1]:
-		oval(n,Vector3(.063*side,1.664,-.21),Vector3(.06,.032,.035),"28211d" if ally else "cf973f")
-		var upper = oval(n,Vector3(side*.274,1.308,-.115),Vector3(.177,.20,.412),jacket)
-		upper.rotation.x = -.78 if ally else -.31
-		var forearm = oval(n,Vector3(side*.216,1.22,-.368),Vector3(.139,.139,.367),jacket if ally else skin)
-		forearm.rotation = Vector3(.39 if ally else .12,side*.52,0)
-		var palm = oval(n,Vector3(side*.119,1.27,-.504),Vector3(.122,.131,.165),"302e28" if ally else skin)
-		if ally:
-			for limb in [upper,forearm,palm]: limb.set_meta("arm",true)
-	if ally:
-		oval(n,Vector3(0,1.761,-.058),Vector3(.321,.198,.349),"23353c")
-		oval(n,Vector3(0,1.733,-.23),Vector3(.29,.035,.226),"212e36")
-		oval(n,Vector3(0,1.46,0),Vector3(.387,.121,.374),"c4864d")
-		var gun = block(n,Vector3(.088,1.316,-.62),Vector3(.086,.114,.81),"20242a")
-		gun.name = "Gun"
-		block(gun,Vector3(0,0,-.48),Vector3(.049,.053,.194),"25282c")
-		block(gun,Vector3(0,-.105,.029),Vector3(.07,.179,.103),"312e27")
-		oval(n,Vector3(0,1.23,.205),Vector3(.41,.537,.28),"7e5d3d")
-		block(n,Vector3(0,1.21,.313),Vector3(.326,.296,.086),"674729")
-		for side in [-1,1]:
-			block(n,Vector3(side*.123,1.235,.356),Vector3(.039,.309,.024),"3b3125")
-			block(n,Vector3(side*.141,1.295,-.139),Vector3(.077,.326,.066),"333c37")
-			block(n,Vector3(side*.101,1.158,-.158),Vector3(.147,.138,.085),"4f5137")
-	else:
-		n.rotation.x = -.23
-		oval(n,Vector3(.036,1.774,-.048),Vector3(.22,.107,.276),"4b4538")
-		oval(n,Vector3(.089,1.289,-.135),Vector3(.187,.19,.078),"5e2924")
 
 var searching = null
 var opened = null
@@ -1749,6 +1758,7 @@ func make_road(points,closed):
 	road.mesh = mesh.commit()
 	var mat = ShaderMaterial.new()
 	mat.shader = preload("res://highway.gdshader")
+	road_surfaces.append(mat)
 	road.material_override = mat
 	add_child(road)
 
@@ -2430,7 +2440,7 @@ func protection():
 
 func show_armor():
 	if armor_models.is_empty():
-		armor_models.Helmet = oval(hero,Vector3(0,1.79,-.06),Vector3(.37,.26,.41),"797850")
+		armor_models.Helmet = oval(hero.get_node("Head"),Vector3(0,.14,.012),Vector3(.404,.28,.454),"797850")
 		armor_models.Vest = oval(hero,Vector3(0,1.25,0),Vector3(.565,.55,.41),"4b503d")
 	for key in armor_models: armor_models[key].visible = key in worn
 
@@ -3030,11 +3040,11 @@ var landed = false
 var hand_models = {}
 var dust_hits = []
 var shadows
-var leaves = {}
+
 var breath = 0.0
 
 func view_button():
-	return Rect2(hud.size.x-270,278,246,54)
+	return Rect2(hud.size.x-270,278,124,54)
 
 func change_view():
 	view_mode = (view_mode+1)%3
@@ -3092,6 +3102,7 @@ func begin_swing(direction,kind):
 	swing_time = stats[2]
 	hero.rotation.y = atan2(-swing_dir.x,-swing_dir.y)
 	hero.get_node("Gun").visible = false
+	sling_weapon()
 	if kind in hand_models: hand_models[kind].visible = true
 	sounds[2].pitch_scale = 1.32 if kind in ["Fists","Knife"] else .84
 	sounds[2].play()
@@ -3122,6 +3133,32 @@ func resolve_swing():
 		sounds[3].pitch_scale = 1.25 if swing_key=="Knife" else .91
 		sounds[3].play()
 
+var holsters = {}
+var last_slung = ""
+
+func sling_weapon():
+	if holsters.is_empty(): return
+	var key = selected if swing_time<=0 and not hero.get_node("Gun").visible and not driving else ""
+	if key==last_slung: return
+	if holsters.has(last_slung): holsters[last_slung].visible = false
+	last_slung = key
+	if holsters.has(key): holsters[key].visible = true
+
+func rummage():
+	var dir = player.direction_to(searching)
+	hero.rotation.y = atan2(-dir.x,-dir.y)
+	var crouch = .68 if caches[searching].kind in ["GUN LOCKER","FRIDGE"] else 1.0
+	crouch *= smoothstep(0,.26,elapsed)
+	hero.position.y = -.263*crouch
+	hero.get_node("Head").rotation.x = -.426*crouch
+	for j in 2:
+		var leg = hero.get_child(j)
+		leg.rotation.x = (.846 if j==0 else .544)*crouch
+		leg.get_child(1).rotation.x = -1.61*crouch
+		var s = j*2-1
+		var h = sin(elapsed*9.7+j*PI)
+		bend_arm(hero,j,Vector3(s*.331,1.136,-.222),Vector3(s*.148,1.106+.104*h,-.533-.121*h))
+
 func setup_blades():
 	for k in ["Knife","Bat","Crowbar","Axe"]:
 		var t = Node3D.new()
@@ -3149,6 +3186,20 @@ func setup_blades():
 				for j in 3: drum(t,Vector3(0,0,-.7-j*.053),.067,.026,"473a2a").rotation.x = PI/2
 				oval(t,Vector3(0,0,-.93),Vector3(.13,.13,.1),"b88f63")
 
+		var rack = t.duplicate()
+		hero.add_child(rack)
+		holsters[k] = rack
+		rack.position = Vector3(-.227,1.008,.447) if k!="Knife" else Vector3(.244,1.068,.105)
+		rack.rotation = Vector3(PI/2,0,-.491 if k!="Knife" else 2.91)
+	for k in ["Rifle","Pistol"]:
+		var rack = hero.get_node("Gun").duplicate()
+		hero.add_child(rack)
+		holsters[k] = rack
+		rack.visible = false
+		rack.scale.z = 1.35 if k=="Rifle" else .52
+		rack.position = Vector3(.014,1.258,.49) if k=="Rifle" else Vector3(.245,.869,.01)
+		rack.rotation = Vector3(PI/2,0,-.58 if k=="Rifle" else 3.0)
+
 func dress_actor(body,ally):
 	if shadows==null:
 		shadows = ShaderMaterial.new()
@@ -3168,29 +3219,21 @@ void fragment(){
 	shade.position.y = .108
 	shade.material_override = shadows
 	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var limbs = []
+	for node in body.get_children():
+		if node.has_meta("arm"):
+			limbs.append(node)
+			node.set_meta("ready_pose",node.transform)
+	body.set_meta("limbs",limbs)
 	if ally:
-		var limbs = []
-		for node in body.get_children():
-			if node.has_meta("arm"):
-				limbs.append(node)
-				node.set_meta("ready_pose",node.transform)
-		body.set_meta("limbs",limbs)
 		var gun = body.get_node("Gun")
 		block(gun,Vector3(.0,.069,-.18),Vector3(.08,.035,.43),"45463c")
 		block(gun,Vector3(.0,-.134,-.11),Vector3(.074,.2,.104),"30332d").rotation.x = .19
 		block(gun,Vector3(.0,.103,-.34),Vector3(.022,.047,.025),"c69a68")
-		block(body,Vector3(0,1.43,.298),Vector3(.37,.086,.102),"624a36")
-		for x in [-1,1]:
-			block(body,Vector3(x*.12,1.231,.371),Vector3(.054,.049,.019),"afa389")
-			block(body,Vector3(x*.203,1.018,.026),Vector3(.102,.141,.15),"494638")
-			oval(body,Vector3(x*.114,1.65,-.064),Vector3(.071,.113,.078),"af7859")
-		oval(body,Vector3(0,1.51,-.096),Vector3(.251,.1,.247),"513b2d")
 		combat_pose(body,false,0)
 	else:
 		shade.rotation.x = .23
-		oval(body,Vector3(.01,1.7,-.116),Vector3(.289,.185,.215),"62694e")
-		for j in 3:
-			block(body,Vector3(-.13+.054*j,1.22,.157),Vector3(.025,.19-.03*j,.021),"522d24").rotation.z = -.39
+		shamble(body,0.0,false)
 
 func bend_arm(body,side,elbow,hand):
 	var limbs = body.get_meta("limbs")
@@ -3206,6 +3249,10 @@ func bend_arm(body,side,elbow,hand):
 func combat_pose(body,raised,dt):
 	var gun = body.get_node("Gun")
 	gun.visible = raised
+	var offset = body.get_meta("offset")
+	var head = body.get_node("Head")
+	head.rotation = Vector3(.039*sin(breath*2+offset),.21*sin(breath*1.29+offset),0) if not raised else Vector3(-.08,-.05,.094)
+	if body==hero: sling_weapon()
 	if raised:
 		for node in body.get_meta("limbs"): node.transform = node.get_meta("ready_pose")
 		return
@@ -3214,7 +3261,7 @@ func combat_pose(body,raised,dt):
 		var side = i*2-1
 		var sway = side*walk_amount*.32
 		var h = .017*sin(breath*2.65+side*.5)
-		bend_arm(body,i,Vector3(side*.304,1.104+h,.063+sway*.54),Vector3(side*.286,.868+h+abs(sway)*.34,-.105+sway))
+		bend_arm(body,i,Vector3(side*.304,1.104+h,.063+sway*.54),Vector3(side*.286,.868+h+abs(sway)*.34+body.get_meta("moving",0.0)*.18,-.105+sway))
 
 func animate_player(dt,speed):
 	breath += dt
@@ -3226,6 +3273,13 @@ func animate_player(dt,speed):
 			swing_time = 0
 			for node in hand_models.values(): node.visible = false
 		combat_pose(hero,not driving and searching==null and selected not in CLOSE and (aim_time>0 or loading>0),dt)
+		if searching!=null and not driving: rummage()
+		elif loading>0:
+			var pull = sin(PI*clampf(loading/reload_seconds(),0,1))
+			bend_arm(hero,0,Vector3(-.302,1.088,-.211),Vector3(.04-.224*pull,1.25-.267*pull,-.471+.307*pull))
+		elif hp<35 and not driving and not hero.get_node("Gun").visible:
+			hero.get_node("Head").rotation.x = -.24
+			bend_arm(hero,0,Vector3(-.292,1.085,-.152),Vector3(.007,1.06,-.228))
 		return
 	swing_time = maxf(0,swing_time-dt)
 	var progress = 1.0-swing_time/CLOSE[swing_key][2]
@@ -3267,41 +3321,7 @@ func swing_fx():
 		if j>0: hud.draw_line(last,point,Color(.94,.86,.64,.43*j/12),1.1+j*.16,true)
 		last = point
 
-# Reuse one mesh per foliage palette entry in the existing spatial batches.
-func crown(hex):
-	if leaves.has(hex): return leaves[hex]
-	var rng = RandomNumberGenerator.new()
-	rng.seed = hex.hex_to_int()
-	var surface = SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var base = Color(hex)
-	for i in 116:
-		var phase = i*2.39996
-		var radius = sqrt(rng.randf())*.43
-		var h = sqrt(maxf(.01,.235-radius*radius))*rng.randf_range(-.85,1.0)
-		var p = Vector3(cos(phase)*radius,h,sin(phase)*radius)
-		var forward = Vector3(cos(phase),rng.randf_range(-.78,.46),sin(phase)).normalized()
-		var side = forward.cross(Vector3.UP).normalized()
-		var tone = base*(.65+.52*(h+.5)+rng.randf_range(-.18,.29))
-		tone.a = 1
-		var length = rng.randf_range(.124,.258)
-		var width = length*.42
-		var tip = p+forward*length
-		var mid = p+forward*length*.52
-		var normal = (Vector3.UP+p*1.46).normalized()
-		for sign_dir in [-1,1]:
-			for v in [p,mid+side*width*sign_dir-Vector3.UP*.029,tip]:
-				surface.set_normal(normal)
-				surface.set_color(tone.darkened(.29) if v==p else tone.lightened(.065) if v==tip else tone)
-				surface.add_vertex(v)
-	var mesh = surface.commit()
-	var mat = StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.roughness = .92
-	mesh.surface_set_material(0,mat)
-	leaves[hex] = mesh
-	return mesh
+var botany = preload("res://backcountry.gd").new()
 
 func overgrowth():
 	var rng = RandomNumberGenerator.new()
@@ -3396,27 +3416,6 @@ func roll_survivors():
 			choices = available.filter(func(pt):return not origins.has(pt))
 		origins.append(choices[rng.randi_range(0,choices.size()-1)])
 
-func style_person(body,id):
-	var bio = people[id]
-	var cloth = patina(bio.coat)
-	body.scale.y = bio.height
-	for node in body.get_children():
-		if not node is MeshInstance3D: continue
-		if node.has_meta("arm") and abs(node.position.z)<.48 or abs(node.position.x)<.005 and node.position.y>.95 and node.position.y<1.4 and node.position.z==0:
-			node.material_override = cloth
-	var cap = ["494135","876039","35404a","384439"][bio.look]
-	oval(body,Vector3(0,1.78,-.06),Vector3(.35,.19,.363),cap)
-	match bio.look:
-		0: oval(body,Vector3(0,1.82,.095),Vector3(.172,.17,.18),"312b26")
-		1: oval(body,Vector3(0,1.76,-.05),Vector3(.48,.046,.486),cap)
-		2:
-			for side in [-1,1]:
-				oval(body,Vector3(side*.15,1.664,-.058),Vector3(.079,.145,.117),"25282a")
-		3:
-			oval(body,Vector3(0,1.72,.07),Vector3(.38,.36,.26),bio.coat)
-	block(body,Vector3(0,1.225,.365),Vector3(.176,.075,.021),bio.coat)
-	if id==4:
-		for size in [Vector3(.06,.15,.03),Vector3(.15,.048,.03)]: block(body,Vector3(0,1.23,.38),size,"fff5d5")
 
 func talent(id):
 	return not people.is_empty() and people[0].perk==id
@@ -3442,3 +3441,96 @@ func draw_county():
 	hud.draw_rect(box,Color("101e24d0"))
 	hud.draw_rect(Rect2(box.position,Vector2(4,37)),color)
 	hud.draw_string(ui_font,box.position+Vector2(0,25),name_text,HORIZONTAL_ALIGNMENT_CENTER,302,18,color)
+
+# Weather follows the saved clock and run seed. The UI is drawn after the
+# screen pass, so neither the rain nor the grade affects its readability.
+var glass = StandardMaterial3D.new()
+var asphalt
+var road_surfaces = []
+var atmosphere = ColorRect.new()
+var grade = ShaderMaterial.new()
+var torch = SpotLight3D.new()
+var lamp_on = true
+var quality = 1
+var rain = 0.0
+const DETAIL = ["ต่ำ","กลาง","สูง","สูงสุด"]
+const OPTIONS = "user://visual.cfg"
+
+func graphics_button():
+	return Rect2(hud.size.x-270,343,246,54)
+
+func torch_button():
+	return Rect2(hud.size.x-138,278,114,54)
+
+func setup_weather():
+	glass.emission_enabled = true
+	glass.emission = Color("ffad56")
+	glass.albedo_color = Color("1a3132")
+	glass.roughness = .18
+	hero.add_child(torch)
+	torch.position = Vector3(.17,1.438,-.316)
+	torch.rotation.x = -.29
+	torch.spot_range = 11
+	torch.spot_angle = 24
+	torch.spot_angle_attenuation = 1.7
+	torch.light_color = Color("ffe6bf")
+	grade.shader = preload("res://weather.gdshader")
+	add_child(atmosphere)
+	atmosphere.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	atmosphere.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	atmosphere.material = grade
+	var config = ConfigFile.new()
+	if auto_save and config.load(OPTIONS)==OK:
+		quality = clampi(int(config.get_value("display","detail",1)),0,3)
+		lamp_on = config.get_value("display","lamp",true)==true
+	apply_detail()
+
+func apply_detail():
+	var vp = get_viewport()
+	vp.msaa_3d = [Viewport.MSAA_DISABLED,Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][quality]
+	vp.scaling_3d_scale = [.73,.9,1.0,1.0][quality]
+	sun.shadow_enabled = quality>0
+	sun.directional_shadow_max_distance = [36,41,48,55][quality]
+	torch.shadow_enabled = quality==3
+	atmosphere.visible = quality>0
+	hud.queue_redraw()
+
+func store_options():
+	if not auto_save: return
+	var cfg = ConfigFile.new()
+	cfg.set_value("display","detail",quality)
+	cfg.set_value("display","lamp",lamp_on)
+	cfg.save(OPTIONS)
+
+func cycle_detail():
+	quality = (quality+1)%DETAIL.size()
+	apply_detail()
+	store_options()
+
+func toggle_lamp():
+	lamp_on = not lamp_on
+	apply_light()
+	store_options()
+	hud.queue_redraw()
+
+func update_weather(daylight):
+	if not torch.is_inside_tree(): return
+	var phase = fposmod(clock+float(run_seed%240),240.)
+	rain = smoothstep(0.,10.,phase)*(1.-smoothstep(38.,54.,phase))
+	var fog = maxf(rain*.26,.37*(1.-smoothstep(3.,23.,absf(clock-61.))))
+	var flash = rain*maxf(0,1.-absf(phase-24.)*5.)
+	sun.light_energy *= 1.-rain*.63
+	camera.environment.ambient_light_color = camera.environment.ambient_light_color.lerp(Color("97aabe"),rain*.66)
+	glass.emission_energy_multiplier = .0 if daylight>.9 else .67*(1.-daylight)
+	torch.visible = lamp_on and not driving
+	torch.light_energy = 1.19+(1.-daylight)*4.2+rain*1.14
+	var wet = rain if quality>0 else 0.
+	for mat in road_surfaces: mat.set_shader_parameter("rain",wet)
+	asphalt.set_shader_parameter("rain",wet)
+	if quality==0: return
+	grade.set_shader_parameter("rain",rain)
+	grade.set_shader_parameter("flash",flash)
+	grade.set_shader_parameter("mist",fog)
+	grade.set_shader_parameter("shelter",1. if room_at(player)!=null else 0.)
+	grade.set_shader_parameter("wound",1.-smoothstep(12.,40.,hp))
+	grade.set_shader_parameter("dusk",1.-smoothstep(3.,26.,absf(clock-175.)))

@@ -119,27 +119,13 @@ func pine(w,pt,h):
 	var t = anchor(w,pt)
 	occupy(w,pt)
 	w.drum(t,Vector3(0,h*.33,0),.19,h*.66,"574332",.085)
-	for i in 6:
-		var y = h*(.36+i*.112)
-		var r = h*(.235-.029*i)
-		w.drum(t,Vector3(0,y,0),r,h*.318,"293f35" if i%2 else "355746",0)
-		for j in 7:
-			var a = j*TAU/7+i*.45
-			var at = Vector3(cos(a)*r*.41,y-h*.062,sin(a)*r*.41)
-			var branch = w.block(t,at,Vector3(r*1.38,.105,r*.4),"3b5440" if j%2 else "2a4937")
-			branch.rotation = Vector3(0,-a,-.42)
+	w.botany.tree(t,h,false)
 
 func palm(w,pt,h):
 	var t = anchor(w,pt)
 	occupy(w,pt)
 	w.drum(t,Vector3(0,h*.5,0),.185,h,"856040",.1)
-	for j in 11:
-		var a = j*2.4
-		for m in 5:
-			var r = .22+.423*m
-			var y = h+.34+sin(m*.89)*.52-m*.112-j*.045
-			var leaf = w.block(t,Vector3(r*cos(a),y,r*sin(a)),Vector3(.59,.081,.16+sin((m+1)*.6)*.36),"577431" if j%2 else "375f3d")
-			leaf.rotation = Vector3(.16,-a,.76-.46*m)
+	w.botany.tree(t,h,true)
 	for j in 3: w.oval(t,Vector3(.18*j-.23,h-.13,.12),Vector3(.28,.35,.29),"89662d")
 
 func decorate(w,i,t):

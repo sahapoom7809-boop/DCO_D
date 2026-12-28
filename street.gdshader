@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled;
 varying vec2 ground;
+uniform float rain;
 void vertex(){ground=(MODEL_MATRIX*vec4(VERTEX,1.)).xz;}
 float hash(vec2 p){
  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
@@ -37,7 +38,7 @@ void fragment(){
  }
  if(edge>2.68+(dirt-.5)*.68)col=vec3(.145,.173,.073)*(.18+dirt*1.4);
  if(edge<2.06)col*=1.-.45*smoothstep(1.75,2.07,edge);
- float pond=smoothstep(.63,.695,dirt-.07*grain)*(1.-step(1.93,edge));
+ float pond=smoothstep(.63-rain*.163,.695-rain*.163,dirt-.07*grain)*(1.-step(1.93,edge));
  col=mix(col,vec3(.123,.166,.17),pond*.83);
  ROUGHNESS=mix(.93,.22,pond);
  float tracks=abs(abs(edge-1.05)-.37);
@@ -82,7 +83,7 @@ void fragment(){
    col+=vec3(.56,.75,.69)*smoothstep(.72,1.,ripple)*smoothstep(-4.,0.,coast)*.6;
    col+=.032*noise(p*vec2(.8,4.)+TIME*.25);
   }
-  ALBEDO=col;
+  ALBEDO=col*(1.-rain*.14);
   ROUGHNESS=.86;
  }
 }

@@ -4,17 +4,24 @@ func _initialize():
 	call_deferred("capture")
 
 func frame(tag):
-	for i in 3:
-		await RenderingServer.frame_post_draw
+	for i in 3: await RenderingServer.frame_post_draw
 	var image = root.get_texture().get_image()
 	image.convert(Image.FORMAT_RGB8)
 	if tag=="FRAME":
-		if image.save_jpg("build/Last-Frontier.jpg",.86)!=OK: quit(1)
+		if image.save_jpg("build/Last-Frontier.jpg",.92)!=OK: quit(1)
 		return
-	image.resize(960,540,Image.INTERPOLATE_LANCZOS)
-	var jpeg = Marshalls.raw_to_base64(image.save_jpg_to_buffer(.83))
+	var jpeg = Marshalls.raw_to_base64(image.save_jpg_to_buffer(.91))
 	for offset in range(0,jpeg.length(),3000):
 		print(tag+":",jpeg.substr(offset,3000))
+
+func place(scene,pt,time,dir,zoom):
+	scene.clock = time
+	scene.player = pt
+	scene.hero.position = scene.pos(pt)
+	scene.hero.rotation.y = dir
+	scene.follow()
+	scene.camera.size = zoom
+	scene.apply_light()
 
 func capture():
 	var scene = load("res://main.tscn").instantiate()
@@ -22,35 +29,41 @@ func capture():
 	scene.run_seed = 103511
 	root.add_child(scene)
 	scene.set_physics_process(false)
-	for enemy in scene.enemies: enemy.body.queue_free()
-	scene.enemies.clear()
+	scene.quality = 3
+	scene.apply_detail()
 	scene.hud.visible = false
-	scene.truck.visible = false
 	scene.notice_time = 0
+	scene.truck.visible = false
 	for g in scene.guards: g.body.visible = false
-	var shots = [Vector2(-7,-3),Vector2(-4,-4),Vector2(11,5),Vector2(8,12),Vector2(-6,15),Vector2(-7,2)]
-	for i in 6:
-		scene.clock = [161,132,151,158,165,146][i]
-		scene.apply_light()
-		scene.player = scene.TOWNS[i]+shots[i]
-		scene.hero.position = scene.pos(scene.player)
-		scene.hero.rotation.y = -.9
-		scene.follow()
-		scene.windmill.rotation.z = .49
-		scene.camera.size = [13,13,15,14,13,15][i]
-		await frame("REGION"+str(i))
-	var p = scene.SITES[0]
-	scene.parts = 25
-	scene.player = scene.gate(p)+Vector2.DOWN
+	for e in scene.enemies: e.body.visible = false
+	var site = scene.district_sites[0][0]
+	scene.view_mode = 1
+	place(scene,site+Vector2(1,4.44),154,-2.44,5.684)
+	scene.owned.append("Axe")
+	scene.choose_weapon("Axe")
+	scene.stride(scene.hero,.066,.67)
+	scene.animate_player(.06,.67)
+	await frame("DETAIL")
+	place(scene,scene.TOWNS[3]+Vector2(8,12),141,-.7,11.2)
+	await frame("PALM")
+	place(scene,scene.TOWNS[0]+Vector2(-7,-3),157,-.85,12.3)
+	await frame("CEDAR")
+	place(scene,Vector2(0,9),fposmod(18.-scene.run_seed%240,240.),.87,9.5)
+	scene.spawn(scene.player+Vector2(-2.6,-2.3))
+	scene.enemies.back().body.rotation.y = -2.44
+	await frame("RAIN")
+	place(scene,site+Vector2(-1,1),167,-1.2,4.7)
 	scene.interact()
-	scene.player = p
-	scene.hero.position = scene.pos(p)
-	scene.follow()
-	scene.interact()
-	for k in [0,1,2]: scene.improve(k)
-	for i in 135: scene.defend(.05)
+	scene.advance_search(.56)
+	scene.animate_player(.56,0)
+	await frame("LOOT")
+	scene.searching = null
+	scene.choose_weapon("Fists")
+	scene.view_mode = 0
+	place(scene,scene.TOWNS[4]+Vector2(-6,15),164,-.6,10.672)
+	scene.stride(scene.hero,.2,.8)
+	scene.animate_player(.23,.8)
 	scene.hud.visible = true
-	scene.team_open = true
 	scene.hud.queue_redraw()
 	await frame("FRAME")
 	quit()

@@ -1,0 +1,42 @@
+shader_type canvas_item;
+render_mode unshaded;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disable;
+uniform float rain;
+uniform float dusk;
+uniform float flash;
+uniform float shelter;
+uniform float wound;
+uniform float mist;
+float hash(vec2 p){
+	vec3 p3=fract(p.xyx*vec3(.1031,.1030,.0973));
+	p3+=dot(p3,p3.yzx+33.33);
+	return fract((p3.x+p3.y)*p3.z);
+}
+float curtain(vec2 p,float t){
+	p.x-=p.y*.213;
+	p*=vec2(148.,6.2);
+	p.y-=t+hash(vec2(floor(p.x),1.))*13.;
+	vec2 q=fract(p);
+	float seed=hash(floor(p));
+	float w=1.-smoothstep(.015,.106,abs(q.x-.49));
+	return w*smoothstep(.7,.98,seed)*smoothstep(.21,.97,q.y);
+}
+void fragment(){
+	vec2 p=SCREEN_UV;
+	vec3 c=texture(screen_tex,p).rgb;
+	float frame=dot(p-.5,p-.5);
+	float l=dot(c,vec3(.2126,.7152,.0722));
+	c=mix(c,vec3(l),rain*.24);
+	c=mix(c,vec3(.072,.126,.127),.105*(1.-smoothstep(.04,.41,l)));
+	c=mix(c,c*vec3(1.07,.979,.896),dusk*.64);
+	c*=1.-.34*frame;
+	float haze=max(.0,.61-p.y+.16*sin(p.x*7.+TIME*.23+p.y*9.)+.064*cos(31.*p.x-TIME*.34));
+	c=mix(c,vec3(.71,.766,.75),haze*mist*(1.-shelter));
+	if(rain>.002){
+		float drops=(curtain(p,TIME*8.)+.82*curtain(p*1.4+2.,TIME*13.))*rain;
+		c+=vec3(.61,.78,.91)*drops*.68*(1.-shelter);
+		c+=vec3(.7,.83,1.)*flash*.14;
+	}
+	c=mix(c,vec3(.51,.04,.019),wound*smoothstep(.115,.52,frame)*.64);
+	COLOR=vec4(c,1.);
+}

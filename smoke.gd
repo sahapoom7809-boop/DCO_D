@@ -29,21 +29,45 @@ func test():
 	assert(game.selected=="Fists" and game.owned.is_empty())
 	assert(not game.hero.get_node("Gun").visible and game.carried()["Pistol"]==0)
 	assert(game.rounds==[0,0] and game.reserve==[0,0] and game.slot_key(34)=="")
+	assert(game.hero.has_node("Head") and game.hero.has_node("Coat"))
+	assert(game.holsters.values().all(func(obj):return not obj.visible))
+	for quality in [2,3,0,1]:
+		finger.position = game.graphics_button().get_center()
+		game._input(finger)
+		assert(game.quality==quality and game.sun.shadow_enabled==(quality>0))
+	finger.position = game.torch_button().get_center()
+	game._input(finger)
+	assert(not game.torch.visible)
+	var key = InputEventKey.new()
+	key.keycode = KEY_L
+	key.pressed = true
+	game._input(key)
+	assert(game.torch.visible)
+	game.clock = fposmod(18.-game.run_seed%240,240.)
+	game.apply_light()
+	assert(game.rain>.99)
+	game.clock = 160.
+	game.apply_light()
 	game.equip(false)
 	game.equip(true)
 	assert(game.selected=="Fists")
 	game.player = Vector2(18,7)
 	game.hero.position = game.pos(game.player)
 	game.interact()
+	game.advance_search(.57)
+	game.animate_player(.57,0)
+	assert(game.hero.position.y<-.1 and not game.hero.get_node("Gun").visible)
 	game.advance_search(3)
 	assert(game.opened!=null and game.container_items().has("Pistol"))
 	game.take(-1)
+	assert(game.holsters.Pistol.visible)
 	assert(game.selected=="Pistol" and game.rounds[0]==8 and not game.hero.get_node("Gun").visible)
 	game.player = game.HOME
 	game.hero.position = game.pos(game.player)
 	var n = game.enemies.size()
 	game.fire(game.player.direction_to(Vector2(-4,11)))
-	assert(game.hero.get_node("Gun").visible and game.rounds[0]==7)
+	assert(game.hero.get_node("Gun").visible and game.rounds[0]==7 and not game.holsters.Pistol.visible)
+	print("Outfits, quality, torch, storm, search pose and holsters passed")
 	game.cooldown = 0.0
 	game.fire(game.player.direction_to(Vector2(-4,11)))
 	assert(game.enemies.size()==n-1)
@@ -395,6 +419,7 @@ func test():
 	for item in fighter.CLOSE:
 		fighter.choose_weapon(item)
 		assert(fighter.selected==item)
+		if item!="Fists": assert(fighter.holsters[item].visible)
 		fighter.spawn(fighter.player+Vector2.RIGHT)
 		var enemy = fighter.enemies.back()
 		enemy.hp = 6
@@ -402,6 +427,7 @@ func test():
 		fighter.fire(Vector2.RIGHT)
 		var period = fighter.CLOSE[item][2]
 		fighter.animate_player(period*.2,0)
+		if item!="Fists": assert(not fighter.holsters[item].visible)
 		assert(enemy.hp==6 and fighter.energy<before_energy)
 		fighter.animate_player(period*.3,0)
 		assert(enemy.hp==6-fighter.CLOSE[item][1])
@@ -422,6 +448,7 @@ func test():
 	again.slot = fighter.slot
 	root.add_child(again)
 	again.auto_save = false
+	assert(again.holsters.Bat.visible)
 	assert(again.selected=="Bat" and again.owned==fighter.owned and again.carried().Pistol==0)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(fighter.slot))
 	print("Unarmed start, looting, melee contact, cover, holstering and saves passed")
