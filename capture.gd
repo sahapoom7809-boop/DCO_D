@@ -29,41 +29,52 @@ func capture():
 	scene.run_seed = 103511
 	root.add_child(scene)
 	scene.set_physics_process(false)
+	await frame("FRAME")
+	scene.journey.choose(scene,1)
 	scene.quality = 3
 	scene.apply_detail()
-	scene.hud.visible = false
 	scene.notice_time = 0
 	scene.truck.visible = false
-	for g in scene.guards: g.body.visible = false
-	for e in scene.enemies: e.body.visible = false
+	for e in scene.enemies: e.body.queue_free()
+	scene.enemies.clear()
+	var g = scene.guards[0]
 	var site = scene.district_sites[0][0]
-	scene.view_mode = 1
-	place(scene,site+Vector2(1,4.44),154,-2.17,4.05)
-	scene.owned.append("Axe")
+	place(scene,site+Vector2(-.25,4.75),146,-1.49,6.2)
+	g.p = scene.player+Vector2(1.6,.34)
+	g.body.position = scene.pos(g.p)
+	g.body.rotation.y = 1.29
+	scene.journey.open(scene,g)
+	await frame("TALK")
+	scene.journey.answer(scene,0)
+	await frame("ORDERS")
+	scene.journey.close(scene)
+	scene.hud.visible = false
+	scene.owned.append_array(["Axe","Rifle","Pistol"])
 	scene.choose_weapon("Axe")
-	scene.stride(scene.hero,.066,.67)
-	scene.animate_player(.06,.67)
-	await frame("DETAIL")
-	place(scene,scene.TOWNS[3]+Vector2(5.5,12.8),141,-.7,11.2)
-	await frame("PALM")
-	place(scene,scene.TOWNS[0]+Vector2(-9,-1),157,-.85,12.3)
-	await frame("CEDAR")
-	place(scene,Vector2(0,9),fposmod(18.-scene.run_seed%240,240.),.87,9.5)
-	scene.spawn(scene.player+Vector2(-2.6,-2.3))
-	scene.enemies.back().body.rotation.y = -2.44
-	await frame("RAIN")
-	place(scene,site+Vector2(-1,1),167,-1.2,4.7)
-	scene.interact()
-	scene.advance_search(.56)
-	scene.animate_player(.56,0)
-	await frame("LOOT")
-	scene.searching = null
+	g.body.visible = false
+	place(scene,site+Vector2(-.25,4.75),155,-.61,3.7)
+	scene.stride(scene.hero,.043,.45)
+	scene.animate_player(.04,.45)
+	await frame("PACK")
+	scene.choose_weapon("Rifle")
+	place(scene,scene.TOWNS[3]+Vector2(6,12.6),151,-1.32,4.4)
+	scene.aim_time = .7
+	scene.animate_player(.042,0)
+	await frame("GRIP")
 	scene.choose_weapon("Fists")
-	scene.view_mode = 0
-	place(scene,scene.TOWNS[4]+Vector2(-6,15),164,-.6,10.672)
-	scene.stride(scene.hero,.2,.8)
-	scene.animate_player(.23,.8)
-	scene.hud.visible = true
-	scene.hud.queue_redraw()
-	await frame("FRAME")
+	var base = scene.SITES[3]
+	scene.parts = 50
+	scene.player = scene.gate(base)+Vector2.DOWN
+	scene.interact()
+	scene.player = base
+	scene.interact()
+	for i in [0,2,1,3]: scene.improve(i)
+	g.body.visible = true
+	g.p = base+Vector2(-1,1)
+	g.body.position = scene.pos(g.p)
+	scene.give_order(g,"base")
+	g.life.preference = 1
+	for i in 210: scene.defend(.05)
+	place(scene,base+Vector2(0,1),145,-1.5,18.8)
+	await frame("ROOMS")
 	quit()

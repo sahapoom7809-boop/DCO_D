@@ -8,6 +8,10 @@ func test():
 	game.run_seed = 76
 	game.auto_save = false
 	root.add_child(game)
+	var start_key = InputEventKey.new()
+	start_key.keycode = KEY_1
+	start_key.pressed = true
+	game._input(start_key)
 	game.set_physics_process(false)
 	var finger = InputEventScreenTouch.new()
 	finger.position = Vector2(100,400)
@@ -67,6 +71,7 @@ func test():
 	var n = game.enemies.size()
 	game.fire(game.player.direction_to(Vector2(-4,11)))
 	assert(game.hero.get_node("Gun").visible and game.rounds[0]==7 and not game.holsters.Pistol.visible)
+	assert(game.hero.get_meta("limbs")[5].position.is_equal_approx(game.hero.get_node("Gun").position))
 	print("Outfits, quality, torch, storm, search pose and holsters passed")
 	game.cooldown = 0.0
 	game.fire(game.player.direction_to(Vector2(-4,11)))
@@ -112,10 +117,16 @@ func test():
 	g.run_seed = 76
 	g.auto_save = false
 	root.add_child(g)
+	g.journey.choose(g,0)
 	g.set_physics_process(false)
 	finger.position = g.action_button().get_center()
-	assert(g.guards.size()==4)
-	g.spawn(g.guards[0].p+Vector2.RIGHT)
+	assert(g.guards.size()==7 and g.members().is_empty())
+	for guard in g.guards: assert(guard.p.distance_to(g.player)>=13)
+	g.enemies.clear()
+	var guard0 = g.guards[0]
+	guard0.p = Vector2(-8,11)
+	guard0.body.position = g.pos(guard0.p)
+	g.spawn(guard0.p+Vector2.RIGHT)
 	g.defend(1)
 	assert(g.guards[0].beam>0)
 	var count = g.enemies.size()
@@ -148,9 +159,11 @@ func test():
 	g.interact()
 	g.aid(.1)
 	assert(g.clinic and g.parts==0 and g.hp==90)
-	g.player = g.RESCUE
+	g.player = g.guards[3].p
 	g.hero.position = g.pos(g.player)
-	g.interact()
+	g.journey.open(g,g.guards[3])
+	g.journey.answer(g,0)
+	g.journey.close(g)
 	g.aid(1)
 	assert(g.recruited and g.hp==95)
 	print("Loot, touch inventory, clinic and medic passed")
@@ -197,6 +210,7 @@ func test():
 	loaded._physics_process(.05)
 	assert(loaded.result=="SIGNAL LOST" and not FileAccess.file_exists(g.slot))
 	g.player = g.HOME
+	g.guards[3].p = g.HOME
 	g.assign_medic()
 	assert(g.stationed)
 	g.player = g.car_pos
@@ -239,6 +253,7 @@ func test():
 	ai.run_seed = 76
 	ai.auto_save = false
 	root.add_child(ai)
+	ai.journey.choose(ai,0)
 	ai.set_physics_process(false)
 	for e in ai.enemies: e.body.queue_free()
 	ai.enemies.clear()
@@ -344,6 +359,7 @@ func test():
 	village.run_seed = 76
 	village.auto_save = false
 	root.add_child(village)
+	village.journey.choose(village,0)
 	village.set_physics_process(false)
 	village.enemies.clear()
 	var site = village.SITES[2]
@@ -353,7 +369,15 @@ func test():
 	village.player = site
 	village.interact()
 	for building in [0,1,2,3,4,5]: village.improve(building)
-	assert(village.guards.size()==7)
+	assert(village.guards.size()==7 and village.members().is_empty())
+	for i in 3:
+		var person = village.guards[4+i]
+		person.p = site+Vector2(-i,1)
+		person.body.position = village.pos(person.p)
+		person.need = ""
+		person.hp = 100
+		village.give_order(person,"base")
+	village.guards[6].hp = 56
 	var farmer = village.guards[4]
 	var tired = village.guards[5]
 	var patient = village.guards[6]
@@ -384,7 +408,7 @@ func test():
 	finger.position = village.team_button().get_center()
 	village._input(finger)
 	assert(village.team_open)
-	finger.position = village.member_row(4).get_center()
+	finger.position = village.member_row(0).get_center()
 	village._input(finger)
 	assert(farmer.life.preference==-1)
 	village.xp[0] = 24
@@ -401,6 +425,7 @@ func test():
 	fighter.run_seed = 76
 	fighter.auto_save = false
 	root.add_child(fighter)
+	fighter.journey.choose(fighter,0)
 	fighter.set_physics_process(false)
 	fighter.enemies.clear()
 	fighter.defend(1.2)
@@ -427,7 +452,11 @@ func test():
 		fighter.fire(Vector2.RIGHT)
 		var period = fighter.CLOSE[item][2]
 		fighter.animate_player(period*.2,0)
-		if item!="Fists": assert(not fighter.holsters[item].visible)
+		if item!="Fists":
+			assert(not fighter.holsters[item].visible)
+			var tool = fighter.hand_models[item]
+			assert(tool.position.is_equal_approx(fighter.hero.get_meta("limbs")[5].position))
+			if item!="Knife": assert((tool.transform*Vector3(0,0,-.141)).is_equal_approx(fighter.hero.get_meta("limbs")[2].position))
 		assert(enemy.hp==6 and fighter.energy<before_energy)
 		fighter.animate_player(period*.3,0)
 		assert(enemy.hp==6-fighter.CLOSE[item][1])
@@ -484,5 +513,81 @@ func test():
 		for home in district:
 			assert(fighter.clear_at(home+Vector2(0,4)))
 	print("35 rolls, unique names and traits, safe spawns in seven regions and saved identities passed")
+	# Start from the actual entry screen, use touch and keyboard, then resume.
+	var trip = load("res://main.tscn").instantiate()
+	trip.run_seed = 137
+	trip.auto_save = false
+	root.add_child(trip)
+	trip.set_physics_process(false)
+	assert(trip.journey.choosing and trip.guards.is_empty() and trip.hero==null)
+	var picks = trip.journey.candidates
+	assert(picks.size()==3 and picks[0].name!=picks[2].name and picks[0].perk!=picks[1].perk and picks[1].perk!=picks[2].perk)
+	finger.pressed = true
+	finger.position = trip.journey.rect(trip,2).get_center()
+	trip._input(finger)
+	assert(trip.people[0].name==picks[2].name and trip.members().is_empty() and trip.owned.is_empty())
+	trip.enemies.clear()
+	for person in trip.guards:
+		assert(not person.joined and person.p.distance_to(trip.player)>=13)
+	for person in trip.guards:
+		trip.player = person.p
+		trip.hero.position = trip.pos(trip.player)
+		key.keycode = KEY_T
+		trip._input(key)
+		assert(trip.journey.talking==person)
+		var dialog_time = trip.clock
+		trip._physics_process(.3)
+		assert(trip.clock==dialog_time)
+		if person.need!="":
+			trip.journey.answer(trip,0)
+			assert(not person.joined)
+			trip.kits = 1
+			trip.meals = 1
+			trip.journey.answer(trip,2)
+			assert(person.need=="" and trip.kits+trip.meals==1)
+		finger.position = trip.journey.button(trip,0).get_center()
+		trip._input(finger)
+		assert(person.joined and person.order=="follow")
+		key.keycode = KEY_2
+		trip._input(key)
+		assert(person.order=="wait" and trip.journey.talking==null)
+	assert(trip.members().size()==7)
+	var ally = trip.guards[0]
+	trip.player = Vector2(6,5)
+	ally.p = Vector2(6,11)
+	trip.give_order(ally,"follow")
+	for i in 120:
+		trip.orders(ally,.04)
+		assert(trip.clear_at(ally.p) and not trip.inside_car(ally.p))
+	assert(ally.p.distance_to(trip.player)<1.5)
+	trip.give_order(ally,"scout")
+	trip.slot = "user://solo15-test.save"
+	trip.checkpoint()
+	var replay = load("res://main.tscn").instantiate()
+	replay.slot = trip.slot
+	root.add_child(replay)
+	replay.auto_save = false
+	assert(not replay.journey.choosing and replay.people==trip.people)
+	assert(replay.members().size()==7 and replay.guards[0].order=="scout" and replay.guards[1].order=="wait")
+	assert(replay.SITES==trip.SITES)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(trip.slot))
+	print("Character selection, seven dialogues, needs, recruitment, commands and resume passed")
+	for base in trip.SITES:
+		trip.player = base
+		trip.repair(base,true)
+		trip.camp = base
+		trip.parts = 100
+		var fort = trip.forts[base]
+		for j in fort.slots: trip.improve(j)
+		assert(fort.levels.size()==fort.slots)
+		var origin = Vector2i(base)
+		assert(not trip.nav.get_point_path(origin,Vector2i(trip.gate(base)+Vector2.DOWN)).is_empty())
+		for door in fort.doors: assert(not trip.nav.get_point_path(origin,Vector2i(door)).is_empty())
+		for wall in fort.dividers: assert(not trip.clear_at(wall))
+		for j in fort.slots:
+			var focus = trip.pad_at(base,j)
+			var target = trip.open_spot(focus+Vector2(0,2),focus)
+			assert(not trip.nav.get_point_path(origin,Vector2i(target)).is_empty())
+	print("All six compounds with full facilities have reachable entrances, interior doors and work positions")
 	print("All checks passed")
 	quit()
