@@ -5,6 +5,7 @@ func _initialize():
 
 func test():
 	var game = load("res://main.tscn").instantiate()
+	game.run_seed = 76
 	game.auto_save = false
 	root.add_child(game)
 	game.set_physics_process(false)
@@ -16,7 +17,7 @@ func test():
 	drag.position = Vector2(24,400)
 	game._input(drag)
 	game._physics_process(.05)
-	assert(game.player.x<0)
+	assert(game.player.x<game.origins[0].x)
 	game.fingers.clear()
 	var button = InputEventMouseButton.new()
 	button.button_index = MOUSE_BUTTON_LEFT
@@ -84,11 +85,13 @@ func test():
 	assert(game.relay_online and game.result=="")
 	game.queue_free()
 	var g = load("res://main.tscn").instantiate()
+	g.run_seed = 76
 	g.auto_save = false
 	root.add_child(g)
 	g.set_physics_process(false)
 	finger.position = g.action_button().get_center()
 	assert(g.guards.size()==4)
+	g.spawn(g.guards[0].p+Vector2.RIGHT)
 	g.defend(1)
 	assert(g.guards[0].beam>0)
 	var count = g.enemies.size()
@@ -159,6 +162,7 @@ func test():
 	loaded.set_physics_process(false)
 	assert(loaded.player==g.player and loaded.clock==g.clock)
 	assert(loaded.recruited and loaded.clinic and loaded.rifle)
+	assert(loaded.people==g.people and loaded.origins==g.origins and loaded.RESCUE==g.RESCUE)
 	assert(loaded.enemies.size()==g.enemies.size() and loaded.caches.keys()==g.caches.keys())
 	assert(loaded.caches[loaded.ARMORY].seen and loaded.caches[loaded.ARMORY].items=={"Rifle rounds":12})
 	loaded.clock = 120
@@ -208,6 +212,7 @@ func test():
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(g.slot))
 	print("Truck, map, medic duty, hunger, reload and save passed")
 	var ai = load("res://main.tscn").instantiate()
+	ai.run_seed = 76
 	ai.auto_save = false
 	root.add_child(ai)
 	ai.set_physics_process(false)
@@ -312,6 +317,7 @@ func test():
 	for p in ai.shelters: assert(reload_game.clear_at(ai.gate(p)))
 	print("All compounds, repairs, claims, production, touch UI and restore passed")
 	var village = load("res://main.tscn").instantiate()
+	village.run_seed = 76
 	village.auto_save = false
 	root.add_child(village)
 	village.set_physics_process(false)
@@ -368,6 +374,7 @@ func test():
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(saved.slot))
 	print("Residents, tasks, needs, interruptions, skills and saves passed")
 	var fighter = load("res://main.tscn").instantiate()
+	fighter.run_seed = 76
 	fighter.auto_save = false
 	root.add_child(fighter)
 	fighter.set_physics_process(false)
@@ -418,5 +425,37 @@ func test():
 	assert(again.selected=="Bat" and again.owned==fighter.owned and again.carried().Pistol==0)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(fighter.slot))
 	print("Unarmed start, looting, melee contact, cover, holstering and saves passed")
+	var talents = {}
+	var abilities = {}
+	var regions = {}
+	var before_profiles = fighter.people.duplicate(true)
+	for draw_id in range(70,105):
+		fighter.run_seed = draw_id
+		fighter.people.clear()
+		fighter.origins.clear()
+		fighter.roll_survivors()
+		var unique_names = {}
+		var unique_perks = {}
+		for id in 8:
+			var person = fighter.people[id]
+			unique_names[person.name] = true
+			if id>0:
+				unique_perks[person.perk] = true
+				abilities[person.perk] = true
+			else: talents[person.perk] = true
+		assert(unique_names.size()==8 and unique_perks.size()==7)
+		regions[fighter.start_region] = true
+		for pt in fighter.origins:
+			assert(fighter.clear_at(pt) and not fighter.inside_car(pt) and fighter.room_at(pt)==null)
+			assert(fighter.grid.get_point_path(Vector2i(pt),Vector2i(fighter.HOME)).size()>0)
+		assert(fighter.road_clear(fighter.car_pos))
+		if draw_id==76: assert(fighter.people==before_profiles)
+	assert(abilities.size()==9 and talents.size()==6 and regions.size()==7)
+	assert(saved.people==village.people and saved.guards[6].home==village.guards[6].home)
+	assert(fighter.district_sites.size()==6)
+	for district in fighter.district_sites:
+		for home in district:
+			assert(fighter.clear_at(home+Vector2(0,4)))
+	print("35 rolls, unique names and traits, safe spawns in seven regions and saved identities passed")
 	print("All checks passed")
 	quit()
