@@ -20,13 +20,26 @@ func capture():
 	scene.auto_save = false
 	root.add_child(scene)
 	scene.set_physics_process(false)
+	scene.player = Vector2(-18,7)
+	scene.hero.position = scene.pos(scene.player)
+	scene.follow()
+	scene.parts = 7
+	scene.kits = 3
+	scene.unlocked = true
+	scene.gear.Vest = 1
+	scene.activate_slot(9)
+	scene.interact()
+	scene.advance_search(3)
+	scene.selection = 16
+	scene.hud.queue_redraw()
+	await frame("ROOM")
+	scene.opened = null
 	var p = scene.SITES[2]
 	scene.player = scene.gate(p)+Vector2.DOWN
 	scene.hero.position = scene.pos(scene.player)
 	scene.parts = 40
 	scene.follow()
 	scene.hud.queue_redraw()
-	await frame("ROOM")
 	scene.interact()
 	scene.player = p
 	scene.hero.position = scene.pos(scene.player)
