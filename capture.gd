@@ -26,7 +26,7 @@ func place(scene,pt,time,dir,zoom):
 func capture():
 	var scene = load("res://main.tscn").instantiate()
 	scene.auto_save = false
-	scene.run_seed = 103511
+	scene.run_seed = 10732
 	root.add_child(scene)
 	scene.set_physics_process(false)
 	await frame("FRAME")
@@ -50,15 +50,33 @@ func capture():
 	scene.journey.close(scene)
 	scene.team_open = true
 	scene.skills.shown = true
+	scene.fitting.reset(scene,null)
+	scene.skills.focus = 4
+	scene.skills.award(scene,4,80)
 	scene.hud.queue_redraw()
 	await frame("STATS")
+	scene.fitting.turn_view(1)
+	scene.fitting.turn_view(0)
+	scene.hud.queue_redraw()
+	await frame("BODY")
+	scene.fitting.clear()
 	scene.team_open = false
 	scene.hud.visible = false
 	scene.camera.rotation = Vector3(0,0,0)
-	scene.camera.position = scene.hero.position+Vector3(0,1.566,1.76)
-	scene.camera.size = .58
+	scene.camera.position = scene.hero.position+Vector3(0,scene.hero.scale.y*1.645-.046,1.76)
+	scene.camera.size = .49
 	scene.hero.rotation.y = PI+.16
 	await frame("FACE")
+	var models = [scene.hero,g.body,scene.guards[2].body,scene.guards[4].body,scene.guards[5].body]
+	for j in models.size():
+		var person = models[j]
+		person.position = scene.hero.position+Vector3((j-2)*.82,0,0)
+		person.rotation.y = PI+.14
+	for j in range(1,models.size()): models[j].position.x += 1.64
+	scene.camera.position = scene.hero.position+Vector3(1.64,.955,3.1)
+	scene.camera.size = 2.36
+	await frame("LINEUP")
+	for guard in scene.guards: guard.body.position = scene.pos(guard.p)
 	scene.camera.rotation = Vector3(deg_to_rad(-46),scene.YAW,0)
 	scene.owned.append_array(["Axe","Rifle","Pistol"])
 	scene.choose_weapon("Axe")

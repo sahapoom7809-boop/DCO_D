@@ -56,7 +56,9 @@ func clear_portraits():
 
 func start(w):
 	choosing = true
-	for person in candidates: portrait(w,person,0)
+	for person in candidates:
+		portrait(w,person,0)
+		w.fitting.prepare(w,person,0,true)
 	w.hud.queue_redraw()
 
 func choose(w,i):
@@ -65,6 +67,7 @@ func choose(w,i):
 	w.people[0] = candidates[i]
 	choosing = false
 	clear_portraits()
+	w.fitting.clear()
 	w.begin_world([])
 	if w.auto_save: w.checkpoint()
 	w.hud.queue_redraw()
@@ -95,13 +98,15 @@ func draw(w):
 			var bio = candidates[i]
 			var skill = w.HERO_TALENTS[bio.perk]
 			canvas.draw_rect(r,Color("192a2e"))
-			draw_picture(w,i,Rect2(q,Vector2(352,190)))
+			draw_picture(w,i,Rect2(q,Vector2(206,190)))
+			w.fitting.paint(w,bio,Rect2(q+Vector2(206,0),Vector2(146,190)))
 			canvas.draw_rect(Rect2(q+Vector2(0,190),Vector2(352,3)),AMBER)
 			text(w,q+Vector2(19,233),bio.name,29)
 			text(w,q+Vector2(18,233),VOCATIONS[bio.perk],18,SLATE,314,HORIZONTAL_ALIGNMENT_RIGHT)
 			text(w,q+Vector2(18,280),skill[0]+"   /   "+skill[1],19,MINT)
 			var lead = [2,1,3,4,0,2][bio.perk]
-			text(w,q+Vector2(18,318),w.skills.TITLES[lead]+"  2 / 7   •   "+w.skills.JOBS[bio.perk],18,SLATE)
+			text(w,q+Vector2(18,310),w.skills.TITLES[lead]+"  2 / 7   •   "+w.skills.profession(bio),17,SLATE)
+			text(w,q+Vector2(18,338),w.tailor.cast.FRAME[bio.face]+"   •   "+w.skills.disposition(bio),16,AMBER)
 			w.chip(Rect2(q+Vector2(16,355),Vector2(320,61)),"เลือก "+bio.name+"   ["+str(i+1)+"]")
 		text(w,p+Vector2(-540,292),"แตะการ์ดหรือกด 1–3  •  ระหว่างทาง เข้าใกล้คนที่พบแล้วแตะคุยเพื่อชวนเข้าทีม",20,SLATE,1080,HORIZONTAL_ALIGNMENT_CENTER)
 		return
@@ -109,7 +114,7 @@ func draw(w):
 	canvas.draw_rect(Rect2(Vector2.ZERO,canvas.size),Color("040b0db5"))
 	canvas.draw_rect(Rect2(p-Vector2(464,270),Vector2(928,542)),INK)
 	canvas.draw_rect(Rect2(p-Vector2(464,270),Vector2(928,4)),AMBER)
-	draw_picture(w,0,Rect2(p+Vector2(-430,-231),Vector2(295,214)))
+	w.fitting.paint(w,g.bio,Rect2(p+Vector2(-430,-231),Vector2(295,214)))
 	var q = p+Vector2(-103,-190)
 	text(w,q,g.title+"   /   "+w.ROLES[g.id],28)
 	text(w,q+Vector2(0,38),w.TRAITS[g.bio.perk],19,MINT)
@@ -128,6 +133,7 @@ func open(w,g):
 	if g==null: return
 	clear_portraits()
 	talking = g
+	w.fitting.reset(w,g)
 	portrait(w,g.bio,g.id+1)
 	w.shooting = false
 	w.fingers.clear()
@@ -146,6 +152,7 @@ func request(g):
 func close(w):
 	clear_portraits()
 	talking = null
+	w.fitting.clear()
 	w.fingers.clear()
 	w.shooting = false
 	w.hud.queue_redraw()
@@ -160,7 +167,7 @@ func answer(w,i):
 		if others.size()>1:
 			open(w,others[(others.find(g)+1)%others.size()])
 			return
-		line = w.TRAITS[g.bio.perk]
+		line = w.skills.profession(g.bio)+"   •   "+w.skills.disposition(g.bio)
 		topic = "ยิง %d   •   ไหวพริบ %d   •   อึด %d   •   ประชิด %d   •   งาน %d"%[w.rank_of(g.life.shots),w.rank_of(g.life.sense),w.rank_of(g.life.run),w.rank_of(g.life.fight),w.rank_of(g.life.work)]
 	elif g.joined:
 		if i==3 and w.camp==w.HOME:
@@ -188,7 +195,7 @@ func answer(w,i):
 		else:
 			if medical:
 				w.kits -= 1
-				g.hp = minf(100,g.hp+40)
+				g.hp = minf(w.skills.max_hp(w,g),g.hp+40)
 			else:
 				w.meals -= 1
 				g.life.food = minf(100,g.life.food+45)

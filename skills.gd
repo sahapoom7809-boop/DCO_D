@@ -1,26 +1,48 @@
 extends RefCounted
 
-const TITLES = ["การยิง","ไหวพริบ","ความอึด","ต่อสู้ประชิด","งานชุมชน"]
-const JOBS = ["จัดเสบียง","สื่อสาร","ฝึกกำลังพล","กู้ภัย","รักษาการณ์","นำทาง"]
-const TRAIN = ["ยิงโดนเป้าหมาย","ค้นตู้ใหม่","เดินทางด้วยเท้า","โจมตีระยะใกล้โดน","ซ่อม สร้าง หรือชวนสมาชิก"]
-const BRANCH = [
-	["เจาะเกราะ • ยิงแรง +1","มือฉับไว • เติมกระสุนไวขึ้น 35%"],
-	["นักรื้อค้น • ค้นไวขึ้นอีก 25%","ช่างแยกชิ้น • ค้นพบอะไหล่ +1"],
-	["ฝีเท้าจัด • เร็วขึ้นอีก 12%","นักวิ่งไกล • วิ่งไม่เสียกำลัง"],
-	["จู่โจม • โจมตีแรง +1","ตั้งรับ • ลดความเสียหาย 3"],
-	["เสบียง • ได้อาหารเพิ่มทุกงวด","เวชภัณฑ์ • ได้ยาเพิ่มทุกงวด"]]
+# Storage order is stable for existing saves. Display the four fundamentals
+# in training order, followed by this person's own professional knowledge.
+const ORDER = [2,1,3,0,4]
+const TITLES = ["การยิง","ไหวพริบ","ความอึด","การต่อสู้","วิชาชีพ"]
+const FIELDS = ["shots","sense","run","fight","work"]
+const JOBS = ["เกษตรกรรม","ช่างกล","การแพทย์","เคมี","การสื่อสาร","โภชนาการ"]
+const JOB_OUTPUT = [1,4,5,3,2,1]
+const TRAIN = ["ยิงโดนเป้าหมาย","ค้นตู้ใหม่","เดินทางด้วยเท้า","โจมตีประชิดโดน","ซ่อม สร้าง ชวนคน และผลิตของ"]
+const HABITS = ["นิ่งเมื่อเล็ง","ช่างสังเกต","ชอบวิ่ง","ซ้อมมวย","ชอบลงมือทำ"]
+const WEAK = ["มือสั่น","ใจร้อน","เหนื่อยง่าย","ไม่ชอบปะทะ","ไม่ถนัดงานช่าง"]
+const PATHS = [
+	[["แม่นปืน","เพิ่มระยะยิง"],["ยิงเร็ว","ลดช่วงรอยิง"],["ยิงยับยั้ง","ชะงักนานขึ้น"],["เจาะเกราะ","ยิงแรงขึ้น"]],
+	[["ค้นคล่อง","ใช้เวลาค้นน้อยลง"],["แยกชิ้น","ได้อะไหล่เพิ่ม"],["หาเสบียง","ได้อาหารเพิ่ม"],["ค้นยา","ได้ยาเพิ่ม"]],
+	[["เร่งฝีเท้า","วิ่งเร็วขึ้น"],["วิ่งระยะไกล","ประหยัดกำลัง"],["ฟื้นตัว","ฟื้นกำลังเร็วขึ้น"],["ทรหด","เพิ่มกำลังสูงสุด"]],
+	[["จู่โจม","โจมตีแรงขึ้น"],["ตั้งรับ","รับความเสียหายน้อยลง"],["สกัดกั้น","ทำให้ศัตรูชะงัก"],["ร่างกายเหล็ก","เพิ่มชีวิตสูงสุด"]]]
+# Each professional path needs a working facility. [name, facility, output]
+const TRADES = [
+	[["พืชอาหาร",1,"Food"],["สมุนไพร",1,"Medkit"]],
+	[["งานกลึง",4,"Parts"],["ช่างอาวุธ",2,"Rifle rounds"]],
+	[["เวชปฏิบัติ",0,"Medkit"],["เวชฟื้นฟู",0,"Recovery"]],
+	[["เคมีดินปืน",3,"Rifle rounds"],["เภสัชกรรม",5,"Medkit"]],
+	[["ประสานเสบียง",5,"Food"],["เครือข่ายช่าง",5,"Parts"]],
+	[["ถนอมอาหาร",1,"Food"],["อาหารฟื้นกำลัง",1,"Recovery"]]]
+const FACILITIES = ["เต็นท์พยาบาล","แปลงผัก","โรงช่าง","คลังอาวุธ","ลานรีไซเคิล","เสาวิทยุ"]
 const GOLD = Color("ffce83")
 const MINT = Color("93d7c4")
 const MUTED = Color("a9bdbe")
 var branches = [0,0,0,0,0]
+var mastery = [0.,0.,0.,0.,0.]
 var shown = false
 var page = 0
 var focus = 2
 
+func profession(bio):
+	return JOBS[bio.job]
+
+func disposition(bio):
+	return HABITS[bio.keen]+"  /  "+WEAK[bio.weak]
+
 func initial(bio):
 	var points = [0,0,0.,0,0]
 	points[[2,1,3,4,0,2][bio.perk]] = 16
-	points[(bio.face+1)%5] += 4
+	points[bio.keen] += 4
 	return points
 
 func seed_member(g):
@@ -28,48 +50,160 @@ func seed_member(g):
 	if not life.has("run"): life.run = (g.bio.face*7+g.id)%22
 	if not life.has("sense"): life.sense = (g.bio.face*11+7)%21
 	if not life.has("fight"): life.fight = (g.bio.face*5+g.id)%19
+	if not life.has("branches"): life.branches = [0,0,0,0,0]
+	if not life.has("mastery"): life.mastery = [0.,0.,0.,0.,0.]
 
-func award(w,i,points):
-	var previous = w.rank_of(w.xp[i])
-	w.xp[i] = minf(56,w.xp[i]+points)
-	var current = w.rank_of(w.xp[i])
-	if previous!=current:
-		w.notice = TITLES[i]+"  •  ระดับ %d"%current+("   เลือกสายที่ชุมชน" if current==7 else "")
-		w.notice_time = 3
+func paths_of(g):
+	return branches if g==null else g.life.branches
+
+func ranks_of(g):
+	return mastery if g==null else g.life.mastery
+
+func points_of(w,g,i):
+	return w.xp[i] if g==null else g.life[FIELDS[i]]
+
+func path(bio,i,slot):
+	if i==4: return slot
+	var first = (bio.roll+7*i+bio.perk)%4
+	return first if slot==0 else (first+1+(int(bio.roll/4)+i)%3)%4
+
+func strength(i,g=null):
+	return 0 if paths_of(g)[i]==0 else 1+mini(7,int(ranks_of(g)[i]/8))
+
+func effect(i,type,g=null):
+	return strength(i,g) if paths_of(g)[i]==type+1 else 0
+
+func max_hp(w,g=null):
+	return 100+3*w.rank_of(points_of(w,g,3))+5*effect(3,3,g)
+
+func max_energy(w,g=null):
+	return 100+4*w.rank_of(points_of(w,g,2))+6*effect(2,3,g)
+
+func award(w,i,points,g=null):
+	var bio = w.people[0] if g==null else g.bio
+	var specialized = paths_of(g)[i]>0
+	var old = ranks_of(g)[i] if specialized else points_of(w,g,i)
+	if old>=56: return
+	var rate = 1.35 if i==bio.keen else .75 if i==bio.weak else 1.
+	var added = minf(56.,old+points*rate)
+	if specialized: ranks_of(g)[i] = added
+	elif g==null: w.xp[i] = added
+	else: g.life[FIELDS[i]] = added
+	var n = w.rank_of(added)
+	if w.rank_of(old)==n or g!=null and not g.joined: return
+	var title = title_of(bio,i,paths_of(g)[i])
+	w.notice = bio.name+"  •  "+title+"  %d/7"%n+("   เลือกสายที่ชุมชน" if n==7 and not specialized else "")
+	w.notice_time = 3
+
+func choose(w,g,i,slot):
+	var selected = paths_of(g)
+	if selected[i]!=0 or points_of(w,g,i)<56 or (g!=null and not g.joined): return
+	var bio = w.people[0] if g==null else g.bio
+	selected[i] = path(bio,i,slot)+1
+	ranks_of(g)[i] = 0.
+	if w.auto_save: w.checkpoint()
+
+func title_of(bio,i,id):
+	if id==0: return TITLES[i] if i!=4 else profession(bio)
+	return PATHS[i][id-1][0] if i!=4 else TRADES[bio.job][id-1][0]
+
+func supplies(i,g=null):
+	var amount = effect(1,i,g)
+	return 0 if amount==0 else 1+int(amount>=5)+int(amount==8)
+
+func output_bonus(w,g=null):
+	var bio = w.people[0] if g==null else g.bio
+	var job = JOB_OUTPUT[bio.job]
+	if w.level(job)>0:
+		var rank = w.rank_of(points_of(w,g,4))
+		if rank>=3:
+			var extra = 1+int(rank==7)
+			match job:
+				1: w.meals += extra
+				2: w.reserve[0] += 3*extra
+				3: w.reserve[1] += 2*extra
+				4: w.parts += extra
+				5: w.kits += extra
+	var id = paths_of(g)[4]
+	if id==0: return
+	var trade = TRADES[bio.job][id-1]
+	if w.level(trade[1])==0: return
+	var amount = 1+int(strength(4,g)>=4)+int(strength(4,g)==8)
+	match trade[2]:
+		"Food": w.meals += amount
+		"Parts": w.parts += amount
+		"Medkit": w.kits += amount
+		"Rifle rounds": w.reserve[1] += 4*amount
+		"Recovery":
+			w.energy = minf(max_energy(w),w.energy+15*amount)
+			for person in w.members():
+				person.life.energy = minf(max_energy(w,person),person.life.energy+15*amount)
+
+func tick_base(w):
+	output_bonus(w)
+	if not w.forts[w.camp].levels.is_empty(): award(w,4,2)
+	for g in w.guards:
+		if not g.joined or g.hp<=0: continue
+		output_bonus(w,g)
+		if w.level(JOB_OUTPUT[g.bio.job])>0: award(w,4,2,g)
 
 func toggle_rect(w):
 	return Rect2(w.hud.size/2+Vector2(182,-308),Vector2(196,55))
 
 func row(w,i):
-	return Rect2(w.hud.size/2+Vector2(-126,-236+72*i),Vector2(666,66))
+	return Rect2(w.hud.size/2+Vector2(-126,-236+70*ORDER.find(i)),Vector2(666,65))
 
 func select_rect(w,i):
-	return Rect2(w.hud.size/2+Vector2(-130+342*i,218),Vector2(330,62))
+	return Rect2(w.hud.size/2+Vector2(-130+342*i,209),Vector2(330,83))
 
 func change_rect(w,i):
-	return Rect2(w.hud.size/2+Vector2(-542+198*i,217),Vector2(180,62))
+	return Rect2(w.hud.size/2+Vector2(-542+198*i,232),Vector2(180,60))
+
+func view_rect(w,i):
+	return Rect2(w.hud.size/2+Vector2(-542+[0,94,292][i],-31),Vector2([84,188,84][i],45))
 
 func handle(w,e,key,tap):
 	if key==KEY_K or (tap and toggle_rect(w).has_point(e.position)):
 		shown = not shown
 		page = 0
+		if shown: w.fitting.reset(w,null)
+		else: w.fitting.clear()
 		w.hud.queue_redraw()
 		return true
 	if not shown: return false
+	var roster = w.members()
+	var g = null if page==0 else roster[page-1]
+	for i in 3:
+		if key==[KEY_A,KEY_V,KEY_D][i] or tap and view_rect(w,i).has_point(e.position):
+			w.fitting.turn_view(i-1)
 	for i in 2:
 		if key==[KEY_LEFT,KEY_RIGHT][i] or (tap and change_rect(w,i).has_point(e.position)):
-			page = posmod(page+2*i-1,w.members().size()+1)
-		elif page==0 and branches[focus]==0 and w.rank_of(w.xp[focus])==7 and (key==[KEY_Q,KEY_E][i] or tap and select_rect(w,i).has_point(e.position)):
-			branches[focus] = i+1
-			if w.auto_save: w.checkpoint()
+			page = posmod(page+2*i-1,roster.size()+1)
+			w.fitting.reset(w,null if page==0 else roster[page-1])
+		elif key==[KEY_Q,KEY_E][i] or tap and select_rect(w,i).has_point(e.position):
+			choose(w,g,focus,i)
 	for i in 5:
-		if key==KEY_1+i or (tap and row(w,i).has_point(e.position)): focus = i
+		if key==KEY_1+i or (tap and row(w,ORDER[i]).has_point(e.position)): focus = ORDER[i]
 	w.hud.queue_redraw()
 	return true
 
 func bonus(i,n,own):
-	var effects = ["ยิงเร็วขึ้น %d%%"%roundi(4.5*n),"ค้นเร็วขึ้น %d%%"%roundi(6.5*n),"ใช้กำลังลดลง %d%%"%(7*n),"ประหยัดแรง %d%%"%(6*n),"ผลิตเร็วขึ้น %d%%"%(4*n)] if own else ["ยิงเร็วขึ้น %d%%"%(5*n),"ค้นเร็วขึ้น %d%%"%(6*n),"วิ่งเร็วขึ้น %d%%"%(2*n),"สวนกลับเร็วขึ้น %d%%"%(5*n),"ทำงานเร็วขึ้น %d%%"%roundi(6.5*n)]
+	var effects = ["ลดช่วงยิง %d%%"%roundi(4.5*n),"ลดเวลาค้น %d%%"%roundi(6.5*n),"กำลัง +%d"%(4*n),"ชีวิต +%d"%(3*n),"เร่งผลิต %d%%"%(4*n)] if own else ["ลดช่วงยิง %d%%"%(5*n),"ลดเวลาค้น %d%%"%(6*n),"กำลัง +%d"%(4*n),"ชีวิต +%d"%(3*n),"งานเร็วขึ้น %d%%"%roundi(6.5*n)]
 	return effects[i]
+
+func describe(bio,i,id,tier):
+	if i==4:
+		var t = TRADES[bio.job][id]
+		var qty = 1+int(tier>=4)+int(tier==8)
+		var product = {"Food":"อาหาร +%d"%qty,"Medkit":"ยา +%d"%qty,"Rifle rounds":"กระสุนยาว +%d"%(qty*4),"Parts":"อะไหล่ +%d"%qty,"Recovery":"กำลังทีม +%d"%(15*qty)}
+		return FACILITIES[t[1]]+" • "+product[t[2]]
+	var amount = 1+int(tier>=5)+int(tier==8)
+	var details = [
+		["ระยะยิง +%.1f ม."%(tier*.75),"ลดช่วงยิง %d%%"%(tier*4),"ชะงัก +%.2f วิ."%(tier*.06),"พลังยิง +%d"%(1+int(tier==8))],
+		["ลดเวลาค้น %d%%"%(tier*4),"อะไหล่ +%d"%amount,"อาหาร +%d"%amount,"ยา +%d"%amount],
+		["เร็วขึ้น %d%%"%(tier*2),"ประหยัดแรง %d%%"%(tier*10),"ฟื้นแรงเร็วขึ้น %d%%"%(tier*10),"กำลังสูงสุด +%d"%(tier*6)],
+		["พลังโจมตี +%d"%(1+int(tier==8)),"ลดบาดเจ็บ %d"%(1+int(tier/3)),"ชะงัก +%.2f วิ."%(tier*.075),"ชีวิตสูงสุด +%d"%(tier*5)]]
+	return details[i][id]
 
 func draw(w):
 	var p = w.hud.size*.5
@@ -79,43 +213,96 @@ func draw(w):
 	var g = null if own else roster[page-1]
 	var bio = w.people[0] if own else g.bio
 	var life = {} if own else g.life
-	var values = w.xp if own else [life.shots,life.sense,life.run,life.fight,life.work]
 	var stats = [w.hp,w.energy,w.food,w.protection()] if own else [g.hp,life.energy,life.food,life.mood]
+	var limits = [max_hp(w,g),max_energy(w,g),100,3 if own else 100]
 	w.label_at(p+Vector2(-540,-271),"แฟ้มผู้รอดชีวิต   /   %d จาก %d"%[page+1,roster.size()+1],25,GOLD)
-	w.tailor.cast.picture(ui,bio.face,Rect2(p+Vector2(-540,-232),Vector2(374,202)))
-	w.label_at(p+Vector2(-540,7),bio.name+"   /   "+(w.journey.VOCATIONS[bio.perk] if own else w.ROLES[g.id]),24,Color.WHITE)
-	w.label_at(p+Vector2(-540,40)," • ".join(w.HERO_TALENTS[bio.perk]) if own else w.TRAITS[bio.perk],18,MINT)
+	w.fitting.paint(w,bio,Rect2(p+Vector2(-542,-236),Vector2(222,199)))
+	w.tailor.cast.picture(ui,bio.face,Rect2(p+Vector2(-315,-236),Vector2(150,149)))
+	w.label_at(p+Vector2(-305,-53),"%d ซม. • "%roundi(177*bio.height)+w.tailor.cast.FRAME[bio.face],16,MUTED)
+	for i in 3: w.chip(view_rect(w,i),["‹ A","ใบหน้า [V]" if w.fitting.full else "เต็มตัว [V]","D ›"][i])
+	w.label_at(p+Vector2(-540,46),bio.name+"   /   "+(w.journey.VOCATIONS[bio.perk] if own else w.ROLES[g.id]),21,Color.WHITE)
+	w.label_at(p+Vector2(-540,73)," • ".join(w.HERO_TALENTS[bio.perk]) if own else w.TRAITS[bio.perk],16,MINT)
+	w.label_at(p+Vector2(-540,100),HABITS[bio.keen]+" +35%   •   "+WEAK[bio.weak]+" -25%  ค่าฝึก",15,GOLD)
 	for i in 4:
-		var at = p+Vector2(-540,87+i*32)
-		w.label_at(at,["ชีวิต","กำลัง","ความอิ่ม","เกราะ" if own else "ขวัญ"][i],18,MUTED)
-		var v = stats[i]
-		var origin = at+Vector2(105,-11)
-		ui.draw_rect(Rect2(origin,Vector2(207,8)),Color("38494b"))
-		ui.draw_rect(Rect2(origin,Vector2(207*clampf(v/(3. if i==3 and own else 100.),0,1),8)),[Color("e77d65"),GOLD,MINT,Color("99b5d4")][i])
-		w.label_at(at+Vector2(329,0),str(int(v)),17,Color.WHITE)
+		var at = p+Vector2(-540,131+i*28)
+		w.label_at(at,["ชีวิต","กำลัง","ความอิ่ม","เกราะ" if own else "ขวัญ"][i],16,MUTED)
+		var origin = at+Vector2(87,-10)
+		ui.draw_rect(Rect2(origin,Vector2(180,7)),Color("38494b"))
+		ui.draw_rect(Rect2(origin,Vector2(180*clampf(float(stats[i])/limits[i],0,1),7)),[Color("e77d65"),GOLD,MINT,Color("99b5d4")][i])
+		w.label_at(at+Vector2(283,0),"%d / %d"%[int(stats[i]),limits[i]],16,Color.WHITE)
 	for i in 2: w.chip(change_rect(w,i),["ก่อนหน้า  [←]","ถัดไป  [→]"][i])
-	for i in 5:
+	for i in ORDER:
 		var box = row(w,i)
-		var a = box.position+Vector2(17,30)
-		var n = w.rank_of(values[i])
+		var a = box.position+Vector2(17,28)
+		var selected = paths_of(g)[i]
+		var value = ranks_of(g)[i] if selected else points_of(w,g,i)
+		var n = w.rank_of(value)
 		ui.draw_rect(box,Color("29423f" if focus==i else "1b3034"))
-		var title = TITLES[i] if i<4 else ("ชุมชน • "+JOBS[bio.perk] if own else "ชุมชน • "+w.ROLES[g.id])
-		w.label_at(a,str(i+1)+"   "+title,19,Color.WHITE)
-		w.label_at(a+Vector2(254,0),"%d / 7"%n,18,GOLD)
-		w.label_at(a+Vector2(416,0),bonus(i,n,own),18,MINT)
+		var title = title_of(bio,i,selected)
+		w.label_at(a,str(ORDER.find(i)+1)+"   "+title,19,GOLD if selected else Color.WHITE)
+		w.label_at(a+Vector2(221,0),"%d / 7"%n,17,GOLD)
+		var info = describe(bio,i,selected-1,n+1) if selected else "เลือกสายได้แล้ว" if n==7 else bonus(i,n,own)
+		w.label_at(a+Vector2(360,0),info,17,MINT)
 		for j in 7:
 			var origin = a+Vector2(j*91,14)
-			ui.draw_rect(Rect2(origin,Vector2(86,6)),Color("43575a"))
-			ui.draw_rect(Rect2(origin,Vector2(86*clampf(values[i]/8.-j,0.,1.),6)),GOLD if own and branches[i] else MINT)
-	var pt = p+Vector2(-123,164)
-	var action = TRAIN[focus] if own else ["ยิงโดน","ค้นบ้าน","เดินทาง","สวนกลับเมื่อกระสุนหมด","ทำงานที่ฐาน"][focus]
-	var maxed = values[focus]>=56
-	w.label_at(pt,TITLES[focus]+"  /  "+action+("   •   เต็มระดับ" if maxed else "   •   %d / 8"%int(fmod(values[focus],8))),18,MUTED)
-	if own and branches[focus]:
-		w.label_at(pt+Vector2(0,81),"สายที่เลือก   /   "+BRANCH[focus][branches[focus]-1],21,GOLD)
-	elif own and maxed:
-		w.label_at(pt+Vector2(0,38),"เลือกสายถาวรหนึ่งสาย",17,GOLD)
-		for i in 2: w.chip(select_rect(w,i),["[Q] ","[E] "][i]+BRANCH[focus][i])
+			ui.draw_rect(Rect2(origin,Vector2(86,7)),Color("43575a"))
+			ui.draw_rect(Rect2(origin,Vector2(86*clampf(value/8.-j,0.,1.),7)),GOLD if selected else MINT)
+	var pt = p+Vector2(-123,146)
+	var action = TRAIN[focus] if own else ["ยิงโดน","ค้นบ้าน","เดินทาง","สวนกลับเมื่อกระสุนหมด","ทำงานและผลิตของ"][focus]
+	var choice = paths_of(g)[focus]
+	var base = points_of(w,g,focus)
+	var title = title_of(bio,focus,0)
+	var rate = "   •   ฝึกเร็วขึ้น 35%" if focus==bio.keen else "   •   ฝึกช้าลง 25%" if focus==bio.weak else ""
+	w.label_at(pt,title+"   /   "+action+rate,17,MUTED)
+	if choice:
+		w.label_at(pt+Vector2(0,46),title_of(bio,focus,choice)+"   •   "+describe(bio,focus,choice-1,strength(focus,g)),21,GOLD)
+		w.label_at(pt+Vector2(0,85),"คงผลระดับเดิม   •   "+bonus(focus,7,own)+"   /   "+("ฝึกเต็มแล้ว" if strength(focus,g)==8 else "ฝึกต่อเพื่อเพิ่มความชำนาญ"),17,MINT)
+		if focus==0 or focus==3:
+			w.label_at(pt+Vector2(0,124),"ระดับเชี่ยวชาญ 7   •   "+("ยิงทะลุไปโดนศัตรูตัวถัดไป" if focus==0 else "โจมตีแล้วศัตรูรอบเป้าหมายชะงัก"),17,GOLD)
 	else:
-		w.label_at(pt+Vector2(0,55),"ระดับ 7 เลือกสายได้หนึ่งครั้ง" if own else "พัฒนาตามกิจกรรมของสมาชิก",19,GOLD)
-		w.label_at(pt+Vector2(0,95),"แตะแถวทักษะหรือกด 1–5 เพื่อดูวิธีฝึก",17,MUTED)
+		var prompt = "เลือกถาวร 1 สาย แล้วฝึกต่ออีก 7 ระดับ" if base>=56 else "ฝึกถึงระดับ 7 เพื่อเลือกสาย"
+		if focus==4: prompt += "   •   ระดับ 3 และ 7 เพิ่มผลผลิต"+FACILITIES[JOB_OUTPUT[bio.job]]
+		w.label_at(pt+Vector2(0,38),prompt,16,GOLD)
+		for i in 2:
+			var id = path(bio,focus,i)
+			var r = select_rect(w,i)
+			ui.draw_rect(r,Color("254740" if base>=56 else "192b30"))
+			ui.draw_rect(r,GOLD if base>=56 else Color("37494b"),false,1.4)
+			w.label_at(r.position+Vector2(17,33),(["[Q]  ","[E]  "][i] if base>=56 else "")+title_of(bio,focus,id+1),20,GOLD if base>=56 else MUTED)
+			w.label_at(r.position+Vector2(17,63),describe(bio,focus,id,1),17,MINT)
+
+func hit_bonus(i,g=null):
+	var power = effect(i,3 if i==0 else 0,g)
+	return int(power>0)+int(power==8)
+
+func block_hit(g=null):
+	var power = effect(3,1,g)
+	return int(power>0)+int(power/3)
+
+func scavenge(items,g=null):
+	for id in [1,2,3]:
+		var num = supplies(id,g)
+		if num>0:
+			var item = ["","Parts","Food","Medkit"][id]
+			items[item] = items.get(item,0)+num
+
+# At full combat mastery an attack can affect adjacent enemies as well.
+# A second target must share a clear path with the initial impact.
+func follow_through(w,g,primary,origin,ranged):
+	var skill = 0 if ranged else 3
+	if strength(skill,g)<8: return
+	var dir = origin.direction_to(primary.p)
+	for enemy in w.enemies.duplicate():
+		if enemy==primary or enemy.hp<=0: continue
+		var delta = enemy.p-primary.p
+		if ranged:
+			if delta.dot(dir)<=0 or delta.length()>3. or absf(delta.cross(dir))>.34: continue
+		elif delta.length()>1.6 or origin.distance_to(enemy.p)>2.4: continue
+		if not w.clear_line(primary.p,enemy.p) or not w.clear_line(origin,enemy.p): continue
+		enemy.stagger = maxf(enemy.get("stagger",0.),.75)
+		if ranged:
+			enemy.hp -= 1
+			if enemy.hp<=0:
+				w.collapse(enemy.body,dir)
+				w.enemies.erase(enemy)
+			break

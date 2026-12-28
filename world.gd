@@ -39,18 +39,18 @@ func block(parent,p,s,color):
 var loadout = preload("res://loadout.gd").new()
 var tailor = preload("res://tailor.gd").new()
 
-func actor(p,ally,id=-1):
+var fitting = preload("res://fitting.gd").new()
+
+func actor(p,ally,id=-1,profile=null,parent=null):
 	var n = Node3D.new()
-	add_child(n)
+	(self if parent==null else parent).add_child(n)
 	n.position = pos(p)
-	var jacket = people[id].coat if ally else ["7e4031","493930","5b6548","815337"].pick_random()
-	var face_id = people[id].face if ally else posmod(roundi(p.x+7*p.y),12)
+	if ally and profile==null: profile = people[id]
+	var jacket = profile.coat if ally else ["7e4031","493930","5b6548","815337"].pick_random()
+	var face_id = profile.face if ally else posmod(roundi(p.x+7*p.y),12)
 	var skin = tailor.cast.SKIN[face_id] if ally else "898671"
-	tailor.outfit(n,jacket,skin,ally,id,people[id].look if ally else 0,face_id)
-	n.scale.x = tailor.cast.BUILD[face_id]
-	n.scale.z = .94
+	tailor.outfit(n,jacket,skin,ally,id,profile.look if ally else 0,face_id)
 	if ally:
-		n.scale.y = people[id].height
 		n.set_meta("survivor_id",id)
 		loadout.arm(self,n)
 	else:
@@ -136,6 +136,8 @@ func _ready():
 
 func begin_world(resume):
 	xp = skills.initial(people[0])
+	hp = skills.max_hp(self)
+	energy = skills.max_energy(self)
 	player = origins[0]
 	RESCUE = origins[4]
 	hero = actor(player,true,0)
@@ -356,7 +358,7 @@ func fire(direction):
 	if rounds[int(rifle)]<=0:
 		reload_gun()
 		return
-	var distance = 14.0 if rifle else 10.0
+	var distance = (14.0 if rifle else 10.0)+.75*skills.effect(0,0)
 	var victim = null
 	for enemy in enemies:
 		var delta_p = enemy.p-player
@@ -376,8 +378,9 @@ func fire(direction):
 	if victim:
 		skills.award(self,0,1)
 		direction = player.direction_to(victim.p)
-		victim.stagger = .13
-		victim.hp -= (2 if rifle else 1)+int(skills.branches[0]==1)
+		victim.stagger = .13+.06*skills.effect(0,2)
+		skills.follow_through(self,null,victim,player,true)
+		victim.hp -= (2 if rifle else 1)+skills.hit_bonus(0)
 		if victim.hp<=0:
 			collapse(victim.body,direction)
 			enemies.erase(victim)
@@ -392,7 +395,7 @@ func fire(direction):
 	trace = player+direction*distance
 	rounds[int(rifle)] -= 1
 	beam = .075
-	cooldown = (.16 if rifle else .29)*(1.0-.045*rank_of(xp[0]))
+	cooldown = (.16 if rifle else .29)*(1.0-.045*rank_of(xp[0]))*(1.-.04*skills.effect(0,1))
 	aim_time = .72
 	combat_pose(hero,true,0)
 	blast(hero,trace,victim!=null,rifle)
@@ -484,12 +487,12 @@ func _physics_process(dt):
 			if prey==null:
 				if grace<=0 and result=="":
 					searching = null
-					hp -= 4 if driving else maxi(1,10-protection()-(2 if talent(3) else 0)-3*int(skills.branches[3]==2))
+					hp -= 4 if driving else maxi(1,10-protection()-(2 if talent(3) else 0)-skills.block_hit())
 					grace = .75
 					if hp<=0: result = "SIGNAL LOST"
 				continue
 			if prey.hit<=0:
-				prey.hp -= 10 if prey.bio.perk==2 else 15
+				prey.hp -= (10 if prey.bio.perk==2 else 15)-skills.block_hit(prey)
 				prey.hit = .9
 				if prey.hp<=0:
 					prey.body.visible = false
@@ -548,7 +551,7 @@ func draw_hud():
 	hud.draw_rect(Rect2(24,22,265,80),ink)
 	label_at(Vector2(34,57),people[0].name+"   •   ชีวิต %d"%hp,20,Color.WHITE)
 	hud.draw_rect(Rect2(42,73,226,10),Color("354448"))
-	hud.draw_rect(Rect2(42,73,2.26*hp,10),mint if grace<.5 else Color.SALMON)
+	hud.draw_rect(Rect2(42,73,226.*maxf(0,hp)/skills.max_hp(self),10),mint if grace<.5 else Color.SALMON)
 	hud.draw_rect(Rect2(hud.size.x-302,22,278,64),ink)
 	label_at(Vector2(hud.size.x-279,63),("ค้นหาฐาน" if camp==HOME else "ฐาน  /  "+shelters[camp]) if relay_online else "กลับสถานีสื่อสาร" if boxes.is_empty() else "แบตเตอรี่   %d / 3"%(3-boxes.size()),24,tint)
 	for left in [true,false]:
@@ -656,17 +659,17 @@ func install_clinic():
 
 func aid(dt):
 	heal_timer -= dt
-	if heal_timer<=0 and hp<100 and (level(0)>0 or clinic or medic.visible):
+	if heal_timer<=0 and hp<skills.max_hp(self) and (level(0)>0 or clinic or medic.visible):
 		if (level(0)>0 or clinic or (stationed and medic.visible and guards[3].p.distance_to(camp)<5)) and player.distance_to(camp)<3:
-			hp = min(100,hp+10)
+			hp = min(skills.max_hp(self),hp+10)
 			heal_timer = .6 / max(1,output(0))
 		elif recruited and medic.visible and not driving and medic.position.distance_to(hero.position)<3 and clear_line(player,guards[3].p):
-			hp = min(100,hp+5)
+			hp = min(skills.max_hp(self),hp+5)
 			heal_timer = 3
 
 func use_kit():
-	if kits>0 and hp<100:
-		hp = min(100,hp+40)
+	if kits>0 and hp<skills.max_hp(self):
+		hp = min(skills.max_hp(self),hp+40)
 		kits -= 1
 
 func toggle_pack():
@@ -814,7 +817,7 @@ func checkpoint():
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery],run_seed]
 	save_timer = 15.0
 	save_status = "SAVE FAILED"
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
@@ -873,6 +876,7 @@ func restore(state):
 		xp = state[24][4]
 		while xp.size()<5: xp.append(0)
 		if state[24].size()>10: skills.branches = state[24][10]
+		if state[24].size()>11: skills.mastery = state[24][11]
 		owned = state[24][5]
 		selected = state[24][6]
 		preferred = state[24][7]
@@ -1016,7 +1020,7 @@ var walking = Vector2.ZERO
 func move_member(g,d):
 	var old = g.p
 	g.p = move_actor(old,d,g.body)
-	g.life.run = minf(56,g.life.run+old.distance_to(g.p)*.056)
+	skills.award(self,2,old.distance_to(g.p)*.056,g)
 
 func make_way(g,dt):
 	if driving or walking.length_squared()<.01 or g.active or g.need=="med": return false
@@ -1065,16 +1069,15 @@ func travel(axis,dt):
 			if g.in_car: g.p = player
 	else:
 		if axis.length()<=.1 and swing_time<=0:
-			energy = minf(100,energy+dt*(15 if player.distance_to(camp)<3 else 7)*(1.4 if talent(5) else 1.0))
+			energy = minf(skills.max_energy(self),energy+dt*(15 if player.distance_to(camp)<3 else 7)*(1.4 if talent(5) else 1.0)*(1.+.1*skills.effect(2,2)))
 		var speed = (5.0 if energy>10 and food>0 else 3.1)*(1.16 if talent(0) else 1.0)
-		if skills.branches[2]==1: speed *= 1.12
+		speed *= 1.+.02*skills.effect(2,0)
 		var before = player
 		player = move_actor(player,axis*dt*speed)
 		var meters = before.distance_to(player)
 		if meters>.001:
 			skills.award(self,2,meters*.056)
-			if skills.branches[2]!=2:
-				energy = maxf(0,energy-dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2])))
+			energy = maxf(0,energy-(1.-.1*skills.effect(2,1))*dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2])))
 		stride(hero,dt,axis.length() if meters>.001 else 0.)
 
 func road_clear(point):
@@ -1084,7 +1087,7 @@ func eat():
 	if meals>0 and food<100:
 		meals -= 1
 		food = minf(100,food+45)
-		energy = minf(100,energy+20)
+		energy = minf(skills.max_energy(self),energy+20)
 
 func assign_medic():
 	if not recruited or driving or player.distance_to(camp)>2.5 or guards[3].p.distance_to(player)>4: return
@@ -1438,7 +1441,7 @@ func defend(dt):
 			if g.down>0:
 				g.body.visible = false
 				continue
-			g.hp = 100
+			g.hp = skills.max_hp(self,g)
 			g.body.visible = true
 			var recovery = free_place(camp if g.order=="base" and camp!=HOME else g.watch if g.joined else g.home,g.body)
 			if recovery==null:
@@ -1451,7 +1454,7 @@ func defend(dt):
 			g.ammo = 12
 
 		var foe = null
-		var reach = 9.6 if g.bio.perk==4 else 6.8
+		var reach = (9.6 if g.bio.perk==4 else 6.8)+.75*skills.effect(0,0,g)
 		for e in enemies:
 			var d = e.p.distance_to(g.p)
 			if d<reach and clear_line(g.p,e.p):
@@ -1472,10 +1475,11 @@ func defend(dt):
 			g.body.rotation.y = atan2(g.p.x-foe.p.x,g.p.y-foe.p.y)
 			if g.fire<=0:
 				g.fire = .85*(1.-.05*rank_of(g.life.fight))
-				g.life.fight = mini(56,g.life.fight+1)
+				skills.award(self,3,1,g)
 				g.punch = .22
-				foe.hp -= 1
-				foe.stagger = .25
+				skills.follow_through(self,g,foe,g.p,false)
+				foe.hp -= 1+skills.hit_bonus(3,g)
+				foe.stagger = .25+.075*skills.effect(3,2,g)
 				if foe.hp<=0:
 					collapse(foe.body,g.p.direction_to(foe.p))
 					enemies.erase(foe)
@@ -1493,13 +1497,15 @@ func defend(dt):
 			g.body.rotation.y = atan2(-aim.x,-aim.y)
 			if g.fire<=0:
 				g.fire = (.84 if g.body!=medic else 1.25)*(1.0-.05*rank_of(g.life.shots))*(.72 if g.bio.perk==0 else 1.0)
-				g.life.shots = mini(56,g.life.shots+1)
+				g.fire *= 1.-.04*skills.effect(0,1,g)
+				skills.award(self,0,1,g)
 				g.beam = .115
 				g.aim = foe.p
 				if g.body!=medic: g.ammo -= 1
 				blast(g.body,foe.p,true,true)
-				foe.stagger = .1
-				foe.hp -= 2 if g.bio.perk==8 and reach<3.5 else 1
+				foe.stagger = .1+.06*skills.effect(0,2,g)
+				skills.follow_through(self,g,foe,g.p,true)
+				foe.hp -= (2 if g.bio.perk==8 and reach<3.5 else 1)+skills.hit_bonus(0,g)
 				if foe.hp<=0:
 					collapse(foe.body,aim)
 					enemies.erase(foe)
@@ -1552,7 +1558,7 @@ func loot_save():
 func begin_search(p):
 	searching = p
 	elapsed = 0
-	duration = {"DRAWERS":1.5,"POWER BANK":2.5,"GUN LOCKER":3.0}.get(caches[p].kind,2.0)*(1.0-.065*rank_of(xp[1]))*(.74 if talent(1) else 1.0)*(.75 if skills.branches[1]==1 else 1.)
+	duration = {"DRAWERS":1.5,"POWER BANK":2.5,"GUN LOCKER":3.0}.get(caches[p].kind,2.0)*(1.0-.065*rank_of(xp[1]))*(.74 if talent(1) else 1.0)*(1.-.04*skills.effect(1,0))
 	if caches[p].seen: advance_search(duration)
 
 func advance_search(dt):
@@ -1567,7 +1573,7 @@ func advance_search(dt):
 	searching = null
 	if not caches[opened].seen:
 		skills.award(self,1,1)
-		if skills.branches[1]==2: caches[opened].items.Parts = caches[opened].items.get("Parts",0)+1
+		skills.scavenge(caches[opened].items)
 		open_drawer(opened)
 		caches[opened].seen = true
 	fingers.clear()
@@ -1748,23 +1754,26 @@ func survive(g,dt):
 	if g.p.distance_to(target)<.56:
 		if g.goal==refuge:
 			g.task = "REST"
-			g.hp = minf(100,g.hp+dt*12)
+			g.hp = minf(skills.max_hp(self,g),g.hp+dt*12)
 			g.ammo = 12
 			if g.joined and g.stock>0:
 				meals += 1
-				parts += maxi(0,g.stock-1)
+				parts += maxi(0,g.stock-1)+g.stock*skills.supplies(1,g)
+				meals += g.stock*skills.supplies(2,g)
+				kits += g.stock*skills.supplies(3,g)
+				skills.award(self,4,g.stock,g)
 				notice = g.title+" ส่งเสบียงแล้ว"
 				notice_time = 2.5
 			g.stock = 0
-			if g.hp<99: return
+			if g.hp<skills.max_hp(self,g)-1: return
 		else:
 			g.task = "SEARCH"
 			g.body.rotation.y = PI/2
 			bend_arm(g.body,1,Vector3(.298,1.085,-.247),Vector3(.135,1.137,-.53+.127*sin(g.wait*7)))
 		g.wait += dt
-		if g.wait>=2.4*(1.-.06*rank_of(g.life.sense)):
+		if g.wait>=2.4*(1.-.06*rank_of(g.life.sense))*(1.-.04*skills.effect(1,0,g)):
 			if g.goal!=refuge:
-				g.life.sense = mini(56,g.life.sense+1)
+				skills.award(self,1,1,g)
 				g.stock += 1
 				g.visited.append(g.goal)
 			g.goal = null
@@ -2437,8 +2446,7 @@ func production(dt):
 	supply_time += dt*(1.+.04*rank_of(xp[4]))
 	if supply_time<90: return
 	supply_time -= 90
-	if skills.branches[4]==1: meals += 2
-	if skills.branches[4]==2: kits += 1
+	skills.tick_base(self)
 	meals += output(1)
 	reserve[0] += output(2)
 	reserve[1] += output(3)
@@ -2598,7 +2606,7 @@ func fort_input(e):
 	else:
 		managing = false
 		if i==6:
-			energy = 100
+			energy = skills.max_energy(self)
 			if auto_save: checkpoint()
 	hud.queue_redraw()
 
@@ -2898,7 +2906,7 @@ func draw_bag():
 		var value = [hp,energy,food,protection()*10][j]
 		label_at(q,["ชีวิต","กำลัง","อาหาร","เกราะ"][j],19,plain)
 		hud.draw_rect(Rect2(q+Vector2(70,-14),Vector2(131,11)),Color("33403f"))
-		hud.draw_rect(Rect2(q+Vector2(70,-14),Vector2(1.31*value,11)),[Color("d26958"),mint,gold,Color("87b2dd")][j])
+		hud.draw_rect(Rect2(q+Vector2(70,-14),Vector2(131.*value/[skills.max_hp(self),skills.max_energy(self),100,100][j],11)),[Color("d26958"),mint,gold,Color("87b2dd")][j])
 		label_at(q+Vector2(211,0),str(int(value)),18,plain)
 	var chosen = slot_key(selection)
 	if chosen!="":
@@ -2938,6 +2946,7 @@ func init_member(g,id):
 	g.life.shots = g.bio.shots
 	g.life.work = g.bio.work
 	skills.seed_member(g)
+	if g.hp==100: g.hp = skills.max_hp(self,g)
 	g.life.mood = g.bio.mood
 	g.active = false
 	g.route = PackedVector2Array()
@@ -3181,7 +3190,7 @@ func routine(g,dt):
 		if g.p.distance_to(camp)>17 and (g.id>=4 or g.goal==camp or s.preference>=0 or g.hp<84 or s.energy<=30):
 			begin_shift(g,8)
 		elif g.id<3 and g.goal!=camp and g.hp>=84 and s.energy>30 and g.ammo>3 and s.preference<0:
-			s.energy = maxf(0,s.energy-dt*.75*(.55 if g.bio.perk==3 else 1.0))
+			s.energy = maxf(0,s.energy-dt*.75*(.55 if g.bio.perk==3 else 1.0)*(1.-.1*skills.effect(2,1,g)))
 			s.food = maxf(0,s.food-dt*.28)
 			return false
 		else: begin_shift(g,choose_job(g))
@@ -3204,17 +3213,19 @@ func routine(g,dt):
 	if k==0 and g.body==medic and g.hp>=84: g.task = "เตรียมยา"
 	s.food = maxf(0,s.food-dt*.52)
 	var resting = k in [0,6,7]
-	s.energy = clampf(s.energy+dt*(6.7 if k==6 else 1.1 if resting else -1.43*(.55 if g.bio.perk==3 else 1.0)),0,100)
+	var gain = (6.7 if k==6 else 1.1)*(1.+.1*skills.effect(2,2,g))
+	var drain = 1.43*(.55 if g.bio.perk==3 else 1.)*(1.-.1*skills.effect(2,1,g))
+	s.energy = clampf(s.energy+dt*(gain if resting else -drain),0,skills.max_energy(self,g))
 	s.mood = clampf(s.mood+dt*(-1.6 if g.hp<45 or s.food<25 else 1.25 if resting else -.18),0,100)
-	if k==0: g.hp = minf(100,g.hp+dt*(5+output(0))*(1.6 if g.bio.perk==7 else 1.0))
-	if k==6: g.hp = minf(100,g.hp+dt*(3.0 if g.bio.perk==7 else 1.8))
-	if g.bio.perk==7 and k==6: s.energy = minf(100,s.energy+dt*3.5)
+	if k==0: g.hp = minf(skills.max_hp(self,g),g.hp+dt*(5+output(0))*(1.6 if g.bio.perk==7 else 1.0))
+	if k==6: g.hp = minf(skills.max_hp(self,g),g.hp+dt*(3.0 if g.bio.perk==7 else 1.8))
+	if g.bio.perk==7 and k==6: s.energy = minf(skills.max_energy(self,g),s.energy+dt*3.5)
 	if k==7: s.food = minf(100,s.food+dt*11.0)
 	s.time += dt*(1.0 if resting else (.78+s.mood*.003+rank_of(s.work)*.065)*(1.35 if g.bio.perk==5 else 1.0))
 	animate_duty(g)
 	if s.time>=shift_length(g):
 		if k in [1,2,3,4,5]:
-			s.work = mini(56,s.work+1)
+			skills.award(self,4,4 if k==skills.JOB_OUTPUT[g.bio.job] else 2,g)
 			var amount = 1+int(rank_of(s.work)>=3)+int(g.bio.perk==6)
 			match k:
 				1: meals += amount
@@ -3226,7 +3237,7 @@ func routine(g,dt):
 				notice = thai(g.title)+" • "+EFFECT[k]+" +"+str(amount*([1,1,3,2,1,1][k]))
 				notice_time = 1.8
 		elif k==0 and g.body==medic:
-			s.work = mini(56,s.work+1)
+			skills.award(self,4,4 if k==skills.JOB_OUTPUT[g.bio.job] else 2,g)
 			kits += 1
 		if k==s.preference and k in [6,7,8]: s.preference = -1
 		end_shift(g)
@@ -3322,17 +3333,11 @@ func animate_duty(g):
 	g.tool.rotation.x = .94+.18*swing if k==1 else .23*swing if k==2 else 0.0
 	for side in 2:
 		var sign_x = -1 if side==0 else 1
-		var shoulder = Vector3(.253*sign_x,1.39,-.016)
+		var shoulder = Vector3(.248*sign_x*body.get_meta("shape")[1],1.39,-.01)
 		var wrist = hand+Vector3(.11*sign_x,.045*sign_x,0)
 		if k==5 and side==0: wrist = Vector3(-.18,1.02,-.25)
 		var elbow = shoulder.lerp(wrist,.5)+Vector3(.084*sign_x,-.13,.044)
-		for part in 2:
-			var limb = g.arms[3*side+part]
-			var a = elbow if part else shoulder
-			var b = wrist if part else elbow
-			limb.position = (a+b)*.5
-			limb.basis = Basis(Quaternion(Vector3.BACK,a.direction_to(b)))*Basis.from_scale(Vector3(.144,.154,a.distance_to(b)+.08))
-		g.arms[3*side+2].position = wrist
+		bend_arm(body,side,elbow,wrist)
 
 func team_button():
 	return Rect2(hud.size.x-495,22,177,64)
@@ -3347,6 +3352,7 @@ func team_input(e):
 	if key==KEY_C or (not team_open and tap and team_button().has_point(e.position)) or (team_open and (key==KEY_ESCAPE or tap and Rect2(hud.size/2+Vector2(400,-308),Vector2(150,55)).has_point(e.position))):
 		team_open = not team_open
 		skills.shown = false
+		fitting.clear()
 		fingers.clear()
 		shooting = false
 		hud.queue_redraw()
@@ -3384,9 +3390,9 @@ func draw_team():
 	var gift = HERO_TALENTS[people[0].perk]
 	label_at(p+Vector2(-541,-224),people[0].name+"   •   "+gift[0]+"   /   "+gift[1],20,mint)
 	for i in 5:
-		var left = p+Vector2(-543+i*219,-185)
-		var rank = rank_of(xp[i])
-		label_at(left,skills.TITLES[i]+"   %d / 7"%rank,18,Color.WHITE)
+		var left = p+Vector2(-543+skills.ORDER.find(i)*219,-185)
+		var rank = rank_of(skills.mastery[i] if skills.branches[i] else xp[i])
+		label_at(left,skills.title_of(people[0],i,skills.branches[i])+"   %d / 7"%rank,18,Color.WHITE)
 		for j in 7:
 			hud.draw_rect(Rect2(left+Vector2(j*27,10),Vector2(24,5)),gold if j<rank else Color("3c5157"))
 	var coords = [12,266,339,412,485,564,624,695,917]
@@ -3411,7 +3417,7 @@ func draw_team():
 			var color = Color("eb8162") if val<30 else mint
 			label_at(pt,str(int(val)),16,color)
 			hud.draw_rect(Rect2(pt+Vector2(0,6),Vector2(59,4)),Color("35474a"))
-			hud.draw_rect(Rect2(pt+Vector2(0,6),Vector2(.59*val,4)),color)
+			hud.draw_rect(Rect2(pt+Vector2(0,6),Vector2(59.*val/[skills.max_hp(self,g),skills.max_energy(self,g),100,100][j],4)),color)
 		label_at(a+Vector2(560,0),str(rank_of(s.shots)),19,Color.WHITE)
 		label_at(a+Vector2(627,0),str(rank_of(s.work)),19,Color.WHITE)
 		label_at(a+Vector2(695,0),thai(g.task),18,mint if g.active else pale)
@@ -3519,8 +3525,9 @@ func resolve_swing():
 		var e = targets[i]
 		var push = player.direction_to(e.p)
 		skills.award(self,3,1)
-		e.hp -= stats[1]+int(skills.branches[3]==1)
-		e.stagger = .34 if swing_key in ["Crowbar","Bat"] else .14
+		skills.follow_through(self,null,e,player,false)
+		e.hp -= stats[1]+skills.hit_bonus(3)
+		e.stagger = maxf(e.get("stagger",0.),(.34 if swing_key in ["Crowbar","Bat"] else .14)+.075*skills.effect(3,2))
 		dust_hits.append([pos(e.p,1.28),.22])
 		if e.hp<=0:
 			collapse(e.body,push)
@@ -3632,13 +3639,14 @@ void fragment(){
 
 func bend_arm(body,side,elbow,hand):
 	var limbs = body.get_meta("limbs")
-	var shoulder = Vector3((side*2-1)*.248,1.39,-.01)
+	var shape = body.get_meta("shape")
+	var shoulder = Vector3((side*2-1)*.248*shape[1],1.39,-.01)
 	for j in 2:
 		var a = shoulder if j==0 else elbow
 		var b = elbow if j==0 else hand
 		var part = limbs[side*3+j]
 		part.position = (a+b)/2
-		part.basis = Basis(Quaternion(Vector3.BACK,a.direction_to(b)))*Basis.from_scale(Vector3(.151,.16,a.distance_to(b)+.094))
+		part.basis = Basis(Quaternion(Vector3.BACK,a.direction_to(b)))*Basis.from_scale(Vector3(.143*shape[5],.152*shape[5],a.distance_to(b)+.094))
 	limbs[side*3+2].position = hand
 
 func combat_pose(body,raised,dt):
@@ -3657,7 +3665,7 @@ func combat_pose(body,raised,dt):
 		var side = i*2-1
 		var sway = side*walk_amount*.32
 		var h = .017*sin(breath*2.65+side*.5)
-		bend_arm(body,i,Vector3(side*.304,1.104+h,.063+sway*.54),Vector3(side*.286,.868+h+abs(sway)*.34+body.get_meta("moving",0.0)*.18,-.105+sway))
+		bend_arm(body,i,Vector3(side*.304*body.get_meta("shape")[1],1.104+h,.063+sway*.54),Vector3(side*.286*body.get_meta("shape")[3],.868+h+abs(sway)*.34+body.get_meta("moving",0.0)*.18,-.105+sway))
 
 func animate_player(dt,speed):
 	breath += dt
@@ -3845,10 +3853,10 @@ func swing_cost(stats):
 	return maxf(1.,stats[3]*(.7 if talent(2) else 1.0)*(1.-.06*rank_of(xp[3])))
 
 func reload_seconds():
-	return (1.6 if rifle else 1.1)*(.7 if talent(4) else 1.0)*(.65 if skills.branches[0]==2 else 1.)
+	return (1.6 if rifle else 1.1)*(.7 if talent(4) else 1.0)
 
 func pace(g):
-	return (1.22 if g.bio.perk==1 else 1.0)*(1.+.02*rank_of(g.life.run))
+	return (1.22 if g.bio.perk==1 else 1.0)*(1.+.02*rank_of(g.life.run))*(1.+.02*skills.effect(2,0,g))
 
 func draw_county():
 	var name_text = "ย่านสถานีสื่อสาร" if player.length()<30 else "เส้นทางรอบเกาะ"

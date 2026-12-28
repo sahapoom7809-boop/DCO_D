@@ -328,7 +328,7 @@ func test():
 	assert(ai.parts==42)
 	finger.position = ai.fort_rect(6).get_center()
 	ai._input(finger)
-	assert(not ai.managing and ai.energy==100)
+	assert(not ai.managing and ai.energy==ai.skills.max_energy(ai) and ai.energy>100)
 	assert(ai.ui_font.has_char(0x0e01))
 	assert(ai.thai("[E]  REPAIR GATE / 3 PARTS")=="[E]  ซ่อมประตู  /  อะไหล่ 3 ชิ้น")
 	ai.gear.Helmet = 1
@@ -580,7 +580,7 @@ func test():
 		var face = person.body.get_node("Head").mesh
 		assert(face!=trip.hero.get_node("Head").mesh)
 		assert(face.surface_get_array_len(0)>1000)
-	trip.skills.award(trip,3,56)
+	trip.skills.award(trip,3,80)
 	assert(trip.rank_of(trip.xp[3])==7)
 	key.keycode = KEY_C
 	trip._input(key)
@@ -591,16 +591,32 @@ func test():
 	trip._input(finger)
 	finger.position = trip.skills.select_rect(trip,0).get_center()
 	trip._input(finger)
-	assert(trip.skills.branches[3]==1)
+	var expected_path = 1+trip.skills.path(trip.people[0],3,0)
+	assert(trip.skills.branches[3]==expected_path)
 	key.keycode = KEY_E
 	trip._input(key)
-	assert(trip.skills.branches[3]==1)
+	assert(trip.skills.branches[3]==expected_path)
+	trip.skills.award(trip,3,12)
+	assert(trip.xp[3]==56 and trip.skills.mastery[3]>=8)
 	key.keycode = KEY_RIGHT
 	trip._input(key)
 	assert(trip.skills.page==1)
+	trip.skills.award(trip,0,80,ally)
+	finger.position = trip.skills.row(trip,0).get_center()
+	trip._input(finger)
+	finger.position = trip.skills.select_rect(trip,1).get_center()
+	trip._input(finger)
+	assert(ally.life.branches[0]==1+trip.skills.path(ally.bio,0,1))
+	trip.skills.award(trip,0,12,ally)
+	assert(ally.life.mastery[0]>=8 and trip.skills.branches[0]==0)
+	for member in trip.guards:
+		assert(member.body.get_meta("face")==member.bio.face)
+		assert(member.body.get_meta("shape")!=trip.hero.get_meta("shape"))
+		for field in 5:
+			assert(trip.skills.path(member.bio,field,0)!=trip.skills.path(member.bio,field,1))
 	key.keycode = KEY_C
 	trip._input(key)
-	trip.slot = "user://solo16-test.save"
+	trip.slot = "user://solo17-test.save"
 	trip.checkpoint()
 	var replay = load("res://main.tscn").instantiate()
 	replay.slot = trip.slot
@@ -609,6 +625,8 @@ func test():
 	assert(not replay.journey.choosing and replay.people==trip.people)
 	assert(replay.members().size()==7 and replay.guards[0].order=="scout" and replay.guards[1].order=="wait")
 	assert(replay.SITES==trip.SITES)
+	assert(replay.skills.mastery==trip.skills.mastery)
+	assert(replay.guards[0].life.mastery==ally.life.mastery and replay.guards[0].life.branches==ally.life.branches)
 	assert(replay.xp==trip.xp and replay.skills.branches==trip.skills.branches)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(trip.slot))
 	print("Character selection, seven dialogues, needs, recruitment, commands and resume passed")
@@ -672,5 +690,44 @@ func test():
 	assert(w.truck_clear(w.player,w.truck.rotation.y))
 	assert(buddy.p.distance_to(w.car_pos)>1.3)
 	print("Distinct meshes, skill choices, crowd, wall, rock and vehicle sweeps passed")
+	# Exercise all four combat paths and the twelve facility-bound professions.
+	var training = w.skills
+	w.driving = false
+	w.player = Vector2(0,15)
+	w.enemies.clear()
+	w.spawn(Vector2(1,15))
+	w.spawn(Vector2(2,15))
+	var first_foe = w.enemies[0]
+	var second_foe = w.enemies[1]
+	training.branches[0] = 2
+	training.mastery[0] = 56
+	training.follow_through(w,null,first_foe,w.player,true)
+	assert(second_foe.hp==1)
+	training.branches[3] = 1
+	training.mastery[3] = 56
+	training.follow_through(w,null,first_foe,w.player,false)
+	assert(second_foe.stagger>=.75)
+	var group = trip.skills
+	for occupation in 6:
+		trip.people[0].job = occupation
+		for spec in [1,2]:
+			group.branches[4] = spec
+			group.mastery[4] = 56
+			var option = group.TRADES[occupation][spec-1]
+			var facility = option[1]
+			var record = trip.forts[trip.camp].levels
+			var previous = record.get(facility,0)
+			trip.energy = 0
+			trip.xp[4] = 0
+			record[facility] = 0
+			var inventory = [trip.meals,trip.kits,trip.parts,trip.reserve[1],trip.energy]
+			group.output_bonus(trip)
+			assert(inventory==[trip.meals,trip.kits,trip.parts,trip.reserve[1],trip.energy])
+			record[facility] = 1
+			group.output_bonus(trip)
+			var item = ["Food","Medkit","Parts","Rifle rounds","Recovery"].find(option[2])
+			assert([trip.meals,trip.kits,trip.parts,trip.reserve[1],trip.energy][item]>inventory[item])
+			record[facility] = previous
+	print("Mastery attacks and facility requirements of all twelve trade paths passed")
 	print("All checks passed")
 	quit()

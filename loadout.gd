@@ -37,7 +37,7 @@ func arm(w,body):
 func mount(w,node,key):
 	# Back mounts slope across the pack. Belt weapons point down in a sheath.
 	if key=="Pistol" or key=="Knife":
-		node.position = Vector3(.251,.927,.056)
+		node.position = Vector3(.251*node.get_parent().get_meta("shape")[3],.927,.056)
 		node.basis = Basis(Vector3.RIGHT,-1.52)*Basis(Vector3.FORWARD,PI/2)
 		var len = .396 if key=="Knife" else .184
 		w.block(node,Vector3(0,.015 if key=="Knife" else .062,-len*.5-.035),Vector3(.103,.092,len),"43352a")
@@ -73,7 +73,7 @@ func hands(w,body):
 
 func grip(w,body,side,wrist):
 	var s = side*2-1
-	var shoulder = Vector3(s*.248,1.39,-.01)
+	var shoulder = Vector3(s*.248*body.get_meta("shape")[1],1.39,-.01)
 	var line = wrist-shoulder
 	var guide = Vector3(s*.67,-1,.18).slide(line.normalized()).normalized()
 	var reach = clampf(line.length(),.07,.724)
