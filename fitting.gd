@@ -24,7 +24,7 @@ func prepare(w,bio,id,standing=false):
 	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("c9d4df")
-	env.ambient_light_energy = .62
+	env.ambient_light_energy = 1.08
 	var cam = Camera3D.new()
 	cam.environment = env
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -35,7 +35,7 @@ func prepare(w,bio,id,standing=false):
 		v.add_child(sun)
 		sun.rotation_degrees = Vector3(-27,-34 if j==0 else 136,0)
 		sun.light_color = Color("ffe4c9" if j==0 else "aacbe4")
-		sun.light_energy = .75 if j==0 else 1.47
+		sun.light_energy = 1.11 if j==0 else 1.65
 	var model = w.actor(Vector2.ZERO,true,id,bio,v)
 	model.get_node("Head").rotation = Vector3.ZERO
 	var entry = {"viewport":v,"model":model,"cam":cam}
@@ -45,7 +45,7 @@ func prepare(w,bio,id,standing=false):
 func pose(entry,standing,turn):
 	var cam = entry.cam
 	cam.size = 2.06 if standing else .419
-	cam.position = Vector3(0,.98 if standing else entry.model.scale.y*1.645-.045,2.9)
+	cam.position = Vector3(0,.98 if standing else entry.model.scale.y*1.624-.045,2.9)
 	entry.model.rotation.y = PI+turn*PI/6
 	entry.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 

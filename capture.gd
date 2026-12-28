@@ -63,7 +63,7 @@ func capture():
 	scene.team_open = false
 	scene.hud.visible = false
 	scene.camera.rotation = Vector3(0,0,0)
-	scene.camera.position = scene.hero.position+Vector3(0,scene.hero.scale.y*1.645-.046,1.76)
+	scene.camera.position = scene.hero.position+Vector3(0,scene.hero.scale.y*1.624-.046,1.76)
 	scene.camera.size = .49
 	scene.hero.rotation.y = PI+.16
 	await frame("FACE")

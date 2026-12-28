@@ -81,6 +81,12 @@ const SHAPE = [
 const FRAME = ["ไหล่กว้าง","คล่องตัว","สูงโปร่ง","ตัวเล็ก","ล่ำสัน","สมส่วน","สูงล่ำ","เล็กบาง","สันทัด","สูงกระชับ","เพรียว","กำยำ"]
 
 func section(i,h):
+	# Round off the chin and crown with elliptical end caps. A spline
+	# driven by zero-width end rings would otherwise produce sharp tips.
+	if absf(h)>.75:
+		var near = OUTLINES[i][1 if h<0 else 7]
+		var u = (absf(h)-.75)*4.
+		return near*sqrt(maxf(0.,1.-pow(u,1.27 if h<0 else 1.62)))
 	var t = clampf((h+1.)*4.,0.,8.)
 	var j = mini(7,int(t))
 	var a = OUTLINES[i]
@@ -109,9 +115,9 @@ func sculpt(i,alive):
 			var lateral = sin(theta)
 			var u = lateral*span/m[3]
 			var x = lateral*span*scale_px
-			var y = py*scale_px
+			var y = py*scale_px*(.955 if h<0 else .97)
 			var jaw = smoothstep(.32,1.,-h)
-			var z = .014-.055*jaw-.104*radial*front
+			var z = .014-.068*jaw-.104*radial*front
 			var mask = smoothstep(.08,.77,front)
 			var nose = exp(-u*u*44.-pow((h+.31)*5.3,2.))
 			var bridge = exp(-u*u*65.-pow((h+.10)*3.8,2.))
@@ -130,7 +136,7 @@ func sculpt(i,alive):
 				var curl = (.004+.002*cos(19*theta+10*h))*(1.6 if i in [0,1,4,11] else 1.)
 				z -= front*radial*hair*curl
 			var col = Color(SKIN[i]).lerp(Color(HAIR[i])*(.92+.07*cos(theta*37+h*14)),hair)
-			var rim = smoothstep(-.05,.43,front)*(1.-smoothstep(.96,1.,absf(h)))
+			var rim = smoothstep(-.05,.43,front)*(1.-smoothstep(.982,1.,absf(h)))
 			var top = int(i/4)*362+18
 			var v = m[1]-py
 			col.a = rim*smoothstep(top,top+17,v)

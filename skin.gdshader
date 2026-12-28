@@ -7,8 +7,8 @@ void fragment(){
 	// The source already contains soft key lighting. Retain dynamic shadows
 	// and a little fill without doubling the key in direct sunlight.
 	vec3 skin = mix(ash,pigment,UV2.x);
-	ALBEDO = skin*.66;
-	EMISSION = skin*.15;
+	ALBEDO = skin*.73;
+	EMISSION = skin*.22;
 	ROUGHNESS = .9;
 	SPECULAR = .08;
 }

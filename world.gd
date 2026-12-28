@@ -3333,7 +3333,7 @@ func animate_duty(g):
 	g.tool.rotation.x = .94+.18*swing if k==1 else .23*swing if k==2 else 0.0
 	for side in 2:
 		var sign_x = -1 if side==0 else 1
-		var shoulder = Vector3(.248*sign_x*body.get_meta("shape")[1],1.39,-.01)
+		var shoulder = Vector3(.216*sign_x*body.get_meta("shape")[1],1.39,-.01)
 		var wrist = hand+Vector3(.11*sign_x,.045*sign_x,0)
 		if k==5 and side==0: wrist = Vector3(-.18,1.02,-.25)
 		var elbow = shoulder.lerp(wrist,.5)+Vector3(.084*sign_x,-.13,.044)
@@ -3640,13 +3640,13 @@ void fragment(){
 func bend_arm(body,side,elbow,hand):
 	var limbs = body.get_meta("limbs")
 	var shape = body.get_meta("shape")
-	var shoulder = Vector3((side*2-1)*.248*shape[1],1.39,-.01)
+	var shoulder = Vector3((side*2-1)*.216*shape[1],1.39,-.01)
 	for j in 2:
 		var a = shoulder if j==0 else elbow
 		var b = elbow if j==0 else hand
 		var part = limbs[side*3+j]
 		part.position = (a+b)/2
-		part.basis = Basis(Quaternion(Vector3.BACK,a.direction_to(b)))*Basis.from_scale(Vector3(.143*shape[5],.152*shape[5],a.distance_to(b)+.094))
+		part.basis = Basis(Quaternion(Vector3.BACK,a.direction_to(b)))*Basis.from_scale(Vector3((.117 if j==0 else .104)*shape[5],(.121 if j==0 else .109)*shape[5],a.distance_to(b)+.094))
 	limbs[side*3+2].position = hand
 
 func combat_pose(body,raised,dt):
@@ -3665,7 +3665,7 @@ func combat_pose(body,raised,dt):
 		var side = i*2-1
 		var sway = side*walk_amount*.32
 		var h = .017*sin(breath*2.65+side*.5)
-		bend_arm(body,i,Vector3(side*.304*body.get_meta("shape")[1],1.104+h,.063+sway*.54),Vector3(side*.286*body.get_meta("shape")[3],.868+h+abs(sway)*.34+body.get_meta("moving",0.0)*.18,-.105+sway))
+		bend_arm(body,i,Vector3(side*.27*body.get_meta("shape")[1],1.104+h,.063+sway*.54),Vector3(side*.245*body.get_meta("shape")[3],.868+h+abs(sway)*.34+body.get_meta("moving",0.0)*.18,-.105+sway))
 
 func animate_player(dt,speed):
 	breath += dt
