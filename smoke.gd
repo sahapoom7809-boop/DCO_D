@@ -25,10 +25,29 @@ func test():
 	assert(game.shooting)
 	button.pressed = false
 	game._input(button)
+	assert(game.selected=="Fists" and game.owned.is_empty())
+	assert(not game.hero.get_node("Gun").visible and game.carried()["Pistol"]==0)
+	assert(game.rounds==[0,0] and game.reserve==[0,0] and game.slot_key(34)=="")
+	game.equip(false)
+	game.equip(true)
+	assert(game.selected=="Fists")
+	game.player = Vector2(18,7)
+	game.hero.position = game.pos(game.player)
+	game.interact()
+	game.advance_search(3)
+	assert(game.opened!=null and game.container_items().has("Pistol"))
+	game.take(-1)
+	assert(game.selected=="Pistol" and game.rounds[0]==8 and not game.hero.get_node("Gun").visible)
+	game.player = game.HOME
+	game.hero.position = game.pos(game.player)
 	var n = game.enemies.size()
 	game.fire(game.player.direction_to(Vector2(-4,11)))
+	assert(game.hero.get_node("Gun").visible and game.rounds[0]==7)
+	game.cooldown = 0.0
 	game.fire(game.player.direction_to(Vector2(-4,11)))
 	assert(game.enemies.size()==n-1)
+	game._physics_process(.8)
+	assert(not game.hero.get_node("Gun").visible)
 	finger.index = 1
 	finger.position = Vector2(990,410)
 	game._input(finger)
@@ -227,6 +246,7 @@ func test():
 	print("Vehicle collision, AI and interrupted search passed")
 	assert(ai.shelters.size()==6)
 	ai.shooting = false
+	ai._physics_process(.55)
 	ai.enemies.clear()
 	ai.parts = 18
 	for p in ai.shelters:
@@ -347,5 +367,56 @@ func test():
 	assert(saved.rank_of(saved.xp[0])==3 and saved.guards[4].life==farmer.life)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(saved.slot))
 	print("Residents, tasks, needs, interruptions, skills and saves passed")
+	var fighter = load("res://main.tscn").instantiate()
+	fighter.auto_save = false
+	root.add_child(fighter)
+	fighter.set_physics_process(false)
+	fighter.enemies.clear()
+	fighter.defend(1.2)
+	for member in fighter.guards: assert(not member.body.get_node("Gun").visible)
+	var weapons = {Vector2(4,7):"Knife",Vector2(-8,7):"Bat",Vector2(-14,-8):"Crowbar",Vector2(18,4):"Axe"}
+	for where in weapons:
+		fighter.player = where
+		fighter.follow()
+		fighter.interact()
+		fighter.advance_search(4)
+		assert(fighter.container_items().has(weapons[where]))
+		fighter.take(-1)
+		assert(fighter.carried()[weapons[where]]==1)
+	fighter.player = fighter.HOME
+	fighter.hero.position = fighter.pos(fighter.player)
+	for item in fighter.CLOSE:
+		fighter.choose_weapon(item)
+		assert(fighter.selected==item)
+		fighter.spawn(fighter.player+Vector2.RIGHT)
+		var enemy = fighter.enemies.back()
+		enemy.hp = 6
+		var before_energy = fighter.energy
+		fighter.fire(Vector2.RIGHT)
+		var period = fighter.CLOSE[item][2]
+		fighter.animate_player(period*.2,0)
+		assert(enemy.hp==6 and fighter.energy<before_energy)
+		fighter.animate_player(period*.3,0)
+		assert(enemy.hp==6-fighter.CLOSE[item][1])
+		fighter.animate_player(period*.6,0)
+		assert(fighter.swing_time==0 and not fighter.hero.get_node("Gun").visible)
+		if item!="Fists": assert(not fighter.hand_models[item].visible)
+		fighter.enemies.clear()
+		fighter.cooldown = 0
+	fighter.choose_weapon("Bat")
+	fighter.player = Vector2(4,8.55)
+	fighter.spawn(Vector2(4,10.31))
+	fighter.fire(Vector2.DOWN)
+	fighter.animate_player(.7,0)
+	assert(fighter.enemies[0].hp==2)
+	fighter.slot = "user://swing-test.save"
+	fighter.checkpoint()
+	var again = load("res://main.tscn").instantiate()
+	again.slot = fighter.slot
+	root.add_child(again)
+	again.auto_save = false
+	assert(again.selected=="Bat" and again.owned==fighter.owned and again.carried().Pistol==0)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(fighter.slot))
+	print("Unarmed start, looting, melee contact, cover, holstering and saves passed")
 	print("All checks passed")
 	quit()
