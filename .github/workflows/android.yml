@@ -32,7 +32,21 @@ jobs:
           dest="$HOME/.local/share/godot/export_templates/$VERSION.stable"
           mkdir -p "$dest" "$HOME/.config/godot" "$HOME/.android"
           unzip -jo "$templates" templates/android_debug.apk templates/android_release.apk templates/android_source.zip -d "$dest"
-          "$JAVA_HOME_17_X64/bin/keytool" -genkeypair -noprompt -keystore "$HOME/.android/relay-debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: Select test signing identity
+        env:
+          TEST_KEYSTORE: ${{ secrets.LAST_FRONTIER_TEST_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -n "$TEST_KEYSTORE" ]]; then
+            printf '%s' "$TEST_KEYSTORE" | base64 -d > "$HOME/.android/relay-debug.keystore"
+            "$JAVA_HOME_17_X64/bin/keytool" -list -keystore "$HOME/.android/relay-debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+            sed -i 's/^package\/unique_name=.*/package\/unique_name="com.sahapoom.lastfrontier.beta"/' export_presets.cfg
+            echo 'Reusable beta test signing key selected.'
+          else
+            echo '::notice::This standalone test build has a temporary key. It cannot update an earlier install.'
+            "$JAVA_HOME_17_X64/bin/keytool" -genkeypair -noprompt -keystore "$HOME/.android/relay-debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
           cat > "$HOME/.config/godot/editor_settings-4.6.tres" <<CFG
           [gd_resource type="EditorSettings" format=3]
           [resource]
@@ -63,7 +77,9 @@ jobs:
           if-no-files-found: error
       - name: Preview actual opening frame
         run: |
-          timeout 90 xvfb-run -a -s "-screen 0 1366x768x24" godot --audio-driver Dummy --rendering-method gl_compatibility --resolution 1280x720 --script capture.gd
+          set -eo pipefail
+          timeout 90 xvfb-run -a -s "-screen 0 1366x768x24" godot --audio-driver Dummy --rendering-method gl_compatibility --resolution 1280x720 --script capture.gd 2>&1 | tee "$RUNNER_TEMP/capture.log"
+          if grep -Eq "SCRIPT ERROR|SHADER ERROR" "$RUNNER_TEMP/capture.log"; then exit 1; fi
           base64 -w 3000 build/Last-Frontier.jpg | sed 's/^/FRAME:/'
       - uses: actions/upload-artifact@v4
         with:

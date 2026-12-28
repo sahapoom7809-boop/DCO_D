@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+ <defs><linearGradient id="dawn" x2="0" y2="1"><stop stop-color="#ffe496"/><stop offset="1" stop-color="#e65b30"/></linearGradient></defs>
+ <rect width="256" height="256" rx="48" fill="#122428"/>
+ <circle cx="128" cy="128" r="104" fill="url(#dawn)"/>
+ <path fill="#a54930" d="M26 153l30-12 11 8 21-11 31 10 35-5 21-13 27 11 26 9-12 32H40Z"/>
+ <path fill="#122428" d="M8 201l35-27 5-26-12 5 16-23-9 4 12-20-6 3 10-25 10 25-6-3 12 20-9-4 16 23-13-5 9 21 24 9 20-75h12l20 75 24-9 9-21-13 5 16-23-9 4 12-20-6 3 10-25 10 25-6-3 12 20-9-4 16 23-12-5 5 26 35 27-27 35H35Z"/>
+ <g stroke="#122428" stroke-linecap="round" stroke-width="10" fill="none"><path d="M93 56a49 49 0 0 0 0 68m70 0a49 49 0 0 0 0-68M107 70a30 30 0 0 0 0 40m42 0a30 30 0 0 0 0-40M128 92v33"/></g>
+ <circle cx="128" cy="90" r="12" fill="#122428"/>
+ <path fill="#ffd377" d="M128 126l8 23h-16ZM117 157h22l6 22h-34Z"/>
+ <path stroke="#f1b468" stroke-width="7" d="M85 204h86"/>
+</svg>

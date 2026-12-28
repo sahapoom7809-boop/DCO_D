@@ -30,7 +30,7 @@ func finish(parent,key):
 # Cross section = height, half-width, half-depth, optional fore/aft shift.
 func form(tint,rows,p=Vector3.ZERO,rot=Vector3.ZERO,n=12):
 	var matrix = Basis.from_euler(rot)
-	var dye = Color(tint).srgb_to_linear()
+	var dye = Color(tint)
 	for j in rows.size():
 		var row = rows[j]
 		var lo = rows[maxi(0,j-1)]
@@ -43,7 +43,7 @@ func form(tint,rows,p=Vector3.ZERO,rot=Vector3.ZERO,n=12):
 			var pt = Vector3(u*row[1],row[0],v*row[2]+(row[3] if row.size()>3 else 0))
 			var slope = -(u*u*(hi[1]-lo[1])+v*v*(hi[2]-lo[2]))/dy
 			var normal = Vector3(u*row[2]/maxf(.001,row[1]),slope,v).normalized()
-			var color = dye*(.75+.28*j/(rows.size()-1)+.045*cos(a*3+j))
+			var color = dye*(.86+.25*j/(rows.size()-1)+.045*cos(a*3+j))
 			color.a = 1
 			stitch.set_color(color)
 			stitch.set_normal(matrix*normal)
@@ -148,7 +148,7 @@ func face(body,skin,look,alive,variant_id):
 					patch(hair,0,.109,.178,.162,.156,.18)
 					for j in 5: patch(hair,.009*sin(j),.061-j*.046,.212,.093-.009*j,.092,.087)
 					patch("a24931",0,.084,.191,.125,.046,.094)
-					for j in 9: patch(hair,-.101+j*.025,.12,-.114,.044,.122,.075,-.49)
+					for j in 9: patch(hair,-.101+j*.025,.129,-.096,.061,.107,.071,-.59)
 				1:
 					patch("9d733d",0,.124,.0,.335,.184,.366)
 					patch("4a392c",0,.106,.0,.345,.052,.369)
@@ -168,7 +168,7 @@ func face(body,skin,look,alive,variant_id):
 			patch("793f2e",.097,.068,-.093,.074,.101,.038)
 	var head = finish(body,key)
 	head.name = "Head"
-	head.position = Vector3(0,1.643,-.068)
+	head.position = Vector3(0,1.655,-.068)
 
 func outfit(body,dye,skin,alive,id,look):
 	legs(body,alive)

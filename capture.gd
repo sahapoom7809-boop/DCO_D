@@ -38,15 +38,15 @@ func capture():
 	for e in scene.enemies: e.body.visible = false
 	var site = scene.district_sites[0][0]
 	scene.view_mode = 1
-	place(scene,site+Vector2(1,4.44),154,-2.44,5.684)
+	place(scene,site+Vector2(1,4.44),154,-2.17,4.05)
 	scene.owned.append("Axe")
 	scene.choose_weapon("Axe")
 	scene.stride(scene.hero,.066,.67)
 	scene.animate_player(.06,.67)
 	await frame("DETAIL")
-	place(scene,scene.TOWNS[3]+Vector2(8,12),141,-.7,11.2)
+	place(scene,scene.TOWNS[3]+Vector2(5.5,12.8),141,-.7,11.2)
 	await frame("PALM")
-	place(scene,scene.TOWNS[0]+Vector2(-7,-3),157,-.85,12.3)
+	place(scene,scene.TOWNS[0]+Vector2(-9,-1),157,-.85,12.3)
 	await frame("CEDAR")
 	place(scene,Vector2(0,9),fposmod(18.-scene.run_seed%240,240.),.87,9.5)
 	scene.spawn(scene.player+Vector2(-2.6,-2.3))

@@ -92,6 +92,7 @@ func _ready():
 	var road = block(self,Vector3(0,-.11,0),Vector3(460,.22,460),"404442")
 	asphalt = ShaderMaterial.new()
 	asphalt.shader = preload("res://street.gdshader")
+	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	road.material_override = asphalt
 	var resume = read_run() if auto_save else []
 	if not resume.is_empty(): run_seed = resume[25]
@@ -624,9 +625,9 @@ func apply_light():
 	var daylight = smoothstep(-.24,.24,-cos(clock*TAU/240))
 	sun.light_energy = .15+daylight*1.19
 	sun.light_color = Color("ffb274").lerp(Color("ffedcf"),smoothstep(.0,.85,-cos(clock*TAU/240)))
-	camera.environment.ambient_light_energy = .32+daylight*.3
+	camera.environment.ambient_light_energy = .48+daylight*.24
 	camera.environment.ambient_light_color = Color("7998db").lerp(Color("afc5e1"),daylight)
-	lamp.light_energy = (1.0-daylight)*1.54
+	lamp.light_energy = (1.0-daylight)*2.08
 	update_weather(daylight)
 
 func setup_district():
@@ -1756,6 +1757,7 @@ func make_road(points,closed):
 		run += axis.length()
 	var road = MeshInstance3D.new()
 	road.mesh = mesh.commit()
+	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat = ShaderMaterial.new()
 	mat.shader = preload("res://highway.gdshader")
 	road_surfaces.append(mat)
@@ -3153,11 +3155,11 @@ func rummage():
 	hero.get_node("Head").rotation.x = -.426*crouch
 	for j in 2:
 		var leg = hero.get_child(j)
-		leg.rotation.x = (.846 if j==0 else .544)*crouch
+		leg.rotation.x = (.846 if j==0 else .69)*crouch
 		leg.get_child(1).rotation.x = -1.61*crouch
 		var s = j*2-1
 		var h = sin(elapsed*9.7+j*PI)
-		bend_arm(hero,j,Vector3(s*.331,1.136,-.222),Vector3(s*.148,1.106+.104*h,-.533-.121*h))
+		bend_arm(hero,j,Vector3(s*.331,1.136,-.222),Vector3(s*.148,1.167+.097*h,-.629-.085*h))
 
 func setup_blades():
 	for k in ["Knife","Bat","Crowbar","Axe"]:
@@ -3251,7 +3253,7 @@ func combat_pose(body,raised,dt):
 	gun.visible = raised
 	var offset = body.get_meta("offset")
 	var head = body.get_node("Head")
-	head.rotation = Vector3(.039*sin(breath*2+offset),.21*sin(breath*1.29+offset),0) if not raised else Vector3(-.08,-.05,.094)
+	head.rotation = Vector3(.084+.039*sin(breath*2+offset),.21*sin(breath*1.29+offset),0) if not raised else Vector3(-.08,-.05,.094)
 	if body==hero: sling_weapon()
 	if raised:
 		for node in body.get_meta("limbs"): node.transform = node.get_meta("ready_pose")
@@ -3468,7 +3470,7 @@ func setup_weather():
 	glass.albedo_color = Color("1a3132")
 	glass.roughness = .18
 	hero.add_child(torch)
-	torch.position = Vector3(.17,1.438,-.316)
+	torch.position = Vector3(.17,1.438,-.32)
 	torch.rotation.x = -.29
 	torch.spot_range = 11
 	torch.spot_angle = 24
@@ -3488,7 +3490,7 @@ func setup_weather():
 func apply_detail():
 	var vp = get_viewport()
 	vp.msaa_3d = [Viewport.MSAA_DISABLED,Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][quality]
-	vp.scaling_3d_scale = [.73,.9,1.0,1.0][quality]
+	vp.scaling_3d_scale = [.73,.92,1.0,1.0][quality]
 	sun.shadow_enabled = quality>0
 	sun.directional_shadow_max_distance = [36,41,48,55][quality]
 	torch.shadow_enabled = quality==3
@@ -3523,7 +3525,7 @@ func update_weather(daylight):
 	camera.environment.ambient_light_color = camera.environment.ambient_light_color.lerp(Color("97aabe"),rain*.66)
 	glass.emission_energy_multiplier = .0 if daylight>.9 else .67*(1.-daylight)
 	torch.visible = lamp_on and not driving
-	torch.light_energy = 1.19+(1.-daylight)*4.2+rain*1.14
+	torch.light_energy = .51+(1.-daylight)*5.7+rain*1.14
 	var wet = rain if quality>0 else 0.
 	for mat in road_surfaces: mat.set_shader_parameter("rain",wet)
 	asphalt.set_shader_parameter("rain",wet)

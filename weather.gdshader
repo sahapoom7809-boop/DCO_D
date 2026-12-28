@@ -14,7 +14,7 @@ float hash(vec2 p){
 }
 float curtain(vec2 p,float t){
 	p.x-=p.y*.213;
-	p*=vec2(148.,6.2);
+	p*=vec2(144.,12.2);
 	p.y-=t+hash(vec2(floor(p.x),1.))*13.;
 	vec2 q=fract(p);
 	float seed=hash(floor(p));
@@ -33,8 +33,8 @@ void fragment(){
 	float haze=max(.0,.61-p.y+.16*sin(p.x*7.+TIME*.23+p.y*9.)+.064*cos(31.*p.x-TIME*.34));
 	c=mix(c,vec3(.71,.766,.75),haze*mist*(1.-shelter));
 	if(rain>.002){
-		float drops=(curtain(p,TIME*8.)+.82*curtain(p*1.4+2.,TIME*13.))*rain;
-		c+=vec3(.61,.78,.91)*drops*.68*(1.-shelter);
+		float drops=(curtain(p,TIME*15.)+.82*curtain(p*1.4+2.,TIME*21.))*rain;
+		c+=vec3(.61,.78,.91)*drops*.39*(1.-shelter);
 		c+=vec3(.7,.83,1.)*flash*.14;
 	}
 	c=mix(c,vec3(.51,.04,.019),wound*smoothstep(.115,.52,frame)*.64);

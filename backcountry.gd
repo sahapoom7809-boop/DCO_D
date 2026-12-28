@@ -24,7 +24,7 @@ func blade(root,tip,side,c,bend=.0,flutter=1.0):
 	for sign_v in [-1,1]:
 		var edge = heart+side*sign_v-Vector3.UP*side.length()*.24
 		for q in [root,edge,tip]:
-			var tint = c*(.57 if q==root else 1.28 if q==tip else .92+.08*sign_v)
+			var tint = c*(.5 if q==root else 1.08 if q==tip else .92+.08*sign_v)
 			tint.a = .0 if q==root else flutter
 			st.set_normal(normal)
 			st.set_color(tint)
@@ -34,7 +34,7 @@ func foliage(hex):
 	if cache.has(hex): return cache[hex]
 	begin()
 	rng.seed = hex.hex_to_int()
-	var base = Color(hex).srgb_to_linear()
+	var base = Color(hex)
 	for i in 72:
 		var a = i*2.39996
 		var v = Vector3(cos(a),rng.randf_range(-.77,1.0),sin(a)).normalized()
@@ -68,7 +68,7 @@ func needles():
 			var side = axis.cross(Vector3.UP)
 			var p = Vector3.UP*(.32+ring*.065)
 			var span = (.262-ring*.019)*rng.randf_range(.77,1.12)
-			var c = Color(["345344","486642","23473c"][branch%3]).srgb_to_linear()*(.74+ring*.047)
+			var c = Color(["345344","486642","23473c"][branch%3])*(.74+ring*.047)
 			for j in 8:
 				var t = j/8.
 				var o = p+axis*t*span-Vector3.UP*.091*t
@@ -82,7 +82,7 @@ func fronds():
 		var a = j*2.4
 		var axis = Vector3(cos(a),0,sin(a))
 		var side = axis.cross(Vector3.UP)
-		var c = Color(["668034","376136","4b7a3d"][j%3]).srgb_to_linear()
+		var c = Color(["668034","376136","4b7a3d"][j%3])
 		var prev = Vector3.UP
 		for k in range(1,22):
 			var t = k/21.
@@ -96,7 +96,7 @@ func fronds():
 
 func verge(w,origin,roof):
 	rng.seed = int(origin.x*1127+origin.y*873)
-	var green = Color("537435").srgb_to_linear()
+	var green = Color("537435")
 	begin()
 	for sign_x in [-1,1]:
 		for k in 12:
@@ -120,7 +120,7 @@ func verge(w,origin,roof):
 			var ray = Vector3(cos(j*2.4),0,sin(j*2.4))
 			var root = point+ray*rng.randf_range(.01,.33)
 			var h = rng.randf_range(.114,.44)
-			var c = Color(["8f9b48","697d3c","a09147","627542"][k%4]).srgb_to_linear()
+			var c = Color(["8f9b48","697d3c","a09147","627542"][k%4])
 			blade(root,root+ray*.157+Vector3.UP*h,ray.cross(Vector3.UP)*.023,c,.055,.97)
 	var tuft = MeshInstance3D.new()
 	tuft.mesh = finish()
