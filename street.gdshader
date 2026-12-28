@@ -40,13 +40,18 @@ void fragment(){
  float pond=smoothstep(.63,.695,dirt-.07*grain)*(1.-step(1.93,edge));
  col=mix(col,vec3(.123,.166,.17),pond*.83);
  ROUGHNESS=mix(.93,.22,pond);
- ALBEDO=col*(.69+.55*grain);
+ float tracks=abs(abs(edge-1.05)-.37);
+ float stain=noise(p*.31)+.20*noise(p*2.);
+ col*=1.-.23*(1.-smoothstep(.04,.175,tracks))*smoothstep(.35,.7,stain);
+ col=mix(col,vec3(.17,.127,.065),.42*smoothstep(.69,.86,stain)*smoothstep(1.56,2.34,edge));
+ ALBEDO=col*(.74+.47*grain);
+ NORMAL=normalize(NORMAL+vec3(dFdx(grain),dFdy(grain),0.)*.13*(1.-pond));
  if(max(abs(p.x),abs(p.y))>22.0){
   float a=atan(p.y,p.x);
   float coast=165.+13.*sin(a*3.+.7)+8.*sin(a*7.)+5.*cos(a*11.)-length(p);
   float climate=noise(p*.037)*.75+noise(p*.21)*.25;
-  vec3 grass=mix(vec3(.052,.112,.058),vec3(.36,.309,.096),smoothstep(.19,.89,climate));
-  grass*=.48+dirt*.83+grain*.18;
+  vec3 grass=mix(vec3(.047,.092,.059),vec3(.27,.249,.114),smoothstep(.19,.89,climate));
+  grass*=.45+dirt*.71+grain*.19+noise(p*1.7)*.19;
   vec3 sand=vec3(.69,.54,.30)*(.68+.45*dirt);
   col=mix(sand,grass,smoothstep(2.,7.,coast+noise(p*.65)*2.));
   if(coast<0.){
