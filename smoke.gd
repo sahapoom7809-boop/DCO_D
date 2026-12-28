@@ -227,13 +227,39 @@ func test():
 	assert(ai.shelters.size()==6)
 	ai.shooting = false
 	ai.enemies.clear()
-	ai.parts = 12
+	ai.parts = 18
 	for p in ai.shelters:
+		ai.player = ai.gate(p)+Vector2.DOWN
+		assert(ai.nav.get_point_path(Vector2i(ai.HOME),Vector2i(ai.player)).size()>1)
+		assert(not ai.clear_at(ai.gate(p)))
+		assert(ai.nav.get_point_path(Vector2i(ai.player),Vector2i(p)).is_empty())
+		ai.spawn(ai.player+Vector2.DOWN)
+		ai.interact()
+		assert(not ai.forts[p].fixed)
+		ai.enemies.clear()
+		ai.interact()
+		assert(ai.clear_at(ai.gate(p)))
+		assert(ai.nav.get_point_path(Vector2i(ai.player),Vector2i(p)).size()>1)
 		ai.player = p
 		ai.follow()
 		ai.interact()
 		assert(ai.camp==p and ai.flag.visible)
 	assert(ai.parts==0)
+	ai.interact()
+	assert(ai.managing)
+	ai.improve(4)
+	assert(ai.level(4)==0)
+	ai.parts = 50
+	finger.position = ai.fort_rect(4).get_center()
+	ai._input(finger)
+	assert(ai.level(4)==1)
+	for k in [4,4,4,2,0,1,3]: ai.improve(k)
+	assert(ai.level(4)==3 and ai.level(3)==0 and ai.parts==38)
+	ai.production(90)
+	assert(ai.parts==42)
+	finger.position = ai.fort_rect(6).get_center()
+	ai._input(finger)
+	assert(not ai.managing and ai.energy==100)
 	ai.slot = "user://island-test.save"
 	ai.checkpoint()
 	var reload_game = load("res://main.tscn").instantiate()
@@ -242,6 +268,8 @@ func test():
 	reload_game.auto_save = false
 	assert(reload_game.camp==ai.camp and reload_game.flag.visible)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ai.slot))
-	print("Island, shelters, move and restore passed")
+	assert(reload_game.level(4)==3 and reload_game.level(0)==1)
+	for p in ai.shelters: assert(reload_game.clear_at(ai.gate(p)))
+	print("All compounds, repairs, claims, production, touch UI and restore passed")
 	print("All checks passed")
 	quit()
