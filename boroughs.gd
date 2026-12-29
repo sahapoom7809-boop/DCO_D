@@ -9,6 +9,7 @@ const TRIM = ["435b4e","435962","705044","233d62","b3382e","28655e","536934","37
 const FORM = [[4,4,1],[5,4,2],[6,5,1],[6,5,2],[6,5,1],[7,6,3],[7,5,1],[6,5,3]]
 const PLAN = [1,4,7,0,3,2,6,1,1,5,2,1]
 var buildings = {}
+var wings = {}
 var levels = {}
 var cells = {}
 var stairways = {}
@@ -90,6 +91,9 @@ func build(w,site,kind,n,annex=false):
 	cover.position = w.pos(site)
 	var data = {"root":site,"kind":kind,"x":x,"z":z,"height":high,"roof":cover,"floors":[site],"district":n}
 	buildings[site] = data
+	if kind<3 and high==1 and not annex:
+		wings[site] = 2 if x>=6 else 2+posmod(n+int(site.x/20)+w.run_seed,2)
+		data.wing = wings[site]
 	for i in range(1,high):
 		# Each upper floor is a sealed simulation space in the unreachable
 		# corners beyond the coastline. Its address remains stable on reload.
@@ -116,7 +120,10 @@ func build(w,site,kind,n,annex=false):
 			w.prop(w.pos(p+Vector2(0,row+.5),.058),Vector3(x*2.,.07,.992),boards[posmod(row,2)])
 		w.prop(w.pos(p+Vector2(0,-z),1.43),Vector3(2*x+.32,2.86,.32),PAINT[kind])
 		w.prop(w.pos(p+Vector2(-x,0),1.43),Vector3(.32,2.86,2*z),PAINT[kind])
-		w.prop(w.pos(p+Vector2(x,0),.3),Vector3(.32,.6,2*z),PAINT[kind])
+		if p in wings:
+			extension(w,p,cover,x,z,kind)
+		else:
+			w.prop(w.pos(p+Vector2(x,0),.3),Vector3(.32,.6,2*z),PAINT[kind])
 		for side in [-1,1]:
 			w.prop(w.pos(p+Vector2(side*(x+.82)*.5,z),.28),Vector3(x-.82,.56,.32),PAINT[kind])
 			w.prop(w.pos(p+Vector2(side*x*.45,-z+.19),1.71),Vector3(2.06,1.09,.06),"344748")
@@ -192,7 +199,8 @@ func facade(w,root,kind,x,z,count,n):
 		if i>0:
 			w.block(root,Vector3(0,base+1.43,0),Vector3(x*2,2.86,z*2),paint)
 		else:
-			w.block(root,Vector3(x,1.7,0),Vector3(.32,2.34,z*2),paint)
+			if not wings.has(Vector2(root.position.x,root.position.z)):
+				w.block(root,Vector3(x,1.7,0),Vector3(.32,2.34,z*2),paint)
 			for s in [-1,1]:
 				w.block(root,Vector3(s*(x+.82)*.5,1.68,z),Vector3(x-.82,2.31,.32),paint)
 			w.block(root,Vector3(0,2.63,z),Vector3(1.76,.55,.32),accent)
@@ -203,6 +211,7 @@ func facade(w,root,kind,x,z,count,n):
 			for h in [-.73,.73]: w.block(panel,Vector3(0,h,.04),Vector3(2.04,.1,.24),"dbc9aa")
 			w.block(panel,Vector3(0,0,.07),Vector3(.068,1.46,.07),"bdb290")
 		for j in range(-z+2,z,3):
+			if j>=0 and wings.has(Vector2(root.position.x,root.position.z)): continue
 			w.block(root,Vector3(x+.21,base+1.56,j),Vector3(.09,1.35,1.74),"283739")
 			w.block(root,Vector3(x+.25,base+.84,j),Vector3(.24,.1,1.81),"c3b694")
 		w.block(root,Vector3(0,base+2.85,0),Vector3(x*2+.51,.18,z*2+.55),accent)
@@ -240,8 +249,45 @@ func facade(w,root,kind,x,z,count,n):
 			w.block(root,Vector3(3.,top+1.68,1.),Vector3(.08,3.4,.08),"526569")
 			for h in [2.34,2.77,3.17]: w.block(root,Vector3(3.,top+h,1.),Vector3(1.19,.05,.05),"7a7d72")
 	else:
-		w.block(root,Vector3(0,2.34,z+.51),Vector3(2.75,.11,1.45),accent)
-		for s in [-1,1]: w.block(root,Vector3(.86*s,1.17,z+.56),Vector3(.125,2.34,.14),paint)
+		w.homes.porch(w,root,x,z,top,posmod(n+kind+int(root.position.x),3))
+
+func extension(w,p,root,x,z,kind):
+	var span = wings[p]
+	var edge = x+span
+	var depth = z if z==4 else z-1
+	var paint = PAINT[kind]
+	var trim = TRIM[kind]
+	for a in range(x,edge+1):
+		for b in range(depth+1):
+			var cell = Vector2i(p)+Vector2i(a,b)
+			var boundary = a==edge or b==0 or b==depth
+			w.grid.set_point_solid(cell,boundary)
+			if not boundary: cells[cell] = p
+	w.prop(w.pos(p+Vector2(x,-z*.5),1.43),Vector3(.32,2.86,z),paint)
+	if z>depth: w.prop(w.pos(p+Vector2(x,z-.5),1.43),Vector3(.32,2.86,1.),paint)
+	for b in depth:
+		w.prop(w.pos(p+Vector2(x+span*.5,b+.5),.058),Vector3(span,.07,.99),"8e633e" if b%2 else "986a47")
+	for b in [0,depth]:
+		w.prop(w.pos(p+Vector2(x+span*.5,b),.30),Vector3(span+.16,.6,.32),paint)
+		w.block(root,Vector3(x+span*.5,1.66,b),Vector3(span+.16,2.26,.32),paint)
+	w.prop(w.pos(p+Vector2(edge,depth*.5),.3),Vector3(.32,.6,depth),paint)
+	w.block(root,Vector3(edge,1.66,depth*.5),Vector3(.32,2.26,depth),paint)
+	for j in [1,2,3]:
+		w.block(root,Vector3(edge+.19,1.54,j),Vector3(.094,1.61,.86),"314349")
+		w.block(root,Vector3(edge+.24,.74,j),Vector3(.23,.098,.97),"dfd2b7")
+	for sign_x in [-1,1]:
+		w.block(root,Vector3(x+span*.45,3.12,2+sign_x),Vector3(span+1.04,.16,2.61),trim).rotation.x = sign_x*.39
+		for j in 5:
+			var h = (2-j*.4)*.41
+			w.block(root,Vector3(edge,2.76+h*.5,2+sign_x*(j+.5)*.4),Vector3(.24,h,.411),paint)
+	# Study and laundry wings share an open passage into the lounge.
+	if span==3:
+		desk(w,p+Vector2(edge-1,1),true)
+		fixture(w,p,edge-1,3,"DRAWERS",{"Parts":2,"Coffee":1})
+	else:
+		fixture(w,p,edge-1,1,"PANTRY",{"Parts":1,"Bandage":1})
+		w.prop(w.pos(p+Vector2(edge-1,1),1.09),Vector3(.62,.25,.51),"c6bc99",Vector3.ZERO,true)
+	w.prop(w.pos(p+Vector2(x+.33,2.04),.112),Vector3(1.19,.029,2.3),"5f8778")
 
 func fixture(w,p,x,z,kind,goods):
 	var key = p+Vector2(x,z)
@@ -345,7 +391,7 @@ func decorate(w,p,kind,x,z,storey,n):
 						if posmod(a*4+b+k+int(h*10),5)==0: continue
 						w.prop(w.pos(q+Vector2(.202,.31*k-.31),h+.16),Vector3(.24,.28,.23),["c79e43","9f4933","e3d6ab","769692"][posmod(a+b+k,4)])
 			if a!=0: fixture(w,p,a,2,"ชั้นสินค้า",{"Snack":2,"Coffee":1} if a>0 else {"Water":2,"Food":1})
-		for a in [-4,-2,2,4]: fixture(w,p,a,back,"FRIDGE",{"Food":2,"Water":1})
+		for a in [-4,0,4]: fixture(w,p,a,back,"FRIDGE",{"Food":2,"Water":1})
 		for a in [-2,2]: desk(w,p+Vector2(a,3),true)
 		return
 	# A counter separates the public entrance and the staff area.
@@ -356,15 +402,15 @@ func decorate(w,p,kind,x,z,storey,n):
 	match kind:
 		3:
 			for a in [left,left+1,right-1,right]:
-				fixture(w,p,a,back,"GUN LOCKER",{"Pistol":1,"Pistol rounds":12} if a<0 else {"Shotgun":1,"Shells":6} if storey==0 else {"Rifle":1,"Rifle rounds":12})
+				fixture(w,p,a,-1 if a==right else back,"GUN LOCKER",{"Pistol":1,"Pistol rounds":12} if a<0 else {"Shotgun":1,"Shells":6} if storey==0 else {"Rifle":1,"Rifle rounds":12})
 			fixture(w,p,0,back,"AMMO",{"Vest":1,"Helmet":1,"Pistol rounds":12})
 			for a in [-3,3]:
 				desk(w,p+Vector2(a,-1),true)
 				desk(w,p+Vector2(a,-2),false)
 			for k in 12: w.prop(w.pos(p+Vector2(left+.135*k,1),1.55),Vector3(.045,2.65,.05),"2b3b40")
 		4:
-			for a in range(left,right+1,2):
-				fixture(w,p,a,back,"TOOLBOX",{"Axe":1,"Parts":3} if a<0 else {"Crowbar":1,"Medkit":1})
+			for a in [left,-2,2,right]:
+				fixture(w,p,a,-1 if abs(a)==right else back,"TOOLBOX",{"Axe":1,"Parts":3} if a<0 else {"Crowbar":1,"Medkit":1})
 			for side in [-1,1]:
 				for b in [-2,-1,0]:
 					var q = p+Vector2(side*4,b)

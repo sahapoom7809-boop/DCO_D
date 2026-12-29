@@ -23,6 +23,16 @@ func arm(w,body):
 
 func mount(w,node,key):
 	# Back mounts slope across the pack. Belt weapons point down in a sheath.
+	if key=="Hammer":
+		node.position = Vector3(.274,.855,.068)
+		node.rotation = Vector3(1.33,-.17,1.52)
+		w.block(node,Vector3(0,0,-.30),Vector3(.121,.10,.066),"5a3925")
+		return
+	if key=="Machete":
+		node.position = Vector3(.284,.973,.075)
+		node.rotation = Vector3(-1.92,.23,.1)
+		w.block(node,Vector3(0,0,-.389),Vector3(.143,.067,.57),"5a3925")
+		return
 	if key in ["Pistol","Knife","Revolver"]:
 		node.position = Vector3(.223*node.get_parent().get_meta("shape")[3],.927,.056)
 		node.basis = Basis(Vector3.RIGHT,-1.52)*Basis(Vector3.FORWARD,PI/2)
@@ -31,7 +41,7 @@ func mount(w,node,key):
 		w.block(node,Vector3(0,.026,-.053),Vector3(.108,.114,.058),"67472d")
 		return
 	var rifle = key in ["Rifle","Shotgun"]
-	var angle = -.67 if rifle else -.58
+	var angle = -.67 if rifle else {"Bat":-.58,"Crowbar":-.38,"Spade":-.22,"Pipe":-.85,"Axe":-.54}[key]
 	node.basis = Basis(Vector3.BACK,angle)*Basis(Vector3.RIGHT,PI/2)
 	node.position = Vector3(-.073,1.09,.463) if rifle else Vector3(-.222,.843,.47)
 	if key=="Axe":
@@ -66,3 +76,32 @@ func grip(w,body,side,wrist):
 	var reach = clampf(line.length(),.07,.724)
 	var bend = sqrt(maxf(.001,.363*.363-reach*reach*.25))
 	w.bend_arm(body,side,shoulder.lerp(wrist,.5)+guide*bend,wrist)
+
+# Wrist, local pitch/yaw/roll, second hand spacing and horizontal swing.
+const GRIPS = {
+	"Fists":[Vector3(.22,1.26,-.29),Vector3.ZERO,0.,0.],
+	"Knife":[Vector3(.257,1.13,-.35),Vector3(.14,-.21,-.23),0.,0.],
+	"Hammer":[Vector3(.31,1.035,-.26),Vector3(.68,-.39,1.52),0.,0.],
+	"Machete":[Vector3(.304,.99,-.21),Vector3(-.34,-.41,-.12),0.,1.46],
+	"Bat":[Vector3(.122,1.16,-.337),Vector3(1.09,-.94,.12),.136,1.64],
+	"Axe":[Vector3(.168,.998,-.307),Vector3(.64,.64,1.53),.224,0.],
+	"Spade":[Vector3(.211,1.05,-.241),Vector3(.29,.96,.42),.314,1.31],
+	"Pipe":[Vector3(.203,1.154,-.369),Vector3(.82,.48,.26),.163,1.55],
+	"Crowbar":[Vector3(.29,1.05,-.23),Vector3(.29,-.32,.78),0.,1.24]}
+
+func align_hands(w,key):
+	var wrists = w.hero.get_meta("limbs")
+	var basis = w.hand_models[key].basis
+	wrists[5].basis = basis
+	if GRIPS[key][2]>0.: wrists[2].basis = basis*Basis(Vector3.FORWARD,PI)
+
+func ready_pose(w):
+	var key = w.selected
+	var tool = w.hand_models[key]
+	var pose = GRIPS[key]
+	tool.visible = true
+	tool.position = pose[0]+Vector3(0,.018*sin(w.breath*3.1),0)
+	tool.rotation = pose[1]
+	grip(w,w.hero,1,tool.position)
+	if pose[2]>0.: grip(w,w.hero,0,tool.transform*Vector3(0,0,-pose[2]))
+	align_hands(w,key)

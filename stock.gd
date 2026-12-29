@@ -136,3 +136,40 @@ func icon(h,k,edge,gold):
 				"Spade": h.draw_colored_polygon(PackedVector2Array([Vector2(0,-15),Vector2(13,-25),Vector2(24,-23),Vector2(25,-11),Vector2(15,-1)]),edge)
 				"Machete": h.draw_line(Vector2(-7,7),Vector2(20,-22),edge,11,true)
 				"Pipe": h.draw_arc(Vector2(14,-15),6,0,TAU,14,gold,3)
+
+# Independent streams make a searched house stay searched across a reload.
+# Roll each cabinet once, then keep a few scarce tools somewhere on the island.
+func ration(w):
+	var sources = {}
+	var found = {}
+	var rng = RandomNumberGenerator.new()
+	for pt in w.caches:
+		var c = w.caches[pt]
+		if c.kind=="POWER BANK": continue
+		rng.seed = w.run_seed*8191+int(pt.x*13)*1709+int(pt.y*13)
+		var original = c.items
+		for item in original:
+			if not sources.has(item): sources[item] = []
+			sources[item].append(pt)
+		c.items = {}
+		var home = w.homes.layouts.has(c.room) or (c.room in w.city.levels and w.city.levels[c.room].kind in [0,1,2,7])
+		if rng.randf()<(.42 if home else .29): continue
+		var keys = original.keys()
+		while not keys.is_empty():
+			var item = keys.pop_at(rng.randi_range(0,keys.size()-1))
+			if item in GUNS and rng.randf()>(.37 if c.kind=="GUN LOCKER" else .09): continue
+			if item in w.CLOSE and rng.randf()>(.47 if c.kind=="TOOLBOX" else .22): continue
+			if item in ["Vest","Helmet","Medkit"] and rng.randf()>.43: continue
+			var amount = original[item]
+			if item in ["Shells","Rifle rounds","Pistol rounds"]: amount = rng.randi_range(2,maxi(2,amount/2))
+			elif amount>1: amount = rng.randi_range(1,amount)
+			c.items[item] = amount
+			found[item] = true
+			if c.items.size()>=2 or rng.randf()<.79: break
+	# Reserve at least one possible source for each weapon and consumable,
+	# without concentrating a full loadout in one shop.
+	for item in sources:
+		if found.has(item): continue
+		var options = sources[item].filter(func(pt):return w.caches[pt].items.is_empty())
+		if options.is_empty(): options = sources[item]
+		w.caches[options[rng.randi_range(0,options.size()-1)]].items[item] = 1

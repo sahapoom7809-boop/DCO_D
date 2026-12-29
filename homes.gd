@@ -203,3 +203,65 @@ func hits(p,r):
 		var q = p.clamp(rect.position,rect.end)
 		if p==q or p.distance_squared_to(q)<r*r: return true
 	return false
+
+func porch(w,root,x,z,top,style):
+	# A projecting cross-gable over a timber gallery with a recessed entry.
+	var span = minf(x-.32,2.21+style*.47)
+	var center = -.38*span
+	var depth = 1.23+style*.21
+	var eave = minf(top-.09,2.44)
+	var tone = ["4c685c","714a38","49596a"][style]
+	for j in 6:
+		w.prop(root.position+Vector3(center,.07,z+.12+j*depth/6.),Vector3(2*span,.12,depth/6.-.012),"86583c" if j%2 else "986946")
+	for sign_x in [-1,1]:
+		var beam = center+sign_x*(span-.12)
+		var post = Vector2(root.position.x+beam,root.position.z+z+depth-.11)
+		var rect = Rect2(post-Vector2(.14,.14),Vector2(.28,.28))
+		for ix in range(-1,2):
+			for iz in range(-1,2):
+				var cell = Vector2i(post.round())+Vector2i(ix,iz)
+				if not local_walls.has(cell): local_walls[cell] = []
+				local_walls[cell].append(rect)
+				if rect.grow(.34).has_point(Vector2(cell)): blocked[cell] = true
+		w.block(root,Vector3(beam,eave*.49,z+depth-.11),Vector3(.134,eave,.142),"ded1ab")
+		w.block(root,Vector3(beam,.32,z+depth-.11),Vector3(.28,.64,.28),"745643")
+		w.block(root,Vector3(beam-sign_x*.245,eave-.31,z+depth-.11),Vector3(.105,.81,.09),"d1bf95").rotation.z = sign_x*.73
+		var pitch = .46 if style!=1 else .33
+		var mid = eave+span*tan(pitch)*.5
+		w.block(root,Vector3(center+sign_x*span*.5,mid,z+depth*.35),Vector3((span+.2)/cos(pitch),.142,depth+1.01),tone).rotation.z = -sign_x*pitch
+		for j in 6:
+			var h = (1.-(j+.5)/6)*span*tan(pitch)
+			w.block(root,Vector3(center+sign_x*span*(j+.5)/6,eave+h*.5,z+depth*.84),Vector3(span/6+.01,h,.11),"b19572")
+	w.block(root,Vector3(center,eave-.07,z+depth-.11),Vector3(span*2+.15,.17,.19),"c9c2aa")
+	w.oval(root,Vector3(center,eave+.29,z+depth*.84+.08),Vector3(.47,.47,.068),"344245")
+	w.block(root,Vector3(0,2.05,z+.34),Vector3(.24,.18,.17),"edca89")
+
+func detailing(w,unit,kind,h,tone):
+	# Tops, legs, doors and fittings are part of the furniture, not loot markers.
+	if kind in ["NIGHTSTAND","ENDTABLE","DRAWERS"]:
+		for a in [-1,1]:
+			for b in [-1,1]:
+				w.block(unit,Vector3(.34*a,.12,.264*b),Vector3(.068,.24,.071),"503d32")
+		if kind=="NIGHTSTAND":
+			w.drum(unit,Vector3(.21,h+.09,.03),.107,.14,"967151")
+			w.drum(unit,Vector3(.21,h+.205,.03),.023,.24,"323b3c")
+			w.drum(unit,Vector3(.21,h+.348,.03),.167,.178,"c2a984",.115)
+		if kind=="DRAWERS":
+			for i in 3: w.block(unit,Vector3(-.27,h+.09+i*.053,-.08),Vector3(.34,.05,.26),["794537","a99a79","445860"][i]).rotation.y = .23*i
+			w.oval(unit,Vector3(.274,h+.13,-.136),Vector3(.16,.23,.16),"789085")
+	elif kind=="FRIDGE":
+		for j in 2:
+			w.block(unit,Vector3(0,h*(.36 if j==0 else .854),.426),Vector3(.94,h*(.688 if j==0 else .264),.063),tone)
+			w.block(unit,Vector3(-.334,h*(.55 if j==0 else .87),.498),Vector3(.047,.281,.076),"46504a")
+		w.block(unit,Vector3(.162,1.431,.469),Vector3(.193,.137,.016),"d4b883").rotation.z = -.24
+	elif kind=="TOOLBOX":
+		w.block(unit,Vector3(0,h+.214,0),Vector3(.77,.32,.47),"903f32")
+		w.block(unit,Vector3(0,h+.405,0),Vector3(.82,.061,.5),"622f2a")
+		w.block(unit,Vector3(0,h+.473,0),Vector3(.29,.087,.067),IRON)
+		for x in [-.21,.21]: w.block(unit,Vector3(x,h+.335,.244),Vector3(.071,.134,.045),"bba578")
+	elif kind in ["AMMO","GUN LOCKER","MEDICINE"]:
+		for i in 4:
+			w.block(unit,Vector3(-.23,h-.108-i*.058,.462),Vector3(.271,.024,.02),"293433")
+		w.block(unit,Vector3(.34,h*.51,.465),Vector3(.065,.21,.045),"afab92")
+		if kind=="AMMO":
+			for i in 3: w.block(unit,Vector3(.29-.29*i,h+.136,-.051),Vector3(.246,.185,.34),["666647","877445","55594c"][i])

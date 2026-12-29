@@ -81,6 +81,11 @@ func test():
 	game.equip(false)
 	game.equip(true)
 	assert(game.selected=="Fists")
+	# Fixed fixtures keep interaction tests independent of loot scarcity.
+	var empty_count = game.caches.values().filter(func(c):return c.items.is_empty()).size()
+	assert(empty_count>game.caches.size()*.23 and empty_count<game.caches.size()*.75)
+	print("Unsearched empty fixtures: ",empty_count," / ",game.caches.size())
+	game.caches[Vector2(18,7)].items = {"Pistol":1}
 	game.player = Vector2(18,7)
 	game.hero.position = game.pos(game.player)
 	game.interact()
@@ -214,6 +219,8 @@ func test():
 	g.player = Vector2(6,10)
 	assert(g.nearest_loot()==null)
 	for room in [Vector2(6,6),Vector2(-6,-6)]:
+		g.caches[find_cache(g,room,"VANITY")].items = {"Medkit":1,"Bandage":1}
+		g.caches[find_cache(g,room,"NIGHTSTAND")].items = {"Parts":1}
 		assert(approach(g,find_cache(g,room,"VANITY")))
 		g._input(finger)
 		g.advance_search(3)
@@ -260,6 +267,7 @@ func test():
 		g.player = room+Vector2(0,4)
 		g.update_roofs()
 		assert(g.roofs[room].visible)
+	g.caches[g.ARMORY].items = {"Rifle":1,"Rifle rounds":12}
 	g.player = g.ARMORY+Vector2(0,1)
 	g.interact()
 	g.advance_search(3)
@@ -560,7 +568,7 @@ func test():
 	for item in fighter.CLOSE:
 		fighter.choose_weapon(item)
 		assert(fighter.selected==item)
-		if item!="Fists": assert(fighter.holsters[item].visible)
+		if item!="Fists": assert(not fighter.holsters[item].visible and fighter.hand_models[item].visible)
 		fighter.spawn(fighter.player+Vector2.RIGHT)
 		var enemy = fighter.enemies.back()
 		enemy.hp = 6
@@ -576,12 +584,16 @@ func test():
 		assert(enemy.hp==6 and fighter.energy<before_energy)
 		fighter.animate_player(period*.3,0)
 		assert(enemy.hp==6-fighter.CLOSE[item][1])
-		if item in ["Bat","Axe","Spade","Pipe","Crowbar"]:
-			var support = fighter.hand_models[item].transform*Vector3(0,0,-.19 if item=="Spade" else -.125)
+		if fighter.loadout.GRIPS[item][2]>0:
+			var support = fighter.hand_models[item].transform*Vector3(0,0,-fighter.loadout.GRIPS[item][2])
 			assert(support.is_equal_approx(fighter.hero.get_meta("limbs")[2].position))
 		fighter.animate_player(period*.6,0)
 		assert(fighter.swing_time==0 and not fighter.hero.get_node("Gun").visible)
-		if item!="Fists": assert(not fighter.hand_models[item].visible)
+		if item!="Fists":
+			assert(fighter.hand_models[item].visible)
+			fighter.enemies.clear()
+			fighter.animate_player(3.,0.)
+			assert(fighter.holsters[item].visible and not fighter.hand_models[item].visible)
 		fighter.enemies.clear()
 		fighter.cooldown = 0
 	fighter.choose_weapon("Bat")
@@ -596,7 +608,7 @@ func test():
 	again.slot = fighter.slot
 	resume_saved(again)
 	again.auto_save = false
-	assert(again.holsters.Bat.visible)
+	assert(again.hand_models.Bat.visible)
 	assert(again.selected=="Bat" and again.owned==fighter.owned and again.carried().Pistol==fighter.carried().Pistol)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(fighter.slot))
 	print("Unarmed start, looting, melee contact, cover, holstering and saves passed")
@@ -917,6 +929,7 @@ func test():
 	city_test(g)
 	road_test(w)
 	test_inheritance(w)
+	stability_21()
 	print("All checks passed")
 	quit()
 
@@ -1038,3 +1051,122 @@ func city_test(w):
 				errors += 1
 	print("errors ",errors)
 	assert(errors==0 and city.upper_serial==36)
+func stability_21():
+	var w = load("res://main.tscn").instantiate()
+	w.run_seed = 76
+	w.auto_save = false
+	w.slot = "user://stability21.save"
+	root.add_child(w)
+	w.journey.choose(w,0)
+	w.set_physics_process(false)
+	w.enemies.clear()
+	w.wave = 900.
+	assert(w.fleet.parked.size()>=3)
+	var types = [0]
+	for c in w.fleet.parked:
+		if c.kind not in types: types.append(c.kind)
+		assert(w.inside_car(c.p) and not w.truck_clear(c.p,c.yaw,false))
+	assert(types.size()==4)
+	var original_pos = w.car_pos
+	w.player = original_pos+Vector2.DOWN*1.4
+	w.interact()
+	assert(w.driving)
+	var health = w.hp
+	w.spawn(original_pos+Vector2.DOWN*1.34)
+	w.enemies.back().body.rotation.y = 0
+	w._physics_process(.03)
+	assert(w.fleet.hp==141 and w.hp==health)
+	w.enemies.clear()
+	w.parts = 200
+	w.fleet.damage(w,200)
+	w.drive_step(Vector2.RIGHT,.1)
+	assert(w.car_pos==original_pos and w.fleet.hp==0)
+	w.fleet.repair(w)
+	assert(w.fleet.hp==30 and w.parts==199)
+	w.interact()
+	assert(not w.driving)
+	var c = w.fleet.parked[0]
+	w.player = w.free_place(c.p,w.hero)
+	w.interact()
+	assert(w.driving and w.fleet.kind==c.kind and w.fleet.parked[0].hp==30)
+	w.interact()
+	w.player = Vector2(0,14)
+	var buddy = w.guards[5]
+	buddy.p = Vector2(0,14.7)
+	buddy.need = "med"
+	for j in 15:
+		w.travel(Vector2.DOWN,.032)
+		w.defend(.032)
+		assert(buddy.p.distance_to(w.player)>=.619)
+	assert(w.player.y>15.7 and absf(buddy.p.x)>.6)
+	w.walking = Vector2.ZERO
+	w.owned = ["Hammer","Pistol"]
+	w.choose_weapon("Hammer")
+	w.choose_weapon("Pistol")
+	w.rounds[0] = 1
+	w.reserve[0] = 0
+	w.fire(Vector2.RIGHT)
+	assert(w.selected=="Hammer" and w.notice.begins_with("กระสุนหมด") and not w.hero.get_node("Gun").visible)
+	w.cooldown = 0
+	w.fire(Vector2.RIGHT)
+	assert(w.swing_key=="Hammer" and w.swing_time>0)
+	w.animate_player(.7,0.)
+	var key = find_cache(w,Vector2(6,6),"VANITY")
+	assert(approach(w,key))
+	w.caches[key].items = {"Bandage":1}
+	assert(w.marker_visible(key))
+	w.interact()
+	w.advance_search(4.)
+	assert(w.opened==key and not w.marker_visible(key))
+	w.opened = null
+	assert(w.nearest_loot()==key)
+	w.interact()
+	w.take(-1)
+	assert(w.nearest_loot()!=key)
+	w.auto_save = true
+	var touch = InputEventScreenTouch.new()
+	touch.pressed = true
+	var operator = w.guards[6]
+	w.parts = 500
+	for index in [0,1,4,5,3,2]:
+		var site = w.SITES[index]
+		w.repair(site,true)
+		w.player = site
+		w.claim(site)
+		w.managing = true
+		w.give_order(operator,"base")
+		var f = w.forts[site]
+		for i in f.slots:
+			touch.position = w.fort_rect(i).get_center()
+			w._input(touch)
+			assert(w.level(i)==1)
+			var previous = f.models[i]
+			w.end_shift(operator)
+			w.begin_shift(operator,i)
+			operator.p = operator.life.target
+			operator.body.position = w.pos(operator.p)
+			w.defend(.04)
+			assert(operator.active)
+			for j in 2:
+				w._input(touch)
+				assert(operator.active and f.models[i]==previous and not previous.is_queued_for_deletion())
+				w.defend(.04)
+			assert(w.level(i)==3 and w.save_status=="SAVED")
+		w.managing = false
+	w.managing = true
+	touch.position = w.fort_rect(8).get_center()
+	w._input(touch)
+	assert(not w.managing and w.radio_contact()!=null and w.radio_delay>0)
+	var copy = load("res://main.tscn").instantiate()
+	copy.slot = w.slot
+	resume_saved(copy)
+	copy.auto_save = false
+	assert(copy.fleet.save()==w.fleet.save() and copy.radio_id==w.radio_id)
+	assert(copy.camp==w.camp and copy.fort_save()==w.fort_save())
+	assert(copy.caches[key].seen and not copy.marker_visible(key))
+	copy.defend(.03)
+	w.auto_save = false
+	w.queue_free()
+	copy.queue_free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(w.slot))
+	print("0.21 stability: 78 construction steps, active workers, radio, reload, cars, yielding, loot and ammo passed")

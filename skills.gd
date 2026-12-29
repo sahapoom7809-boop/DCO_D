@@ -6,7 +6,7 @@ const ORDER = [2,1,3,0,4]
 const TITLES = ["การยิง","ไหวพริบ","ความอึด","การต่อสู้","วิชาชีพ"]
 const FIELDS = ["shots","sense","run","fight","work"]
 const JOBS = ["เกษตรกรรม","ช่างกล","การแพทย์","เคมี","การสื่อสาร","โภชนาการ"]
-const JOB_OUTPUT = [1,4,5,3,2,1]
+const JOB_OUTPUT = [1,4,0,3,5,1]
 const TRAIN = ["ยิงโดนเป้าหมาย","ค้นตู้ใหม่","เดินทางด้วยเท้า","โจมตีประชิดโดน","ซ่อม สร้าง ชวนคน และผลิตของ"]
 const HABITS = ["นิ่งเมื่อเล็ง","ช่างสังเกต","ชอบวิ่ง","ซ้อมมวย","ชอบลงมือทำ"]
 const WEAK = ["มือสั่น","ใจร้อน","เหนื่อยง่าย","ไม่ชอบปะทะ","ไม่ถนัดงานช่าง"]
@@ -20,7 +20,7 @@ const TRADES = [
 	[["พืชอาหาร",1,"Food"],["สมุนไพร",1,"Medkit"]],
 	[["งานกลึง",4,"Parts"],["ช่างอาวุธ",2,"Rifle rounds"]],
 	[["เวชปฏิบัติ",0,"Medkit"],["เวชฟื้นฟู",0,"Recovery"]],
-	[["เคมีดินปืน",3,"Rifle rounds"],["เภสัชกรรม",5,"Medkit"]],
+	[["เคมีดินปืน",3,"Rifle rounds"],["เภสัชกรรม",0,"Medkit"]],
 	[["ประสานเสบียง",5,"Food"],["เครือข่ายช่าง",5,"Parts"]],
 	[["ถนอมอาหาร",1,"Food"],["อาหารฟื้นกำลัง",1,"Recovery"]]]
 const FACILITIES = ["เต็นท์พยาบาล","แปลงผัก","โรงช่าง","คลังอาวุธ","ลานรีไซเคิล","เสาวิทยุ"]
@@ -124,7 +124,8 @@ func output_bonus(w,g=null):
 				2: w.reserve[0] += 3*extra
 				3: w.reserve[1] += 2*extra
 				4: w.parts += extra
-				5: w.kits += extra
+				0: w.kits += extra
+				5: w.radio_delay = maxf(0.,w.radio_delay-6.*extra)
 	var id = paths_of(g)[4]
 	if id==0: return
 	var trade = TRADES[bio.job][id-1]
