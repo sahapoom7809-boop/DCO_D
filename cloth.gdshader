@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+uniform float injury = 0.;
 varying vec3 local;
 uniform sampler2D faces : source_color, filter_linear_mipmap;
 void vertex(){ local = VERTEX; }
@@ -14,6 +15,14 @@ void fragment(){
 		vec3 cloth = texture(faces,UV).rgb;
 		ALBEDO = mix(ALBEDO,cloth*.78,UV2.x);
 		EMISSION = cloth*.17*UV2.x;
+	}
+	if(injury>.04){
+		float grain=fract(sin(dot(floor(p*2.1),vec3(5.28,8.73,2.41)))*1773.);
+		vec2 q=local.xy-vec2(-.108,1.32);
+		q.x+=q.y*.31;
+		float d=min(length(q*vec2(1.4,.76)),length((local.xy-vec2(.11,1.035))*vec2(1.,1.36))+.068);
+		float stain=1.-smoothstep(.0,.047,d+.029*wear+.046*grain-injury*.185);
+		ALBEDO=mix(ALBEDO,vec3(.295,.041,.026)*(.7+.47*grain),stain*.92);
 	}
 	SPECULAR = .18;
 	ROUGHNESS = .92;

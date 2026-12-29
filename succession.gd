@@ -62,6 +62,7 @@ func pass_on(w):
 	w.last_slung = ""
 	w.loading = 0.
 	w.swing_time = 0.
+	w.motion.reset()
 	w.cooldown = 0.
 	w.aim_time = 0.
 	w.beam = 0.

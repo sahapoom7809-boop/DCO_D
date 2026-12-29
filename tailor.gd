@@ -85,13 +85,13 @@ func form(tint,rows,p=Vector3.ZERO,rot=Vector3.ZERO,n=12):
 func patch(c,x,y,z,w,h,d,tilt=0.0,around=0.0,n=8):
 	form(c,[[-h*.5,.001,.001],[-h*.38,w*.41,d*.41],[0,w*.5,d*.5],[h*.38,w*.41,d*.41],[h*.5,.001,.001]],Vector3(x,y,z),Vector3(0,around,tilt),n)
 
-func legs(body,alive,shape):
+func legs(body,alive,shape,look):
 	for s in [-1,1]:
 		var hip = Node3D.new()
 		body.add_child(hip)
 		hip.position = Vector3(s*.094*shape[3],.89,0)
-		var key = "thigh"+str(s)+str(alive)
-		var pants = "39403e" if alive else "4b443c"
+		var key = "thigh"+str(s)+str(alive)+str(look)
+		var pants = ["455154","594c39","303d52","4b5341"][look] if alive else "4b443c"
 		if not pieces.has(key):
 			start()
 			form(pants,[[-.47,.039,.05],[-.41,.091,.085,-.025],[-.36,.095,.10],[-.31,.086,.097],[-.24,.108,.11],[-.14,.105,.126],[.012,.117,.133],[.076,.06,.085]])
@@ -103,7 +103,7 @@ func legs(body,alive,shape):
 		var knee = Node3D.new()
 		knee.position = Vector3(0,-.413,-.025)
 		hip.add_child(knee)
-		key = "boot"+str(alive)
+		key = "boot"+str(alive)+str(look)
 		if not pieces.has(key):
 			start()
 			form(pants,[[-.33,.065,.075],[-.228,.084,.085,.027],[-.202,.075,.079,.031],[-.12,.09,.099,.029],[-.04,.078,.082],[.04,.082,.087],[.085,.045,.052]])
@@ -114,7 +114,7 @@ func legs(body,alive,shape):
 		finish(knee,key).scale = Vector3(lerpf(1.,shape[6],.72)*.86,1,lerpf(1.,shape[6],.44)*.87)
 
 func jacket(body,c,skin,alive,id,look,i):
-	var key = "coat"+c+str(id)+skin+str(i)
+	var key = "coat"+c+str(id)+skin+str(i)+str(look)
 	tailoring = cast.SHAPE[i]
 	torso_id = i if alive else -1
 	if not pieces.has(key):
@@ -156,6 +156,19 @@ func jacket(body,c,skin,alive,id,look,i):
 			form(c,[[1.328,.209,.161,-.008],[1.363,.216,.154,-.011],[1.393,.224,.148,-.01],[1.421,.218,.143,-.008],[1.442,.184,.129,-.014],[1.457,.142,.116,-.019],[1.474,.089,.088,-.017],[1.487,.065,.063,-.017],[1.491,.049,.045,-.017]],Vector3.ZERO,Vector3.ZERO,36)
 			for side in [-1,1]:
 				patch(c,side*.096,1.435,-.096,.056,.144,.066,-side*.45,side*.26,16)
+			# Small distinct silhouettes remain legible from the overhead camera.
+			if look==0:
+				form("91462e",[[1.421,.153,.128],[1.443,.162,.14],[1.476,.12,.13],[1.502,.095,.092],[1.508,.075,.08]],Vector3(0,0,-.019),Vector3(0,0,.075),24)
+				patch("ae5632",-.062,1.359,-.17,.074,.204,.038,-.32)
+			elif look==1:
+				for h in [1.155,1.257]:
+					form("ab985f",[[h,.23,.164],[h+.022,.234,.178]],Vector3.ZERO,Vector3.ZERO,24)
+			elif look==2:
+				for j in 4:
+					patch("313834",-.094+.064*j,1.19,-.165,.065,.171,.071,0,0,12)
+					patch("88765c",-.094+.064*j,1.215,-.202,.052,.039,.012)
+			else:
+				form("394145",[[1.364,.208,.132],[1.406,.221,.157],[1.46,.155,.13],[1.494,.092,.089]],Vector3(0,0,.05),Vector3.ZERO,24)
 			if i in [1,4,8]:
 				patch("504735",0,1.44,.113,.33,.15,.217,0,0,24)
 			patch("bfa977",0,1.17,.425,.15,.063,.016)
@@ -173,10 +186,12 @@ func jacket(body,c,skin,alive,id,look,i):
 	torso_id = -1
 	var coat = finish(body,key)
 	coat.name = "Coat"
+	if alive: coat.material_override = fabric.duplicate()
 
 func face(body,skin,i,alive):
 	var head = MeshInstance3D.new()
 	head.mesh = cast.sculpt(i,alive)
+	if alive: head.material_override = cast.material.duplicate()
 	head.name = "Head"
 	body.add_child(head)
 	head.position = Vector3(0,1.624,-.052)
@@ -202,6 +217,14 @@ func face(body,skin,i,alive):
 			var loose = cut in ["bob","loose"]
 			var wave = cut in ["wave","curl","bun"]
 			var curl = .01 if wave else .004
+			# Locks across the parting add volume to the crown.
+			for strand in 19:
+				var side = (strand-9)*.095
+				var span = width*side
+				var y = high*sqrt(1.-side*side)
+				var lift = .024 if wave else .012
+				var drift = .022 if cut in ["wave","bob"] else -.007
+				lock_strand(Vector3(span,y*.76,-.05),Vector3(span+drift,y+lift*2.,.013),Vector3(span*.86,y*.64,.091),shade*(.91+.18*sin(strand*3.4)),.011,8,curl*.53,strand)
 			for j in 42:
 				var a = (j/41.-.5)*(3.98 if loose else 3.48)
 				var t = sin(14.7*j+i)
@@ -239,17 +262,19 @@ func outfit(body,dye,skin,alive,id,look,i):
 	body.set_meta("shape",shape)
 	body.set_meta("face",i)
 	body.scale = Vector3.ONE*shape[0]
-	legs(body,alive,shape)
+	legs(body,alive,shape,look)
 	jacket(body,dye,skin,alive,id,look,i)
 	face(body,skin,i,alive)
 	for side in [-1,1]:
 		for part in 3:
-			var key = dye+str(part)+str(alive)+skin
+			var key = dye+str(part)+str(alive)+skin+str(side if part==2 else 0)
 			if not pieces.has(key):
 				start()
 				if part==2:
-					patch("383631" if alive else skin,0,0,0,.093,.136,.111,0,0,14)
-					patch("554533" if alive else skin,-.032,.018,-.031,.046,.072,.067)
+					patch("383631" if alive else skin,0,0,0,.093,.123,.111,0,0,14)
+					for digit in 4:
+						patch("584e41" if alive else skin,-side*.005,.042-.026*digit,-.049,.081-.004*digit,.027,.039,0,0,8)
+					patch("554533" if alive else skin,-side*.032,.018,-.031,.046,.072,.067)
 				else:
 					# Arm solver stretches the local Z axis between joints.
 					var c = dye if alive or part==0 else skin

@@ -10,69 +10,38 @@ var kind = 0
 var hp = HP[0]
 var parked = []
 
+var shop = preload("res://coachwork.gd").new()
+var headlight = SpotLight3D.new()
+
 func body(w,i,pt,angle):
-	var t = Node3D.new()
-	w.add_child(t)
-	t.position = w.pos(pt)
-	t.rotation.y = angle
-	var tint = PAINT[i]
-	var glass = "1a353e"
-	var trim = "292e2e"
-	var high = [1.36,1.20,1.79,1.55][i]
-	var depth = [1.24,1.76,2.52,2.13][i]
-	var start = [-.94,-.87,-1.18,-.89][i]
-	var center = start+depth*.5
-	w.block(t,Vector3(0,.51,0),Vector3(1.53,.51,2.91),tint)
-	w.block(t,Vector3(0,.29,0),Vector3(1.42,.19,2.82),trim)
-	w.block(t,Vector3(0,(high+.69)*.5,center),Vector3(1.34,high-.69,depth),glass)
-	w.block(t,Vector3(0,high,center),Vector3(1.48,.10,depth+.06),tint)
-	var rake = [.22,.41,.11,.21][i]
-	w.block(t,Vector3(0,(high+.68)*.5,start-.06),Vector3(1.345,high-.66,.19),glass).rotation.x = rake
-	for side in [-1,1]:
-		var x = side*.696
-		for z in [start-.06,start+depth-.05,center]:
-			w.block(t,Vector3(x,(high+.69)*.5,z),Vector3(.082,high-.64,.081),tint).rotation.x = rake if z<start else 0.
-		w.block(t,Vector3(side*.79,.93,start+.07),Vector3(.20,.11,.14),trim)
-		w.block(t,Vector3(side*.779,.59,start+.82),Vector3(.044,.045,.21),"b8b3a1")
-		w.block(t,Vector3(.56*side,.566,-1.466),Vector3(.31,.178,.06),"f9eac1")
-		w.block(t,Vector3(.62*side,.54,1.464),Vector3(.23,.23,.05),"c72c24")
-		for z in [-.95,.95]:
-			w.block(t,Vector3(.738*side,.724,z),Vector3(.21,.098,.84),trim)
-			w.wheel(side*.73,z,.344,.252,"161e21",t)
-			w.wheel(side*.864,z,.196,.04,"919895",t)
-			w.wheel(side*.893,z,.108,.04,"414948",t)
-		if i==0:
-			w.block(t,Vector3(side*.698,.89,.89),Vector3(.13,.29,1.10),tint)
-		if i==2:
-			w.block(t,Vector3(side*.692,1.21,.58),Vector3(.105,1.04,1.5),tint)
-			w.block(t,Vector3(side*.774,.62,0),Vector3(.04,.15,2.83),"ab342a")
-			for dim in [Vector3(.045,.56,.16),Vector3(.045,.16,.56)]:
-				w.block(t,Vector3(side*.751,1.22,.54),dim,"ae362b")
-		if i==3:
-			w.block(t,Vector3(x*.83,high+.13,center),Vector3(.08,.11,depth),trim)
-			w.block(t,Vector3(x,.66,-1.52),Vector3(.07,.6,.09),trim)
-	for side in [-1,1]:
-		w.block(t,Vector3(0,.314,1.501*side),Vector3(1.64,.144,.14),"666968")
-	for j in range(-3,4):
-		w.block(t,Vector3(j*.1,.535,-1.466),Vector3(.071,.197,.072),trim)
-		if i==0: w.block(t,Vector3(j*.18,.78,.884),Vector3(.17,.08,.97),"393938")
-	if i==0: w.block(t,Vector3(0,.904,1.389),Vector3(1.46,.27,.11),tint)
-	if i==1:
-		w.block(t,Vector3(0,.96,1.03),Vector3(1.354,.51,.15),glass).rotation.x = -.47
-		w.block(t,Vector3(0,.79,1.33),Vector3(1.51,.08,.35),tint)
-	if i==2:
-		for j in [-1,1]: w.block(t,Vector3(j*.33,high+.098,-.91),Vector3(.64,.135,.26),"3979b2" if j<0 else "c03226")
-		for dim in [Vector3(.79,.045,.21),Vector3(.21,.045,.79)]: w.block(t,Vector3(0,high+.07,.29),dim,"b63328")
-	if i==3:
-		for j in 5: w.block(t,Vector3(0,high+.116,start+.21+j*.43),Vector3(1.26,.06,.067),trim)
-		w.drum(t,Vector3(0,1.,1.403),.35,.23,trim).rotation.x = PI/2
-		w.drum(t,Vector3(0,1.,1.52),.17,.04,"8e9389").rotation.x = PI/2
-	return t
+	var node = shop.vehicle(i,PAINT[i])
+	w.add_child(node)
+	node.position = w.pos(pt)
+	node.rotation.y = angle
+	return node
+
+func turn_wheels(w,dist):
+	for axle in w.truck.get_children():
+		axle.rotation.x -= dist/.319
+
+func illuminate(w,dark,wet):
+	shop.material.set_shader_parameter("wet",wet)
+	headlight.visible = w.driving and hp>0 and dark>.05
+	if not headlight.visible: return
+	headlight.position = w.truck.position+Basis(Vector3.UP,w.truck.rotation.y)*Vector3(0,.634,-1.58)
+	headlight.rotation = Vector3(-.125,w.truck.rotation.y,0)
+	headlight.light_energy = dark*7.3
 
 func park(w,i,pt,yaw,life):
 	parked.append({"p":pt,"yaw":yaw,"kind":i,"hp":life,"node":body(w,i,pt,yaw)})
 
 func setup(w,data):
+	w.add_child(headlight)
+	headlight.spot_range = 14.
+	headlight.spot_angle = 32.
+	headlight.spot_angle_attenuation = .91
+	headlight.light_color = Color("ffe9be")
+	headlight.visible = false
 	if not data.is_empty():
 		kind = data[0]
 		hp = data[1]

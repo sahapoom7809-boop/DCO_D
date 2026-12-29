@@ -49,6 +49,7 @@ func block(parent,p,s,color):
 
 var armory = preload("res://armory.gd").new()
 var loadout = preload("res://loadout.gd").new()
+var motion = preload("res://motion.gd").new()
 var tailor = preload("res://tailor.gd").new()
 
 var fitting = preload("res://fitting.gd").new()
@@ -76,6 +77,7 @@ func spawn(p):
 	if p==null: return
 	enemies.append({"body":actor(p,false),"p":p,"hp":2,"delay":0.0,"target":p})
 
+var transfer = preload("res://transfer.gd").new()
 var journey = preload("res://journey.gd").new()
 
 func _ready():
@@ -326,6 +328,7 @@ func drive_step(axis,dt):
 	if fleet.hp<=0:
 		velocity = Vector2.ZERO
 		return
+	var starting_point = player
 	var yaw = truck.rotation.y
 	# Integrate acceleration at the same small intervals used by vehicle sweeps.
 	var count = maxi(1,ceili(dt*155))
@@ -351,6 +354,7 @@ func drive_step(axis,dt):
 		car_pos = player
 		truck.rotation.y = yaw
 	truck.rotation.y = yaw
+	fleet.turn_wheels(self,(player-starting_point).dot(Vector2.UP.rotated(-yaw)))
 
 func bump(at,yaw):
 	for e in enemies.duplicate():
@@ -419,6 +423,7 @@ func pause_game():
 	if hero==null or result!="": return
 	if auto_save: checkpoint()
 	waiting = true
+	transfer.note = ""
 	hud.queue_redraw()
 
 func zoom_rect(i):
@@ -470,6 +475,8 @@ func _input(e):
 	if e is InputEventScreenTouch and not e.pressed:
 		pinch.erase(e.index)
 		fingers.erase(e.index)
+	if waiting or (journey.choosing and not journey.confirm):
+		if transfer.handle(self,e): return
 	if waiting:
 		var tap = (e is InputEventScreenTouch or e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT) and e.pressed
 		if (tap and pause_rect(0).has_point(e.position)) or e.is_action_pressed("ui_accept") or e.is_action_pressed("ui_cancel"):
@@ -510,7 +517,10 @@ func _notification(what):
 	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_WM_CLOSE_REQUEST]:
 		pause_game()
 	elif what==NOTIFICATION_WM_GO_BACK_REQUEST:
-		if waiting:
+		if not transfer.pending.is_empty():
+			transfer.pending = []
+			hud.queue_redraw()
+		elif waiting:
 			waiting = false
 			hud.queue_redraw()
 		elif hero!=null: pause_game()
@@ -642,7 +652,8 @@ func _physics_process(dt):
 			advance_search(dt)
 			if opened!=null: return
 	travel(walk.limit_length(),dt)
-	hero.position = pos(player)
+	hero.position = pos(player,hero.position.y if not driving else 0.)
+	motion.soil(hero,hp,skills.max_hp(self))
 	aid(dt)
 	follow()
 	var right = stick(false)
@@ -741,9 +752,11 @@ func draw_hud():
 		hud.draw_string(ui_font,hud.size/2-Vector2(320,31),"บันทึกเกมแล้ว" if ok else "ยังบันทึกไม่สำเร็จ",HORIZONTAL_ALIGNMENT_CENTER,640,21,Color("96e4ca"))
 		chip(pause_rect(0),"เล่นต่อ")
 		if ok: chip(pause_rect(1),"กลับหน้าแรก")
+		transfer.draw(self)
 		return
 	if journey.choosing or journey.talking!=null:
 		journey.draw(self)
+		if journey.choosing and not journey.confirm: transfer.draw(self)
 		return
 	if team_open:
 		draw_team()
@@ -1056,7 +1069,11 @@ func apply_light():
 	var dusk = smoothstep(.0,.85,-cos(clock*TAU/240))
 	sun.light_energy = lerpf(.54,1.34,daylight)
 	sun.light_color = Color("adc9ff").lerp(Color("ffb274").lerp(Color("ffedcf"),dusk),daylight)
-	sun.shadow_opacity = lerpf(.38,.94,daylight)
+	# Quantize sun updates to avoid rebuilding shadow maps for tiny changes.
+	var arc = floorf(clampf((clock-50.)/140.,0.,1.)*96.)/96.
+	var pitch = lerpf(20.,57.,sin(arc*PI))
+	sun.rotation_degrees = Vector3(-pitch,-87.+arc*152.,0) if daylight>.01 else Vector3(-43,-61,0)
+	sun.shadow_opacity = lerpf(.32,.78,daylight)
 	camera.environment.ambient_light_energy = lerpf(.86,.72,daylight)
 	camera.environment.ambient_light_color = Color("98b7e7").lerp(Color("afc5e1"),daylight)
 	lamp.light_energy = (1.0-daylight)*2.48
@@ -1081,15 +1098,16 @@ func checkpoint():
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
 		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay],run_seed]
 	save_timer = 15.0
-	save_status = "SAVE FAILED"
+	save_status = "SAVED" if store_run(state) else "SAVE FAILED"
+
+func store_run(state):
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
-	if not file: return
+	if not file: return false
 	file.store_var(state)
 	file.flush()
 	var error = file.get_error()
 	file.close()
-	if error==OK and DirAccess.rename_absolute(ProjectSettings.globalize_path(slot+".tmp"),ProjectSettings.globalize_path(slot))==OK:
-		save_status = "SAVED"
+	return error==OK and DirAccess.rename_absolute(ProjectSettings.globalize_path(slot+".tmp"),ProjectSettings.globalize_path(slot))==OK
 
 func read_run():
 	if not FileAccess.file_exists(slot): return []
@@ -1239,7 +1257,9 @@ func mark_medic():
 func sync_car():
 	truck.position = pos(car_pos)
 	hero.visible = not driving
-	if driving: ready_time = 0.
+	if driving:
+		ready_time = 0.
+		motion.reset()
 	for g in guards:
 		if driving and g.order=="follow" and g.hp>0 and g.p.distance_to(car_pos)<6 and room_at(g.p)==null and can_board(g.p):
 			g.in_car = true
@@ -1255,26 +1275,26 @@ func sync_car():
 
 func stride(body,dt,speed):
 	var undead = not body.has_node("Gun")
-	var hurt = body==hero and hp<35
-	var phase = body.get_meta("gait",0.0)+dt*speed*(7.1 if undead else 11.6 if body==hero else 9.6)
+	if not undead:
+		motion.walk(self,body,dt,speed)
+		return
+	var phase = body.get_meta("gait",0.0)+dt*speed*7.1
 	body.set_meta("moving",speed)
 	body.set_meta("gait",phase)
 	var lift = abs(sin(phase))*speed
 	body.position.y = .034*lift
-	if hurt: body.position.y -= maxf(0,sin(phase))*.048*speed
 	var coat = body.get_node("Coat")
 	coat.position.y = .009*sin(breath*2.4+body.get_meta("offset"))
 	coat.rotation.y = -.117*sin(phase)*speed
-	coat.rotation.z = (.049 if hurt else .014)*cos(phase)*speed
+	coat.rotation.z =  .014*cos(phase)*speed
 	for i in 2:
 		var leg = body.get_child(i)
 		var a = phase+i*PI
 		var bend = pow(maxf(0,cos(a)),1.7)*speed
-		var arc = .37 if undead else .66 if body==hero else .49
-		if hurt and i==1: arc *= .53
+		var arc = .37
 		leg.rotation.x = sin(a)*speed*arc+bend*.52
-		leg.get_child(1).rotation.x = -bend*(1.25 if body==hero else .9)-.09*speed
-	if undead: shamble(body,phase,false)
+		leg.get_child(1).rotation.x = -bend*.9-.09*speed
+	shamble(body,phase,false)
 
 func shamble(body,phase,strike):
 	var t = breath*3.2+body.get_meta("offset")
@@ -1791,6 +1811,7 @@ func defend(dt):
 		g.hit -= dt
 		g.fire -= dt
 		if g.in_car: continue
+		motion.soil(g.body,g.hp,skills.max_hp(self,g))
 		if g.hp<=0:
 			end_shift(g)
 			g.task = "บาดเจ็บหนัก"
@@ -3991,6 +4012,7 @@ func choose_weapon(k):
 	if loading>0 or swing_time>0: return
 	for tool in hand_models.values(): tool.visible = false
 	ready_time = 2.6 if k in hand_models else 0.
+	if k!=selected: motion.reset()
 	selected = k
 	if k in CLOSE and k!="Fists": preferred = k
 	rifle = k in ["Rifle","Shotgun"]
@@ -4034,6 +4056,7 @@ func begin_swing(direction,kind):
 	senses.noise(self,player,2.3 if kind in ["Fists","Knife"] else 5.6)
 	for tool in hand_models.values(): tool.visible = false
 	ready_time = 2.6
+	motion.begin(kind,stats[2])
 	swing_key = kind
 	swing_dir = direction.normalized()
 	energy = maxf(0,energy-swing_cost(stats))
@@ -4068,7 +4091,7 @@ func resolve_swing():
 			collapse(e.body,push)
 			enemies.erase(e)
 		else:
-			for step in 6: e.p = move_actor(e.p,push*stats[6]/6,e.body)
+			for step in 6: e.p = move_actor(e.p,push*stats[6]*motion.bonus_push()/6,e.body)
 			e.body.position = pos(e.p)
 			e.delay = 0
 		kick = .046 if swing_key in ["Fists","Knife"] else .095
@@ -4157,6 +4180,7 @@ void fragment(){
 		shadows.shader = shader
 	var shade = MeshInstance3D.new()
 	body.add_child(shade)
+	shade.name = "Contact"
 	shade.mesh = PlaneMesh.new()
 	shade.mesh.size = Vector2(.93,.72)
 	shade.position.y = .074
@@ -4202,12 +4226,13 @@ func combat_pose(body,raised,dt):
 	var walk_amount = sin(body.get_meta("gait",0.0))*body.get_meta("moving",0.0)
 	for i in 2:
 		var side = i*2-1
-		var sway = side*walk_amount*.32
-		var h = .017*sin(breath*2.65+side*.5)
+		var sway = side*walk_amount*(.234 if body==hero and senses.quiet else .381)
+		var h = .017*sin(breath*2.65+side*.5)+(.088 if body==hero and senses.quiet else .0)
 		bend_arm(body,i,Vector3(side*.27*body.get_meta("shape")[1],1.104+h,.063+sway*.54),Vector3(side*.245*body.get_meta("shape")[3],.868+h+abs(sway)*.34+body.get_meta("moving",0.0)*.18,-.105+sway))
 
 func animate_player(dt,speed):
 	breath += dt
+	motion.window = maxf(0.,motion.window-dt)
 	for impact in dust_hits.duplicate():
 		impact[1] -= dt
 		if impact[1]<=0: dust_hits.erase(impact)
@@ -4234,6 +4259,7 @@ func animate_player(dt,speed):
 		landed = true
 		resolve_swing()
 	if swing_time<=0:
+		stride(hero,0.,hero.get_meta("moving",0.))
 		combat_pose(hero,false,0)
 		if holding_tool(): loadout.ready_pose(self)
 
@@ -4262,9 +4288,13 @@ func strike_pose(t):
 	var push = smoothstep(load_t,hit,t)*(1.-smoothstep(hit+.025,end_t+.08,t))
 	var pan = smoothstep(load_t,hit+(hit-load_t)*.88,t)
 	var twist = lerpf(-.49,.55,turn)*weight*(.61 if overhead else 1.)
+	var reverse = motion.chain==1
+	if reverse: twist *= -.88
+	if motion.chain==2: twist *= 1.17
 	var lean = (.024*weight+.059*push) if thrust else (.046*weight+.089*turn*weight)
 	var coat = hero.get_node("Coat")
-	coat.rotation = Vector3(-lean,twist,-.04*weight)
+	if motion.chain==2: lean += .069*push
+	coat.rotation = Vector3(-lean,twist,(.054 if reverse else -.04)*weight)
 	# Rotate the jacket around the pelvis, not the feet.
 	var pivot = Vector3(0,.93,0)
 	coat.position = pivot-coat.basis*pivot
@@ -4295,6 +4325,23 @@ func strike_pose(t):
 		var yaw = lerpf(-grip[3],grip[3]*.92,pan)
 		hand = Vector3(.067,lerpf(1.352,1.024,pan),-.12)+Vector3(0,0,-.356-.081*push).rotated(Vector3.UP,yaw*.79)
 		angle = Vector3(lerpf(.89,-.27,smoothstep(load_t,hit+.08,t)),yaw,-.14 if swing_key=="Machete" else grip[1].z)
+	if reverse:
+		if thrust:
+			hand.y -= .143*push
+			hand.x -= .136*push
+			angle.z += .69
+		elif overhead:
+			hand.x *= -.69
+			angle.y = lerpf(.59,-.4,pan)
+			angle.z -= .52
+		else:
+			hand.x = .092-hand.x
+			hand.y = 2.38-hand.y
+			angle.y *= -.92
+			angle.x = -.24+.66*pan
+	elif motion.chain==2:
+		hand.y += .151*(1.-pan)-.078*pan
+		hand.z -= .058*push
 	hand = rest.lerp(hand,weight)
 	hand = shoulder_at(hero,1)+(hand-shoulder_at(hero,1)).limit_length(.712)
 	var assist = Vector3(-.26,.89,-.105).lerp(Vector3(-.21,1.37,-.27-.09*(1.-push)),weight)
@@ -4311,18 +4358,23 @@ func strike_pose(t):
 			hand += correction
 			tool.position = hand
 			assist = tool.transform*Vector3(0,0,offset)
+	if reverse and swing_key=="Fists":
+		assist = Vector3(-.23,1.28,-.28).lerp(Vector3(-.076,1.27,-.71),push)
+		hand = Vector3(.248,1.33,-.268)
 	loadout.grip(self,hero,1,hand)
 	loadout.grip(self,hero,0,assist)
 	if swing_key in hand_models: loadout.align_hands(self,swing_key)
 
 func swing_fx():
+	if motion.window>0. and motion.chain>0 and not driving:
+		label_at(hud.size/2+Vector2(43,-56),"ต่อเนื่อง ×%d"%(motion.chain+1),19,Color("ffd289"))
 	for hit in dust_hits:
 		var at = camera.unproject_position(hit[0])
 		var fade = hit[1]/.22
 		for j in 9:
 			var v = Vector2.from_angle(j*2.4)*(.61+.19*(j%3))
 			var q = at+v*(9+(1-fade)*32)
-			hud.draw_line(q,q+v*10*fade,Color(.96,.68,.44,fade),2.25,true)
+			hud.draw_line(q,q+v*10*fade,Color(.62,.075,.05,fade),2.8,true)
 
 var botany = preload("res://backcountry.gd").new()
 
@@ -4564,16 +4616,25 @@ func update_weather(daylight):
 	rain = smoothstep(0.,10.,phase)*(1.-smoothstep(38.,54.,phase))
 	var fog = maxf(rain*.26,.37*(1.-smoothstep(3.,23.,absf(clock-61.))))
 	var flash = rain*maxf(0,1.-absf(phase-24.)*5.)
+	sun.shadow_opacity *= 1.-rain*.48
+	camera.environment.ambient_light_energy += .17*rain+.14*flash
 	sun.light_energy *= 1.-rain*.63
 	camera.environment.ambient_light_color = camera.environment.ambient_light_color.lerp(Color("97aabe"),rain*.66)
 	glass.emission_energy_multiplier = .0 if daylight>.9 else .67*(1.-daylight)
 	torch.visible = lamp_on and not driving
 	torch.light_energy = .51+(1.-daylight)*5.7+rain*1.14
-	var wet = rain if quality>0 else 0.
-	for mat in road_surfaces: mat.set_shader_parameter("rain",wet)
+	var water = smoothstep(1.,13.,phase)*(1.-smoothstep(40.,80.,phase))
+	var wet = water if quality>0 else 0.
+	fleet.illuminate(self,maxf(1.-daylight,.53*rain),wet)
+	var drops = rain if quality>=2 else 0.
+	for mat in road_surfaces:
+		mat.set_shader_parameter("rain",wet)
+		mat.set_shader_parameter("drops",drops)
+	asphalt.set_shader_parameter("drops",drops)
 	asphalt.set_shader_parameter("rain",wet)
 	if quality==0: return
 	grade.set_shader_parameter("rain",rain)
+	grade.set_shader_parameter("wind",sin(phase*.29)*.14+.13)
 	grade.set_shader_parameter("flash",flash)
 	grade.set_shader_parameter("mist",fog)
 	grade.set_shader_parameter("shelter",1. if room_at(player)!=null else 0.)

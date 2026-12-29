@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled;
 uniform float rain;
+uniform float drops;
 float hash(vec2 p){
  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
  q+=dot(q,q.yzx+19.19);
@@ -27,5 +28,17 @@ void fragment(){
  float pool=smoothstep(.53,.61,noise(p*vec2(1.8,.39))*.7+dirt*.3)*rain;
  ALBEDO=mix(road,vec3(.133,.174,.201)+grit*.031,pool*.67)*(1.-rain*.21);
  ROUGHNESS=.86-.64*pool;
+ if(rain>.01){
+  vec2 cell=p*2.4;
+  float seed=hash(floor(cell));
+  float age=fract(TIME*1.78+seed);
+  float radius=length(fract(cell)-.5+.18*vec2(seed-.5,fract(seed*41.)-.5));
+  float ring=(1.-smoothstep(.008,.041,abs(radius-age*.42)))*(1.-age);
+  float water=pool*rain;
+  
+  ALBEDO=mix(ALBEDO,vec3(.213,.295,.356),water*.34);
+  ROUGHNESS=mix(ROUGHNESS,.18,water);
+  ALBEDO+=vec3(.38,.47,.54)*drops*ring*water;
+ }
  EMISSION = ALBEDO * vec3(.17,.22,.28);
 }

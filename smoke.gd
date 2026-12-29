@@ -981,6 +981,7 @@ func test_inheritance(w):
 	copy.defend(22.)
 	assert(copy.guards[next.id].order=="retired" and not copy.guards[next.id].body.visible)
 	assert(copy.skills.mastery==w.skills.mastery and copy.kits==w.kits)
+	assert(copy.transfer.valid(copy.read_run()))
 	copy.auto_save = false
 	w.auto_save = false
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(w.slot))
@@ -1165,8 +1166,77 @@ func stability_21():
 	assert(copy.camp==w.camp and copy.fort_save()==w.fort_save())
 	assert(copy.caches[key].seen and not copy.marker_visible(key))
 	copy.defend(.03)
+	test_22(copy)
 	w.auto_save = false
 	w.queue_free()
 	copy.queue_free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(w.slot))
 	print("0.21 stability: 78 construction steps, active workers, radio, reload, cars, yielding, loot and ammo passed")
+
+func test_22(w):
+	var t = w.transfer
+	var data = w.read_run()
+	var code = t.encode(data)
+	assert(t.valid(data))
+	assert(t.decode(code)==data)
+	assert(t.decode(code.left(code.length()-8)).is_empty())
+	assert(t.decode("LF22.400.bogus.missing").is_empty())
+	var bad = data.duplicate(true)
+	bad[17][9][0] = 404
+	assert(t.decode(t.encode(bad)).is_empty())
+	assert(w.read_run()==data)
+	assert(w.fleet.shop.bodies.size()==4)
+	for k in 4:
+		var panel = w.fleet.shop.bodies[k]
+		assert(panel.get_surface_count()==1)
+		var dim = panel.get_aabb()
+		assert(dim.end.x<.95 and dim.end.z<1.6 and dim.position.z> -1.6)
+		assert(panel.surface_get_array_len(0)>1000)
+	var axle = w.truck.get_child(0)
+	assert(w.truck.get_child_count()==2 and axle.mesh==w.truck.get_child(1).mesh)
+	var before = axle.rotation.x
+	w.fleet.turn_wheels(w,.116)
+	assert(not is_equal_approx(before,axle.rotation.x))
+	w.driving = true
+	w.fleet.hp = 90
+	w.clock = 15.
+	w.apply_light()
+	assert(w.fleet.headlight.visible)
+	w.driving = false
+	w.apply_light()
+	assert(not w.fleet.headlight.visible)
+	w.hp = 96
+	w.senses.quiet = true
+	w.stride(w.hero,.09,.37)
+	assert(w.hero.position.y<-.14)
+	w.senses.quiet = false
+	w.energy = 1
+	w.stride(w.hero,.09,0.)
+	assert(w.hero.get_node("Coat").rotation.x<-.11)
+	w.motion.soil(w.hero,13,100)
+	assert(w.hero.get_node("Coat").material_override!=w.guards[0].body.get_node("Coat").material_override)
+	assert(w.hero.get_node("Head").material_override.get_shader_parameter("injury")>.85)
+	w.energy = 110
+	w.owned = ["Hammer","Axe","Bat","Knife","Machete","Pipe","Spade","Crowbar"]
+	w.enemies.clear()
+	for kind in w.CLOSE:
+		w.choose_weapon(kind)
+		w.energy = 110
+		for i in 3:
+			w.begin_swing(Vector2.LEFT,kind)
+			assert(w.motion.chain==i)
+			var duration = w.CLOSE[kind][2]
+			w.animate_player(duration*.44,0.)
+			assert(w.hero.get_node("Coat").transform.is_finite())
+			if kind!="Fists":
+				var tool = w.hand_models[kind]
+				assert(tool.position.is_equal_approx(w.hero.get_meta("limbs")[5].position))
+				if w.loadout.GRIPS[kind][2]>0:
+					var other = tool.transform*Vector3(0,0,-w.loadout.GRIPS[kind][2])
+					assert(other.is_equal_approx(w.hero.get_meta("limbs")[2].position))
+			w.animate_player(duration*.56+.001,0.)
+			assert(w.swing_time<=0.)
+		assert(w.motion.bonus_push()>1.)
+		w.animate_player(.7,0.)
+		assert(w.motion.window<=0.)
+	print("0.22: checkpoint transfer (",code.length()," chars), body panels, wheels, lights, injury, stealth and 27 combo poses passed")

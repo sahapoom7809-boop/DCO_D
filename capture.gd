@@ -36,44 +36,45 @@ func capture():
 	scene.hud.visible = false
 	for e in scene.enemies: e.body.queue_free()
 	scene.enemies.clear()
-	var house = scene.city.wings.keys()[0]
-	var dim = scene.city.buildings[house]
-	var pt = house+Vector2(.3,dim.z+1.85)
-	place(scene,pt,136.,-.23,15.7)
-	scene.camera.position = scene.pos(house+Vector2(.95,1.35),1.63)+scene.camera.basis.z*28
-	await frame("FRAME")
-	place(scene,house+Vector2(.1,1.22),142.,-.41,11.1)
-	scene.camera.position = scene.pos(house+Vector2(.99,0),.5)+scene.camera.basis.z*28
-	await frame("INSIDE")
 	var street = Vector2(0,14)
-	place(scene,street,131.,-2.55,4.45)
-	scene.owned.append("Hammer")
-	scene.choose_weapon("Hammer")
-	scene.animate_player(.016,0)
-	await frame("GRIP")
 	var road = scene.city.HUBS[0]+Vector2(0,10)
 	for i in 4:
 		var node = scene.truck if i==0 else scene.fleet.parked[i-1].node
 		node.position = scene.pos(road+Vector2(-4.2+i*2.8,0))
-		node.rotation.y = -2.74
-	place(scene,road+Vector2(0,2.44),132.,2.6,9.)
-	scene.camera.position = scene.pos(road,.73)+scene.camera.basis.z*28
-	await frame("FLEET")
-	scene.car_pos = road+Vector2(-4.2,0)
-	scene.truck.rotation.y = -2.74
-	var site = scene.SITES[2]
-	scene.parts = 108
-	scene.repair(site,true)
-	place(scene,site,132.,0.,25.)
-	scene.claim(site)
-	for k in 6:
-		for i in 3: scene.improve(k)
-	scene.managing = true
+		node.rotation.y = -2.94
+	place(scene,road+Vector2(0,2.34),127.,-2.71,7.28)
+	scene.camera.rotation.x = -.651
+	scene.camera.position = scene.pos(road,.85)+scene.camera.basis.z*28
+	await frame("FRAME")
+	place(scene,street,131.,-2.54,2.97)
+	scene.camera.rotation.x = -.335
+	scene.camera.position = scene.pos(street,.92)+scene.camera.basis.z*28
+	scene.owned.append("Hammer")
+	scene.choose_weapon("Hammer")
+	scene.animate_player(.016,0)
+	await frame("GRIP")
+	scene.hp = 26
+	scene.motion.soil(scene.hero,26,100)
+	scene.stride(scene.hero,.087,.78)
+	scene.begin_swing(Vector2(.39,.92),"Hammer")
+	scene.animate_player(.155,0.)
+	await frame("STRIKE")
+	scene.animate_player(.6,0.)
+	scene.hp = 100
+	scene.motion.soil(scene.hero,100,100)
+	scene.camera.rotation.x = deg_to_rad(-46)
+	scene.car_pos = street
+	scene.driving = true
+	scene.truck.rotation.y = PI
+	scene.sync_car()
+	place(scene,street,191.,0.,8.5)
+	scene.camera.position = scene.pos(street+Vector2(0,2.52),.5)+scene.camera.basis.z*28
+	await frame("RAIN")
+	scene.driving = false
+	scene.sync_car()
+	scene.waiting = true
+	scene.save_status = "SAVED"
 	scene.hud.visible = true
 	scene.hud.queue_redraw()
-	await frame("BASE")
-	scene.scan_radio()
-	scene.map_open = true
-	scene.hud.queue_redraw()
-	await frame("RADIO")
+	await frame("BACKUP")
 	quit()

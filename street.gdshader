@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled;
 varying vec2 ground;
 uniform float rain;
+uniform float drops;
 void vertex(){ground=(MODEL_MATRIX*vec4(VERTEX,1.)).xz;}
 float hash(vec2 p){
  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
@@ -88,6 +89,18 @@ void fragment(){
   }
   ALBEDO=col*(1.-rain*.14);
   ROUGHNESS=.86;
+ }
+ if(rain>.01){
+  vec2 cell=ground*2.4;
+  float seed=hash(floor(cell));
+  float age=fract(TIME*1.78+seed);
+  float radius=length(fract(cell)-.5+.18*vec2(seed-.5,fract(seed*41.)-.5));
+  float ring=(1.-smoothstep(.008,.041,abs(radius-age*.42)))*(1.-age);
+  float water=pond*rain;
+  if(max(abs(p.x),abs(p.y))>22.) water=rain*step(1.5,min(abs(p.x),abs(p.y)))*smoothstep(.58,.72,dirt)*step(length(p),242.)*.47;
+  ALBEDO=mix(ALBEDO,vec3(.213,.295,.356),water*.34);
+  ROUGHNESS=mix(ROUGHNESS,.18,water);
+  ALBEDO+=vec3(.38,.47,.54)*drops*ring*water;
  }
  EMISSION = ALBEDO * vec3(.17,.22,.28);
 }

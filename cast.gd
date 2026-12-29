@@ -125,6 +125,9 @@ func sculpt(i,alive):
 			var lips = exp(-u*u*10.-pow((h+.59)*9.,2.))
 			var chin = exp(-u*u*5.-pow((h+.84)*6.,2.))
 			z -= mask*(NOSE[i]*(.022*nose+.011*bridge)-.006*socket+.006*lips+.012*chin+.009*jaw)
+			var cheeks = exp(-pow((absf(u)-.56)*4.6,2.)-pow((h+.21)*5.2,2.))
+			var ridge = exp(-pow((absf(u)-.39)*4.,2.)-pow((h-.132)*11.,2.))
+			z -= mask*(.006*cheeks+.0045*ridge)*(1.0 if i in WOMEN else 1.23)
 			var hairline = .65-.89*(1.-maxf(0,front))-.28*maxf(0,-front)+.04*sin(6*theta+i)
 			var hair = smoothstep(hairline-.06,hairline+.06,h)
 			if i==6: hair = 0.
