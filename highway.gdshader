@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform float rain;
 uniform float drops;
+uniform vec4 beam;
+uniform float headlights;
 float hash(vec2 p){
  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
  q+=dot(q,q.yzx+19.19);
@@ -12,6 +14,8 @@ float noise(vec2 p){
  f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);
 }
+varying vec2 ground;
+void vertex(){ground=(MODEL_MATRIX*vec4(VERTEX,1.)).xz;}
 void fragment(){
  vec2 p=vec2((UV.x-.5)*6.3,UV.y);
  float x=abs(p.x);
@@ -33,12 +37,23 @@ void fragment(){
   float seed=hash(floor(cell));
   float age=fract(TIME*1.78+seed);
   float radius=length(fract(cell)-.5+.18*vec2(seed-.5,fract(seed*41.)-.5));
-  float ring=(1.-smoothstep(.008,.041,abs(radius-age*.42)))*(1.-age);
+  float ring=(1.-smoothstep(.004,.024,abs(radius-age*.226)))*(1.-age);
   float water=pool*rain;
   
   ALBEDO=mix(ALBEDO,vec3(.213,.295,.356),water*.34);
   ROUGHNESS=mix(ROUGHNESS,.18,water);
-  ALBEDO+=vec3(.38,.47,.54)*drops*ring*water;
+  ALBEDO+=vec3(.27,.34,.39)*drops*ring*water*step(.27,seed);
  }
  EMISSION = ALBEDO * vec3(.17,.22,.28);
+ if(headlights>.01){
+  float reach=max(.01,length(beam.zw));
+  vec2 dir=beam.zw/reach;
+  vec2 delta=ground-beam.xy;
+  float along=dot(delta,dir);
+  float side=abs(dot(delta,vec2(dir.y,-dir.x)));
+  float width=.32+max(0.,along)*.26;
+  float fade=smoothstep(.0,.61,along)*(1.-smoothstep(.18*reach,reach,along));
+  float light=1.-smoothstep(.06,width,abs(side-.51-.034*along));
+  EMISSION+=vec3(1.,.855,.589)*(.21+.69*ALBEDO)*light*fade*headlights;
+ }
 }

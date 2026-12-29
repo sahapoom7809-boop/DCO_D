@@ -38,10 +38,11 @@ func capture():
 	scene.enemies.clear()
 	var street = Vector2(0,14)
 	var road = scene.city.HUBS[0]+Vector2(0,10)
+	road.x += 1.75
 	for i in 4:
 		var node = scene.truck if i==0 else scene.fleet.parked[i-1].node
 		node.position = scene.pos(road+Vector2(-4.2+i*2.8,0))
-		node.rotation.y = -2.94
+		node.rotation.y = -2.97
 	place(scene,road+Vector2(0,2.34),127.,-2.71,7.28)
 	scene.camera.rotation.x = -.651
 	scene.camera.position = scene.pos(road,.85)+scene.camera.basis.z*28
@@ -72,8 +73,20 @@ func capture():
 	await frame("RAIN")
 	scene.driving = false
 	scene.sync_car()
+	scene.slot = "user://preview22.save"
+	scene.checkpoint()
 	scene.waiting = true
-	scene.save_status = "SAVED"
+	var key = InputEventKey.new()
+	key.keycode = KEY_B
+	key.pressed = true
+	scene._input(key)
+	var copied = scene.transfer.decode(DisplayServer.clipboard_get())
+	if copied.is_empty() or copied!=scene.read_run():
+		push_error("Test clipboard transfer failed")
+		quit(1)
+		return
+	print("Clipboard save restored successfully")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(scene.slot))
 	scene.hud.visible = true
 	scene.hud.queue_redraw()
 	await frame("BACKUP")

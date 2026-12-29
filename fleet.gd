@@ -12,6 +12,8 @@ var parked = []
 
 var shop = preload("res://coachwork.gd").new()
 var headlight = SpotLight3D.new()
+var beam = Vector4.ZERO
+var strength = 0.
 
 func body(w,i,pt,angle):
 	var node = shop.vehicle(i,PAINT[i])
@@ -27,7 +29,19 @@ func turn_wheels(w,dist):
 func illuminate(w,dark,wet):
 	shop.material.set_shader_parameter("wet",wet)
 	headlight.visible = w.driving and hp>0 and dark>.05
+	strength = dark if headlight.visible else 0.
 	if not headlight.visible: return
+	var direction = Vector2.UP.rotated(-w.truck.rotation.y)
+	var start = w.car_pos+direction*1.52
+	# The ground mesh can exceed the mobile renderer's per-object
+	# light budget. Project both beams in road space up to the first wall.
+	var reach = 10.
+	for i in 20:
+		var p = start+direction*(.25+i*.5)
+		if not w.clear_at(p) or obstacle(w,p,.01):
+			reach = .25+i*.5
+			break
+	beam = Vector4(start.x,start.y,direction.x*reach,direction.y*reach)
 	headlight.position = w.truck.position+Basis(Vector3.UP,w.truck.rotation.y)*Vector3(0,.634,-1.58)
 	headlight.rotation = Vector3(-.125,w.truck.rotation.y,0)
 	headlight.light_energy = dark*7.3

@@ -4630,6 +4630,10 @@ func update_weather(daylight):
 	for mat in road_surfaces:
 		mat.set_shader_parameter("rain",wet)
 		mat.set_shader_parameter("drops",drops)
+		mat.set_shader_parameter("beam",fleet.beam)
+		mat.set_shader_parameter("headlights",fleet.strength)
+	asphalt.set_shader_parameter("beam",fleet.beam)
+	asphalt.set_shader_parameter("headlights",fleet.strength)
 	asphalt.set_shader_parameter("drops",drops)
 	asphalt.set_shader_parameter("rain",wet)
 	if quality==0: return

@@ -21,8 +21,8 @@ void fragment(){
 		vec2 q=local.xy-vec2(-.108,1.32);
 		q.x+=q.y*.31;
 		float d=min(length(q*vec2(1.4,.76)),length((local.xy-vec2(.11,1.035))*vec2(1.,1.36))+.068);
-		float stain=1.-smoothstep(.0,.047,d+.029*wear+.046*grain-injury*.185);
-		ALBEDO=mix(ALBEDO,vec3(.295,.041,.026)*(.7+.47*grain),stain*.92);
+		float stain=1.-smoothstep(.0,.047,d+.018*wear+.028*grain-injury*.139);
+		ALBEDO=mix(ALBEDO,vec3(.235,.034,.023)*(.85+.37*grain),stain*.84*step(local.z,-.055));
 	}
 	SPECULAR = .18;
 	ROUGHNESS = .92;
