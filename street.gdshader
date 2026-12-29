@@ -49,7 +49,7 @@ void fragment(){
  NORMAL=normalize(NORMAL+vec3(dFdx(grain),dFdy(grain),0.)*.13*(1.-pond));
  if(max(abs(p.x),abs(p.y))>22.0){
   float a=atan(p.y,p.x);
-  float coast=165.+13.*sin(a*3.+.7)+8.*sin(a*7.)+5.*cos(a*11.)-length(p);
+  float coast=260.+13.*sin(a*3.+.7)+8.*sin(a*7.)+5.*cos(a*11.)-length(p);
   float climate=noise(p*.037)*.75+noise(p*.21)*.25;
   vec3 grass=mix(vec3(.047,.092,.059),vec3(.27,.249,.114),smoothstep(.19,.89,climate));
   grass*=.45+dirt*.71+grain*.19+noise(p*1.7)*.19;
@@ -77,6 +77,9 @@ void fragment(){
   col=mix(col,sand*.78,1.-smoothstep(13.,22.,length(d3)+blend));
   col=mix(col,garden,1.-smoothstep(14.,23.,length(d4)+blend));
   col=mix(col,dock,1.-smoothstep(15.,23.,length(d5)+blend));
+  vec2 town=min(abs(abs(p)-vec2(0.,196.)),abs(abs(p)-vec2(196.,0.)));
+  float curb=max(town.x-41.,town.y-31.);
+  col=mix(col,paving*(.85+.15*grain),1.-smoothstep(.0,3.,curb+blend*.15));
   if(coast<0.){
    float ripple=sin(coast*4.+TIME*1.5+noise(p*.7)*4.);
    col=mix(vec3(.026,.123,.164),vec3(.075,.46,.45),smoothstep(-10.,0.,coast));

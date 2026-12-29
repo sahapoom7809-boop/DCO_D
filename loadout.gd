@@ -6,42 +6,13 @@ func arm(w,body):
 	var gun = Node3D.new()
 	body.add_child(gun)
 	gun.name = "Gun"
-	for long in [false,true]:
+	for key in w.stock.GUNS:
+		if body.get_meta("survivor_id",-1)!=0 and key!="Rifle": continue
 		var piece = Node3D.new()
 		gun.add_child(piece)
-		piece.name = "Rifle" if long else "Pistol"
-		w.block(piece,Vector3(0,.009,.012),Vector3(.051,.153,.076),"42332a").rotation.x = -.24
-		if long:
-			w.block(piece,Vector3(0,.082,-.063),Vector3(.074,.106,.299),"303537")
-			w.block(piece,Vector3(0,.09,.199),Vector3(.049,.047,.305),"333635")
-			w.block(piece,Vector3(0,.051,.283),Vector3(.068,.122,.15),"654a30")
-			w.block(piece,Vector3(0,.066,-.283),Vector3(.068,.086,.244),"795135")
-			w.block(piece,Vector3(0,-.034,-.127),Vector3(.055,.178,.075),"383935").rotation.x = .15
-			w.block(piece,Vector3(0,.15,-.051),Vector3(.054,.039,.13),"1c2324")
-			w.drum(piece,Vector3(0,.082,-.514),.018,.27,"242a2c").rotation.x = PI/2
-			w.block(piece,Vector3(0,.117,-.405),Vector3(.018,.082,.017),"343732")
-		else:
-			w.block(piece,Vector3(0,.075,-.065),Vector3(.054,.069,.243),"303638")
-			w.block(piece,Vector3(0,.109,-.078),Vector3(.045,.012,.217),"68706c")
-			w.block(piece,Vector3(0,.124,-.16),Vector3(.012,.022,.016),"d08942")
-			w.drum(piece,Vector3(0,.076,-.19),.016,.024,"242626").rotation.x = PI/2
-		piece.visible = long
-	if body.get_meta("survivor_id",-1)==0:
-		for key in ["Revolver","Shotgun"]:
-			var piece = Node3D.new()
-			gun.add_child(piece)
-			piece.name = key
-			piece.visible = false
-			w.block(piece,Vector3(0,0,.015),Vector3(.053,.164,.069),"85472a").rotation.x = -.32
-			if key=="Revolver":
-				w.block(piece,Vector3(0,.072,-.064),Vector3(.05,.077,.258),"a3aead")
-				w.drum(piece,Vector3(0,.066,-.041),.059,.085,"555d5f").rotation.x = PI/2
-				w.block(piece,Vector3(0,.118,-.163),Vector3(.02,.027,.016),"303132")
-			else:
-				w.block(piece,Vector3(0,.05,.181),Vector3(.068,.129,.335),"83482b").rotation.x = .15
-				w.block(piece,Vector3(0,.069,-.058),Vector3(.071,.111,.252),"373f42")
-				for i in 2: w.drum(piece,Vector3(0,.084-i*.053,-.393+i*.05),.024,.508-.1*i,"363d3d").rotation.x = PI/2
-				for i in 8: w.drum(piece,Vector3(0,.024,-.21-.024*i),.046,.022,"855030").rotation.x = PI/2
+		piece.name = key
+		piece.visible = key=="Rifle"
+		w.armory.gun(w,piece,key)
 	gun.set_meta("kick",0.)
 	gun.visible = false
 	if body!=w.hero and body.get_meta("survivor_id",0)>0:

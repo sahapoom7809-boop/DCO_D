@@ -238,7 +238,7 @@ func test():
 	g.aid(1)
 	assert(g.recruited and g.hp==95)
 	print("Loot, touch inventory, clinic and medic passed")
-	assert(g.grid.region.size==Vector2i(401,401))
+	assert(g.grid.region.size==Vector2i(601,601))
 	# Keep the doorway fixture clear of actors. Crowd collision has its own test.
 	for person in g.guards:
 		person.p = g.HOME+Vector2(person.id-3,7)
@@ -380,7 +380,8 @@ func test():
 	ai.player = ai.car_pos
 	for i in 55:
 		ai.travel(Vector2.RIGHT,.016)
-		assert(not ai.inside_car(ai.enemies[0].p))
+		assert(ai.enemies.is_empty() or not ai.inside_car(ai.enemies[0].p))
+	assert(ai.enemies.is_empty())
 	ai.driving = false
 	ai.player = Vector2(6,5)
 	ai.interact()
@@ -796,8 +797,8 @@ func test():
 	w.player = w.car_pos
 	zombie.p = Vector2(5,19)
 	w.travel(Vector2.RIGHT,1.)
-	assert(w.car_pos.x>2.8 and w.car_pos.x<3.11 and zombie.p==Vector2(5,19))
-	assert(not w.inside_car(zombie.p))
+	assert(w.car_pos.x>4. and zombie not in w.enemies)
+	assert(w.enemies.is_empty())
 	buddy.p = w.car_pos+Vector2(0,1.4)
 	w.drive_step(Vector2.UP,.05)
 	assert(w.truck_clear(w.player,w.truck.rotation.y))
@@ -842,5 +843,127 @@ func test():
 			assert([trip.meals,trip.kits,trip.parts,trip.reserve[1],trip.energy][item]>inventory[item])
 			record[facility] = previous
 	print("Mastery attacks and facility requirements of all twelve trade paths passed")
+	city_test(g)
+	road_test(w)
+	test_inheritance(w)
 	print("All checks passed")
 	quit()
+
+func test_inheritance(w):
+	w.enemies.clear()
+	w.wave = 99.
+	w.clock = 120
+	w.hp = 1
+	w.grace = 0.
+	w.kits = 3
+	w.player = w.HOME+Vector2(0,5)
+	w.hero.position = w.pos(w.player)
+	w.camp = w.SITES[0]
+	w.repair(w.camp,true)
+	for g in w.guards:
+		g.joined = false
+		g.p = w.HOME+Vector2(g.id,15)
+		g.body.position = w.pos(g.p)
+		g.in_car = false
+		g.hp = 100
+		g.order = "free"
+	var next = w.guards[2]
+	next.p = w.free_place(w.camp,next.body)
+	next.body.position = w.pos(next.p)
+	next.life.branches[0] = 2
+	next.life.shots = 56
+	next.life.mastery[0] = 35.
+	next.hp = 73
+	next.need = ""
+	w.give_order(next,"wait")
+	w.give_order(w.guards[1],"wait")
+	assert(w.succession.choose(w)==next)
+	w.spawn(w.player+Vector2.RIGHT*.72)
+	var name_before = w.people[0].name
+	w.slot = "user://inherit19-test.save"
+	w.auto_save = true
+	w._physics_process(.01)
+	assert(w.result=="" and w.people[0].name==next.title)
+	assert(w.hero.get_meta("face")==next.bio.face and w.hp==73)
+	assert(w.succession.memorial==[name_before] and next.order=="retired")
+	assert(w.skills.branches[0]==2 and w.skills.mastery[0]==35. and w.xp[0]==56)
+	assert(w.succession.choose(w)==null and w.kits==3)
+	assert(w.lamp.get_parent()==w.hero and w.torch.get_parent()==w.hero)
+	var copy = load("res://main.tscn").instantiate()
+	copy.slot = w.slot
+	root.add_child(copy)
+	copy.set_physics_process(false)
+	assert(copy.people[0]==w.people[0] and copy.hero.get_meta("face")==next.bio.face)
+	copy.defend(22.)
+	assert(copy.guards[next.id].order=="retired" and not copy.guards[next.id].body.visible)
+	assert(copy.skills.mastery==w.skills.mastery and copy.kits==w.kits)
+	copy.auto_save = false
+	w.auto_save = false
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(w.slot))
+	copy.queue_free()
+	print("Succession, outside member exclusion, identity, specialist XP and reload passed")
+
+func road_test(w):
+	w.driving = true
+	w.truck.rotation.y = -PI/2
+	for speed in [1.,3.,10.]:
+		w.enemies.clear()
+		w.player = Vector2(0,19)
+		w.car_pos = w.player
+		w.velocity = Vector2.RIGHT*speed
+		w.spawn(w.player+Vector2.RIGHT*1.93)
+		var foe = w.enemies[0]
+		w.drive_step(Vector2.RIGHT*speed/12.,.09)
+		if speed<2: assert(foe.hp==2 and not w.inside_car(foe.p))
+		elif speed<5: assert(foe.hp==1 and not w.inside_car(foe.p))
+		else: assert(foe.hp<=0 and w.enemies.is_empty())
+	w.velocity = Vector2.ZERO
+	w.driving = false
+	w.car_pos = Vector2(4,11)
+	w.refresh_vehicle()
+	print("Stationary contact, low and high speed vehicle hits passed")
+
+func city_test(w):
+	w.pack = false
+	w.searching = null
+	w.auto_save = false
+	w.driving = false
+	w.opened = null
+	w.enemies.clear()
+	var city = w.city
+	print("blocks ", city.buildings.size()," storeys ",city.levels.size()," stairs ",city.stairways.size()," caches ",w.caches.size())
+	var errors = 0
+	for pt in city.levels:
+		var data = city.levels[pt]
+		var start = pt+Vector2(0,data.z-2)
+		if data.storey==0 and w.nav.get_point_path(Vector2i(w.HOME),Vector2i(start)).is_empty():
+			print("NO entrance ",pt)
+			errors += 1
+		for key in w.caches:
+			if w.caches[key].room!=pt: continue
+			var reachable = false
+			for j in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
+				var q = key+j
+				if not w.floor_clear(q) or w.nav.get_point_path(Vector2i(start),Vector2i(q)).is_empty(): continue
+				w.player = q
+				if w.nearest_loot()==key and city.stairs(q)==null:
+					reachable = true
+					break
+			if not reachable:
+				if errors<100: print("cache unreachable ",key-pt," ",w.caches[key].kind," ",pt," ",data.kind)
+				errors += 1
+		for dir in [1,-1]:
+			var at = pt+Vector2(dir*(data.x-1),data.z-2)
+			if not city.stairways.has(at): continue
+			var q = at-Vector2(dir,0)
+			if w.nav.get_point_path(Vector2i(start),Vector2i(q)).is_empty():
+				print("stairs unreachable ",at," ",data.kind)
+				errors += 1
+			w.player = q
+			w.follow()
+			w.interact()
+			if w.current_room!=city.stairways[at].to:
+				print("STAIR DEST ",w.current_room, " vs ",city.stairways[at].to)
+				errors += 1
+	print("errors ",errors)
+	assert(errors==0 and city.upper_serial==36)

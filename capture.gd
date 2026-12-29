@@ -37,30 +37,37 @@ func capture():
 	scene.truck.visible = false
 	for e in scene.enemies: e.body.queue_free()
 	scene.enemies.clear()
-	var g = scene.guards[0]
-	var site = scene.district_sites[0][0]
-	place(scene,site+Vector2(-.25,4.75),146,-1.49,6.2)
-	g.p = scene.player+Vector2(1.6,.34)
-	g.body.position = scene.pos(g.p)
-	g.body.rotation.y = 1.29
-	scene.journey.open(scene,g)
-	await frame("TALK")
-	scene.journey.answer(scene,0)
-
-	scene.journey.close(scene)
 	scene.hud.visible = false
-	for n in [0,1]:
-		var house = scene.district_sites[n][0]
-		place(scene,house+Vector2(0,.54),114,-1.11,8.08)
-		await frame("HOME" if n==0 else "FLAT")
+	var center = scene.city.HUBS[0]
+	var hospital = center+Vector2(-10,20)
+	var market = center+Vector2(10,0)
+	var villa = center+Vector2(-30,-20)
+	for tag in ["CITY","WARD","MARKET","HOUSE","SECOND"]:
+		match tag:
+			"CITY":
+				place(scene,center+Vector2(0,9),145,.0,48.)
+			"WARD":
+				place(scene,hospital+Vector2(0,7.75),139,.21,17.9)
+				scene.camera.position = scene.pos(hospital,3.2)+scene.camera.basis.z*28
+			"MARKET":
+				place(scene,market+Vector2(.08,1),149,1.24,14.)
+			"HOUSE":
+				place(scene,villa+Vector2(0,6),138,0,13.9)
+				scene.camera.position = scene.pos(villa,2.3)+scene.camera.basis.z*28
+			"SECOND":
+				place(scene,scene.city.buildings[villa].floors[1]+Vector2(0,1),138,.21,11.3)
+		await frame(tag)
 	scene.hud.visible = true
-	scene.pack = true
-	for item in scene.stock.EXTRA:
-		if item in scene.stock.STACK: scene.stock.counts[item] = 2
-		else: scene.owned.append(item)
-	scene.stock.page = 1
-	scene.selection = 15
+	place(scene,hospital+Vector2(0,8),139,.21,17.9)
+	scene.map_open = true
 	scene.hud.queue_redraw()
-	await frame("BAG")
-	scene.pack = false
+	await frame("MAP")
+	scene.map_open = false
+	scene.pack = true
+	for k in ["Rifle","Axe","Revolver"]:
+		scene.owned.append(k)
+		scene.choose_weapon(k)
+		scene.armory.inspect(scene,k)
+		scene.hud.queue_redraw()
+		await frame("GUN" if k=="Rifle" else "BLADE" if k=="Axe" else "WHEEL")
 	quit()
