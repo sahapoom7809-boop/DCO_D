@@ -5,18 +5,7 @@ const AMBER = Color("ffca79")
 const MINT = Color("84e4c6")
 const SLATE = Color("a4babb")
 const VOCATIONS = ["นักส่งของ","นักข่าว","ครูฝึกมวย","นักดับเพลิง","เจ้าหน้าที่รักษาความปลอดภัย","นักปีนเขา"]
-const STORIES = [
-	"กำลังตามรอยคนที่ทิ้งรถไว้บนถนนสายนี้",
-	"ได้ยินเสียงปืนจากบ้านหลังถัดไป ระวังด้วย",
-	"ฉันกำลังตามหาเสบียงสำหรับคืนนี้",
-	"กระเป๋ายาหายตอนหนีออกจากคลินิก",
-	"เจอเมล็ดพันธุ์มา อยากหาที่ปลูกให้ได้",
-	"ฉันกำลังหาชิ้นส่วนมาซ่อมเครื่องปั่นไฟ",
-	"วิทยุรับเสียงขอความช่วยเหลือได้แค่ครึ่งเดียว"]
-const INTRO = ["วิ่งนำหน้าฝูงซอมบี้","ค้นเสบียงตามตู้ได้ไว","ถนัดต่อสู้โดยไม่ใช้ปืน","ทนต่อการโจมตี","เชี่ยวชาญการใช้ปืน","เดินทางไกลได้ต่อเนื่อง"]
-
 var candidates = []
-var portraits = []
 var choice = 0
 var choosing = false
 var talking = null
@@ -48,32 +37,163 @@ func prepare(w):
 	w.tailor.cast.assign(w.people+candidates.slice(1),w.run_seed)
 	candidates[0] = w.people[0].duplicate()
 
-func portrait(_w,bio,_id):
-	portraits.append(bio.face)
+var saved = []
+var replace_save = false
+var confirm = false
+var rolls = 0
+var picker = RandomNumberGenerator.new()
 
-func clear_portraits():
-	portraits.clear()
+# A memory and an unfinished promise. Keep the selection with the character.
+const ORIGINS = [
+	[["วันปิดเมือง ฉันส่งของเหลืออีกบ้านเดียว","เด็กที่นั่นชอบวาดแผนที่ให้ฉันทุกครั้งที่ไปส่ง","คราวนี้ในแผนที่มีวงกลมสีแดงอยู่ที่หอส่งสัญญาณ"],
+	 ["ตอนสะพานขาด ฉันขนข้าวจากร้านแม่ไปศูนย์พักพิง","พอกลับมาถึงร้าน เตายังอุ่น แต่แม่หายไปแล้ว","ฉันยังแวะดูครัวทุกบ้าน เผื่อจะเจอลายมือแม่บนโหลเกลือ"]],
+	[["ฉันเป็นคนอ่านข่าวประกาศว่าอุโมงค์ปลอดภัย","สิบนาทีต่อมา ช่างภาพของฉันโทรมาจากอีกฝั่ง","ฉันต้องเอาเทปเสียงของเขาออกอากาศให้ได้สักครั้ง"],
+	 ["ก่อนโรงพิมพ์จะเงียบ เราพิมพ์รายชื่อคนหายไว้ทั้งคืน","พอรุ่งสาง มีคนขีดชื่อหนึ่งออกแล้วเขียนว่า ยังอยู่","ตั้งแต่นั้นฉันก็พกปากกาแดงไปทุกที่"]],
+	[["คืนนั้นฉันให้เด็กในค่ายซ้อมวิ่งไปที่สถานีรถไฟ","ตอนนับคนบนชานชาลา ขาดไปหนึ่งคน","ทุกเช้าฉันเลยเคาะระฆังสามครั้ง เผื่อเขายังจำได้"],
+	 ["ฉันเคยเปิดโรงมวยให้คนแถวบ้านนอนหลบฝน","คืนที่ฝูงแรกบุก เราตัดเชือกเวทีมัดประตูไว้","ถ้าเจอที่ปลอดภัย ฉันอยากขึงเชือกพวกนั้นอีกครั้ง"]],
+	[["ฉันส่งเด็กคนสุดท้ายลงบันไดรถดับเพลิงตอนตีสอง","คู่หูฉันยังอยู่ข้างบน ตอนตึกเริ่มพังลงมา","เมื่อคืนมีคนเคาะรหัสของเราผ่านวิทยุอีกครั้ง"],
+	 ["ตอนรถน้ำคันสุดท้ายออกจากสถานี ฉันอยู่เวรรับสาย","สายหนึ่งโทรมาจากห้องเย็น บอกว่ามีคนอยู่ห้าคน","ฉันจดที่อยู่ไว้บนแขน และออกเดินตามหาพวกเขา"]],
+	[["ตอนปิดโรงพยาบาล ฉันเป็นคนล็อกประตูฝั่งตะวันตก","ทุกคืนจะมีคนสอดกระดาษใต้ประตูมาให้","แผ่นสุดท้ายเป็นรูปกุญแจกับเลขห้องที่ฉันไม่เคยเห็น"],
+	 ["ฉันเคยเข้าเวรดึกที่คลังสินค้าใกล้ทางรถไฟ","คืนหนึ่งมีเสียงร้องเพลงกล่อมเด็กดังมาจากตู้เปล่า","ฉันยังตามหารถไฟขบวนนั้นอยู่"]],
+	[["เราผูกเชือกกันสี่คนตอนลงจากสันเขา","พอหมอกจาง ปลายเชือกอีกด้านถูกตัดขาด","เมื่อวานฉันเห็นปมแบบที่พี่สอนผูกอยู่ตรงป้ายทางเข้าเมือง"],
+	 ["ก่อนวิทยุจะเงียบ พ่อบอกให้มองลงมาจากยอดผา","แสงไฟจากบ้านเรากะพริบเป็นจังหวะเดิมทุกคืน","ฉันเริ่มนับวันเดินทางในคืนแรกที่ไฟดวงนั้นดับ"]]]
+const CREW = [
+	["ฉันเดินตรวจทางรถไฟกับน้องชายทุกเช้า","วันที่ขบวนสุดท้ายออก เขาฝากนาฬิกาไว้กับฉัน","มันยังเดินอยู่ ฉันก็เลยเดินต่อ"],
+	["เมื่อก่อนฉันเฝ้าประตูโรงเรียน","วันอพยพ ฉันยืนกันคนให้เด็กขึ้นรถจนครบ","ฉันอยากรู้ว่ารถสีเหลืองคันนั้นไปถึงไหนแล้ว"],
+	["ฉันทำแผนที่เส้นทางให้รถส่งยา","วันหนึ่งถนนบนแผนที่ทุกสายถูกปิดพร้อมกัน","ฉันเลยเริ่มมองหาทางลัดจากหลังคาทีละตึก"],
+	["ในห้องฉุกเฉิน เราเขียนชื่อคนไข้ไว้บนข้อมือ","มีคนหนึ่งจำชื่อตัวเองไม่ได้ แต่จำเพลงได้ทั้งเพลง","ฉันยังฮัมเพลงนั้นเวลาเดินผ่านบ้านที่เปิดไฟอยู่"],
+	["สวนของยายโดนน้ำท่วมก่อนเมืองแตกไม่กี่วัน","ฉันเก็บฝักถั่วแห้งทันแค่กำมือเดียว","ถ้าเรามีแปลงปลูก ฉันจะเก็บครึ่งหนึ่งไว้ทำพันธุ์"],
+	["ฉันเคยซ่อมรถให้คนทั้งซอยแลกกับข้าวเย็น","คืนที่ไฟดับ ฉันต่อแบตเตอรี่ให้วิทยุชุมชน","ยังมีคนออกอากาศทวงข้าวมื้อนั้นอยู่เลย"],
+	["ฉันกับลูกสาวเล่นเกมส่งรหัสผ่านวิทยุทุกคืน","หลังอพยพ ฉันได้ยินรหัสนั้นแค่สองตัวแรก","ทุกครั้งที่เจอเสาสัญญาณ ฉันจะส่งอีกครึ่งกลับไป"]]
+
+func story(bio,id=-1):
+	id = bio.get("origin_id",id)
+	if id>=0: return CREW[id]
+	return ORIGINS[bio.perk][bio.get("memory",bio.roll%2)]
+
+func menu(w,data):
+	saved = data
+	choosing = true
+	w.hud.queue_redraw()
 
 func start(w):
 	choosing = true
-	for person in candidates:
-		portrait(w,person,0)
-		w.fitting.prepare(w,person,0,true)
+	picker.seed = w.run_seed+17389
+	candidates = [candidates[0]]
+	show_person(w,candidates[0])
+
+func show_person(w,bio):
+	rolls += 1
+	candidates[0] = bio
+	w.fitting.clear()
+	w.fitting.prepare(w,bio,0,true)
 	w.hud.queue_redraw()
 
+func reroll(w):
+	var old = candidates[0]
+	var cast = w.tailor.cast
+	var pool = range(cast.SKIN.size())
+	var coats = w.COATS.duplicate()
+	pool.erase(old.face)
+	coats.erase(old.coat)
+	for other in w.people.slice(1):
+		pool.erase(other.face)
+		coats.erase(other.coat)
+	var n = w.choose_unused(pool,picker)
+	var names = cast.NAMES[int(n in cast.WOMEN)].duplicate()
+	for other in w.people.slice(1): names.erase(other.name)
+	names.erase(old.name)
+	var perk = (old.perk+picker.randi_range(1,5))%6
+	var roll = picker.randi_range(0,996)
+	var bio = old.duplicate()
+	bio.merge({"name":w.choose_unused(names,picker),"face":n,"height":cast.SHAPE[n][0],
+		"look":picker.randi_range(0,3),"coat":w.choose_unused(coats,picker),"perk":perk,
+		"job":[5,4,1,2,3,0][perk],"roll":roll,"keen":roll%5,"weak":(roll%5+picker.randi_range(1,4))%5,
+		"memory":picker.randi_range(0,1)},true)
+	show_person(w,bio)
+
 func choose(w,i):
-	if not choosing: return
-	choice = i
-	w.people[0] = candidates[i]
+	if not choosing or not saved.is_empty() or i!=0: return
+	choice = 0
+	w.people[0] = candidates[0]
 	choosing = false
-	clear_portraits()
+	confirm = false
 	w.fitting.clear()
 	w.begin_world([])
 	if w.auto_save: w.checkpoint()
 	w.hud.queue_redraw()
 
 func rect(w,i):
-	return Rect2(w.hud.size/2+Vector2(-548+372*i,-202),Vector2(352,438))
+	if not saved.is_empty() or confirm:
+		return Rect2(w.hud.size/2+Vector2(-390+402*i,95),Vector2(378,78))
+	return Rect2(w.hud.size/2+Vector2(-548+561*i,210),Vector2(535,76))
+
+func back_rect(w):
+	return Rect2(w.hud.size/2+Vector2(364,-315),Vector2(184,53))
+
+func action(w,i,label,primary):
+	var r = rect(w,i)
+	w.hud.draw_rect(r,AMBER if primary else Color("23383b"))
+	w.hud.draw_rect(r,AMBER if primary else Color("547074"),false,1.5)
+	text(w,r.position+Vector2(0,48),label,25,INK if primary else Color.WHITE,r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+
+func dossier(w):
+	var p = w.hud.size/2
+	var ui = w.hud
+	ui.draw_rect(Rect2(Vector2.ZERO,ui.size),INK)
+	for j in 48:
+		ui.draw_rect(Rect2(0,ui.size.y*j/48.,ui.size.x,ui.size.y/48.+1),Color("1b3133").lerp(INK,j/47.))
+	if not saved.is_empty() or confirm:
+		ui.draw_rect(Rect2(p+Vector2(-416,-219),Vector2(832,422)),Color("0f1d20"))
+		ui.draw_rect(Rect2(p+Vector2(-416,-219),Vector2(832,4)),AMBER)
+		text(w,p+Vector2(-380,-156),"LAST FRONTIER     /     บันทึกการเดินทาง",20,AMBER)
+		if confirm:
+			text(w,p+Vector2(-380,-71),"เริ่มใหม่กับ "+candidates[0].name+"?",37)
+			text(w,p+Vector2(-380,-12),"เมื่อยืนยันแล้ว เกมนี้จะเขียนทับเซฟเดิม",24,Color("ffa89a"))
+			text(w,p+Vector2(-380,39),"หากยังไม่พร้อม กดกลับไปสุ่มหรือเลือกเล่นเซฟเดิมได้",20,SLATE)
+			action(w,0,"กลับไปเลือก",false)
+			action(w,1,"ยืนยันเริ่มใหม่",true)
+		else:
+			var data = saved[24]
+			var name_tag = "ผู้รอดชีวิต"
+			var x = -380
+			if data.size()>19:
+				var bio = data[19]
+				name_tag = bio.name
+				w.tailor.cast.picture(ui,bio.face,Rect2(p+Vector2(-390,-125),Vector2(188,188)))
+				x = -169
+			text(w,p+Vector2(x,-62),name_tag,38)
+			text(w,p+Vector2(x,-9),"เวลา %02d:%02d   •   ชีวิต %d   •   สมาชิก %d คน"%[int(saved[9]/10),int(saved[9]*6)%60,int(saved[2]),1+saved[18].filter(func(g):return g.size()>8 and g[8]).size()],22,MINT)
+			text(w,p+Vector2(x,38),"ยังไม่มีฐานที่มั่น" if saved[20]==w.HOME else "ตั้งฐานที่มั่นแล้ว",20,SLATE)
+			action(w,0,"เล่นต่อ  [Enter]",true)
+			action(w,1,"เริ่มเกมใหม่  [N]",false)
+		return
+	var bio = candidates[0]
+	text(w,p+Vector2(-548,-280),"LAST FRONTIER     /     ผู้รอดชีวิต     %03d"%rolls,20,AMBER)
+	if replace_save: w.chip(back_rect(w),"กลับหน้าแรก")
+	text(w,p+Vector2(-548,-212),"ใครจะออกเดินทาง?",40)
+	text(w,p+Vector2(0,-211),"เริ่มคนเดียว   •   มือเปล่า   •   สุ่มจุดเกิด",21,SLATE,548,HORIZONTAL_ALIGNMENT_RIGHT)
+	var a = p+Vector2(-548,-180)
+	ui.draw_rect(Rect2(a,Vector2(1096,361)),Color("102124"))
+	w.tailor.cast.picture(ui,bio.face,Rect2(a,Vector2(360,360)))
+	w.fitting.paint(w,bio,Rect2(a+Vector2(360,0),Vector2(180,360)))
+	ui.draw_rect(Rect2(a+Vector2(540,0),Vector2(3,361)),AMBER)
+	a.x += 572
+	text(w,a+Vector2(0,52),bio.name,35)
+	text(w,a+Vector2(0,51),VOCATIONS[bio.perk],21,AMBER,496,HORIZONTAL_ALIGNMENT_RIGHT)
+	text(w,a+Vector2(0,89),"%d ซม.   •   "%roundi(177*bio.height)+w.tailor.cast.FRAME[bio.face]+"   •   "+w.skills.disposition(bio),18,SLATE)
+	ui.draw_line(a+Vector2(0,109),a+Vector2(496,109),Color("405455"))
+	var lines = story(bio)
+	for j in 3:
+		var size = 20
+		while size>15 and w.ui_font.get_string_size(lines[j],HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>501: size -= 1
+		text(w,a+Vector2(0,150+j*34),lines[j],size,Color("f1eee4"),505)
+	ui.draw_line(a+Vector2(0,250),a+Vector2(496,250),Color("405455"))
+	text(w,a+Vector2(0,292),"   •   ".join(w.HERO_TALENTS[bio.perk]),21,MINT)
+	var lead = [2,1,3,4,0,2][bio.perk]
+	text(w,a+Vector2(0,332),w.skills.TITLES[lead]+"  2 / 7   •   "+w.skills.profession(bio),19,SLATE)
+	action(w,0,"สุ่มคนใหม่  [R]",false)
+	action(w,1,"ออกเดินทางกับ "+bio.name+"  [Enter]",true)
 
 func button(w,i):
 	return Rect2(Vector2(w.hud.size.x-446,w.hud.size.y*.5-168+i*72),Vector2(400,63))
@@ -81,34 +201,10 @@ func button(w,i):
 func text(w,p,s,size,color=Color.WHITE,width=640,align=HORIZONTAL_ALIGNMENT_LEFT):
 	w.hud.draw_string(w.ui_font,p,s,align,width,size,color)
 
-func draw_picture(w,i,r):
-	w.tailor.cast.picture(w.hud,portraits[i],r)
-
 func draw(w):
-	var p = w.hud.size/2
 	var canvas = w.hud
 	if choosing:
-		canvas.draw_rect(Rect2(Vector2.ZERO,canvas.size),INK)
-		text(w,p+Vector2(-545,-296),"LAST FRONTIER     /     เริ่มการเดินทาง",19,AMBER)
-		text(w,p+Vector2(-548,-236),"เลือกผู้รอดชีวิต",42)
-		text(w,p+Vector2(-90,-239),"เริ่มคนเดียว  •  มือเปล่า  •  สุ่มจุดเกิด",23,SLATE,630,HORIZONTAL_ALIGNMENT_RIGHT)
-		for i in 3:
-			var r = rect(w,i)
-			var q = r.position
-			var bio = candidates[i]
-			var skill = w.HERO_TALENTS[bio.perk]
-			canvas.draw_rect(r,Color("192a2e"))
-			draw_picture(w,i,Rect2(q,Vector2(206,190)))
-			w.fitting.paint(w,bio,Rect2(q+Vector2(206,0),Vector2(146,190)))
-			canvas.draw_rect(Rect2(q+Vector2(0,190),Vector2(352,3)),AMBER)
-			text(w,q+Vector2(19,233),bio.name,29)
-			text(w,q+Vector2(18,233),VOCATIONS[bio.perk],18,SLATE,314,HORIZONTAL_ALIGNMENT_RIGHT)
-			text(w,q+Vector2(18,280),skill[0]+"   /   "+skill[1],19,MINT)
-			var lead = [2,1,3,4,0,2][bio.perk]
-			text(w,q+Vector2(18,310),w.skills.TITLES[lead]+"  2 / 7   •   "+w.skills.profession(bio),17,SLATE)
-			text(w,q+Vector2(18,338),w.tailor.cast.FRAME[bio.face]+"   •   "+w.skills.disposition(bio),16,AMBER)
-			w.chip(Rect2(q+Vector2(16,355),Vector2(320,61)),"เลือก "+bio.name+"   ["+str(i+1)+"]")
-		text(w,p+Vector2(-540,292),"แตะการ์ดหรือกด 1–3  •  ระหว่างทาง เข้าใกล้คนที่พบแล้วแตะคุยเพื่อชวนเข้าทีม",20,SLATE,1080,HORIZONTAL_ALIGNMENT_CENTER)
+		dossier(w)
 		return
 	var g = talking
 	var column = button(w,0).position
@@ -200,7 +296,6 @@ func actions(w,g):
 func open(w,g):
 	if g==null: return
 	restore_camera(w)
-	clear_portraits()
 	talking = g
 	frame(w,g)
 	w.shooting = false
@@ -222,7 +317,6 @@ func request(g):
 
 func close(w):
 	restore_camera(w)
-	clear_portraits()
 	talking = null
 	w.fitting.clear()
 	w.fingers.clear()
@@ -258,8 +352,8 @@ func answer(w,i):
 			line = "ตกลง ฉันจะไปด้วย"
 			topic = "เข้าทีมแล้ว  •  ปิดหน้าต่างเพื่อเดินทางต่อ"
 	elif i==1:
-		line = STORIES[g.id]
-		topic = request(g) if g.need!="" else ["ลองสำรวจถนนรอบเมืองด้วยกันไหม?","ตอนกลางคืนอย่าเปิดไฟถ้าไม่จำเป็น","ของกินมักอยู่ในครัว ลองค้นตู้ใต้เตาดู","ตู้ใต้อ่างในห้องน้ำอาจยังมียาเหลือ","ถ้ามีแปลงผัก เราจะมีอาหารกินไปอีกนาน","ลองไปค้นกล่องเครื่องมือที่อู่กัน","ถ้ามีเสาวิทยุ เราอาจติดต่อคนอื่นได้"][g.id]
+		line = CREW[g.id][0]
+		topic = CREW[g.id][1]+"  •  "+CREW[g.id][2]
 	elif i==2 and g.need=="":
 		var seen = w.enemies.filter(func(e):return e.p.distance_to(g.p)<10. and w.clear_line(g.p,e.p))
 		line = "ฉันเห็นพวกมันอยู่แถวนี้ %d ตัว"%seen.size() if not seen.is_empty() else "ตอนนี้ฉันยังไม่เห็นพวกมัน"
@@ -292,10 +386,27 @@ func input(w,e):
 	var key = e.keycode if e is InputEventKey and e.pressed and not e.echo else 0
 	var tap = (e is InputEventScreenTouch or e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT) and e.pressed
 	if choosing:
-		for i in 3:
-			if key==KEY_1+i or (tap and rect(w,i).has_point(e.position)):
-				choose(w,i)
-				break
+		var first = tap and rect(w,0).has_point(e.position)
+		var second = tap and rect(w,1).has_point(e.position)
+		var enter = key in [KEY_ENTER,KEY_KP_ENTER,KEY_1]
+		if not saved.is_empty():
+			if first or second or enter or key==KEY_N:
+				replace_save = second or key==KEY_N
+				var data = saved
+				saved = []
+				choosing = false
+				w.prepare_world([] if replace_save else data)
+		elif confirm:
+			if first or key==KEY_ESCAPE: confirm = false
+			elif second or key in [KEY_ENTER,KEY_KP_ENTER]: choose(w,0)
+		elif replace_save and (key==KEY_ESCAPE or tap and back_rect(w).has_point(e.position)):
+			w.get_tree().reload_current_scene()
+			return true
+		elif first or key==KEY_R: reroll(w)
+		elif second or enter:
+			if replace_save: confirm = true
+			else: choose(w,0)
+		w.hud.queue_redraw()
 		return true
 	if talking!=null:
 		if key==KEY_ESCAPE: close(w)

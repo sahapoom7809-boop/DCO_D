@@ -89,4 +89,5 @@ void fragment(){
   ALBEDO=col*(1.-rain*.14);
   ROUGHNESS=.86;
  }
+ EMISSION = ALBEDO * vec3(.17,.22,.28);
 }

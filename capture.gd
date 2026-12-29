@@ -26,48 +26,49 @@ func place(scene,pt,time,dir,zoom):
 func capture():
 	var scene = load("res://main.tscn").instantiate()
 	scene.auto_save = false
-	scene.run_seed = 10732
+	scene.run_seed = 10731
+	scene.slot = "user://preview20.save"
 	root.add_child(scene)
 	scene.set_physics_process(false)
+	scene.journey.reroll(scene)
 	await frame("FRAME")
-	scene.journey.choose(scene,1)
-	scene.quality = 3
+	scene.journey.choose(scene,0)
+	scene.quality = 1
 	scene.apply_detail()
 	scene.notice_time = 0
-	scene.truck.visible = false
 	for e in scene.enemies: e.body.queue_free()
 	scene.enemies.clear()
-	scene.hud.visible = false
-	var center = scene.city.HUBS[0]
-	var hospital = center+Vector2(-10,20)
-	var market = center+Vector2(10,0)
-	var villa = center+Vector2(-30,-20)
-	for tag in ["CITY","WARD","MARKET","HOUSE","SECOND"]:
-		match tag:
-			"CITY":
-				place(scene,center+Vector2(0,9),145,.0,48.)
-			"WARD":
-				place(scene,hospital+Vector2(0,7.75),139,.21,17.9)
-				scene.camera.position = scene.pos(hospital,3.2)+scene.camera.basis.z*28
-			"MARKET":
-				place(scene,market+Vector2(.08,1),149,1.24,14.)
-			"HOUSE":
-				place(scene,villa+Vector2(0,6),138,0,13.9)
-				scene.camera.position = scene.pos(villa,2.3)+scene.camera.basis.z*28
-			"SECOND":
-				place(scene,scene.city.buildings[villa].floors[1]+Vector2(0,1),138,.21,11.3)
-		await frame(tag)
-	scene.hud.visible = true
-	place(scene,hospital+Vector2(0,8),139,.21,17.9)
-	scene.map_open = true
+	var pt = scene.player
+	for i in 2:
+		var g = scene.guards[i]
+		g.joined = true
+		g.order = "follow"
+		g.task = "ติดตาม"
+		g.p = scene.free_place(pt+Vector2(-2.1 if i==0 else 2.1,.65),g.body)
+		g.body.position = scene.pos(g.p)
+		g.body.rotation.y = .6+i*.59
+	scene.owned.append("Bat")
+	scene.choose_weapon("Bat")
+	place(scene,pt,226.67,-.08,scene.camera.size)
 	scene.hud.queue_redraw()
-	await frame("MAP")
-	scene.map_open = false
-	scene.pack = true
-	for k in ["Rifle","Axe","Revolver"]:
-		scene.owned.append(k)
-		scene.choose_weapon(k)
-		scene.armory.inspect(scene,k)
-		scene.hud.queue_redraw()
-		await frame("GUN" if k=="Rifle" else "BLADE" if k=="Axe" else "WHEEL")
+	await frame("NIGHT")
+	scene.checkpoint()
+	scene.journey.menu(scene,scene.read_run())
+	await frame("MENU")
+	scene.journey.saved = []
+	scene.journey.choosing = false
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(scene.slot))
+	place(scene,pt,135.,-.08,scene.camera.size)
+	scene.set_zoom(2.)
+	await frame("WIDE")
+	scene.hud.visible = false
+	scene.quality = 3
+	scene.apply_detail()
+	scene.set_zoom(.50)
+	scene.spawn(pt+Vector2.RIGHT*1.44)
+	var foe = scene.enemies.back()
+	foe.body.rotation.y = PI/2
+	scene.begin_swing(pt.direction_to(foe.p),"Bat")
+	scene.animate_player(scene.CLOSE.Bat[2]*.446,0.)
+	await frame("SWING")
 	quit()

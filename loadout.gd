@@ -60,7 +60,7 @@ func hands(w,body):
 
 func grip(w,body,side,wrist):
 	var s = side*2-1
-	var shoulder = Vector3(s*.216*body.get_meta("shape")[1],1.39,-.01)
+	var shoulder = w.shoulder_at(body,side)
 	var line = wrist-shoulder
 	var guide = Vector3(s*.67,-1,.18).slide(line.normalized()).normalized()
 	var reach = clampf(line.length(),.07,.724)

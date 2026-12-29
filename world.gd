@@ -93,7 +93,7 @@ func _ready():
 	env.ambient_light_color = Color("d0e4ff")
 	env.ambient_light_energy = .62
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.04
+	env.adjustment_contrast = 1.0
 	env.adjustment_saturation = .87
 	camera.environment = env
 	add_child(camera)
@@ -106,7 +106,15 @@ func _ready():
 	asphalt.shader = preload("res://street.gdshader")
 	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	road.material_override = asphalt
+	add_child(hud)
+	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.draw.connect(draw_hud)
 	var resume = read_run() if auto_save else []
+	if not resume.is_empty(): journey.menu(self,resume)
+	else: prepare_world([])
+
+func prepare_world(resume):
 	if not resume.is_empty():
 		run_seed = resume[25]
 		if resume[24].size()>9: journey.choice = resume[24][9]
@@ -130,15 +138,13 @@ func _ready():
 	landscape()
 	roll_survivors()
 	journey.prepare(self)
-	add_child(hud)
-	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.draw.connect(draw_hud)
 	if resume.is_empty():
 		journey.start(self)
 	else:
 		people[0] = journey.candidates[journey.choice]
-		if resume[24].size()>15 and not resume[24][15].is_empty():
+		if resume[24].size()>19:
+			people[0] = resume[24][19]
+		elif resume[24].size()>15 and not resume[24][15].is_empty():
 			var id = resume[24][15].back()
 			people[0] = people[id+1].duplicate()
 			people[0].origin_id = id
@@ -383,7 +389,81 @@ func stick(left):
 func restart_rect():
 	return Rect2(hud.size/2+Vector2(-150,30),Vector2(300,88))
 
+var pinch = {}
+var waiting = false
+
+func pause_rect(i):
+	return Rect2(hud.size/2+Vector2(-333+i*342,24),Vector2(324,74))
+
+func pause_game():
+	fingers.clear()
+	pinch.clear()
+	shooting = false
+	if hero==null or result!="": return
+	if auto_save: checkpoint()
+	waiting = true
+	hud.queue_redraw()
+
+func zoom_rect(i):
+	return Rect2(hud.size.x-270+181*i,343,65,54)
+
+func set_zoom(value):
+	zoom = clampf(value,.50,2.2)
+	view_mode = 1 if zoom<.77 else 2 if zoom>1.16 else 0
+	follow()
+	hud.queue_redraw()
+
+func field_touch(pt):
+	for x in [146,hud.size.x-146]:
+		if pt.distance_to(Vector2(x,hud.size.y-145))<110: return false
+	return true
+
+func zoom_input(e):
+	if e is InputEventScreenTouch and e.pressed:
+		if not pinch.is_empty(): return true
+		if fingers.size()==1 and field_touch(e.position):
+			var id = fingers.keys()[0]
+			if id!=e.index and field_touch(fingers[id].start):
+				pinch[id] = fingers[id].at
+				pinch[e.index] = e.position
+				fingers.clear()
+				return true
+	if e is InputEventScreenDrag and pinch.has(e.index):
+		if pinch.size()==2:
+			var id = pinch.keys()[int(pinch.keys()[0]==e.index)]
+			var old = maxf(38,pinch[id].distance_to(pinch[e.index]))
+			pinch[e.index] = e.position
+			set_zoom(zoom*old/maxf(38,pinch[id].distance_to(e.position)))
+		return true
+	var step = 0
+	if e is InputEventKey and e.pressed:
+		if e.keycode in [KEY_MINUS,KEY_KP_SUBTRACT]: step = 1
+		if e.keycode in [KEY_PLUS,KEY_EQUAL,KEY_KP_ADD]: step = -1
+	if e is InputEventMouseButton and e.pressed:
+		if e.button_index==MOUSE_BUTTON_WHEEL_DOWN: step = 1
+		if e.button_index==MOUSE_BUTTON_WHEEL_UP: step = -1
+	if (e is InputEventScreenTouch or e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT) and e.pressed:
+		for i in 2:
+			if zoom_rect(i).has_point(e.position): step = 1-2*i
+	if step==0: return false
+	set_zoom(zoom*pow(1.18,step))
+	return true
+
 func _input(e):
+	if e is InputEventScreenTouch and not e.pressed:
+		pinch.erase(e.index)
+		fingers.erase(e.index)
+	if waiting:
+		var tap = (e is InputEventScreenTouch or e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT) and e.pressed
+		if (tap and pause_rect(0).has_point(e.position)) or e.is_action_pressed("ui_accept") or e.is_action_pressed("ui_cancel"):
+			waiting = false
+			hud.queue_redraw()
+		elif tap and pause_rect(1).has_point(e.position) and save_status=="SAVED":
+			get_tree().reload_current_scene()
+		return
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_P and hero!=null:
+		pause_game()
+		return
 	if journey.input(self,e): return
 	if result != "":
 		if e.is_action_pressed("ui_accept") or ((e is InputEventScreenTouch or e is InputEventMouseButton) and e.pressed and restart_rect().has_point(e.position)):
@@ -396,10 +476,11 @@ func _input(e):
 	if opened!=null or pack:
 		bag_input(e)
 		return
+	if not map_open and zoom_input(e): return
 	if handle_ui(e): return
 	if e is InputEventScreenTouch:
 		if e.pressed:
-			fingers[e.index] = {"start":e.position,"at":e.position,"left":e.position.x<hud.size.x/2}
+			fingers[e.index] = {"start":e.position,"at":e.position,"left":e.position.x<hud.size.x/2,"ready":Time.get_ticks_msec()+(125 if field_touch(e.position) else 0)}
 		else:
 			fingers.erase(e.index)
 	if e is InputEventScreenDrag and fingers.has(e.index):
@@ -408,9 +489,23 @@ func _input(e):
 		shooting = e.pressed
 
 func _notification(what):
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		if auto_save and is_node_ready() and result=="": checkpoint()
+	if not is_node_ready(): return
+	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_WM_CLOSE_REQUEST]:
+		pause_game()
+	elif what==NOTIFICATION_WM_GO_BACK_REQUEST:
+		if waiting:
+			waiting = false
+			hud.queue_redraw()
+		elif hero!=null: pause_game()
+		elif journey.confirm:
+			journey.confirm = false
+			hud.queue_redraw()
+		elif journey.replace_save: get_tree().reload_current_scene()
+		else: get_tree().quit()
+	elif what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if auto_save and result=="" and not waiting: checkpoint()
 		fingers.clear()
+		pinch.clear()
 		shooting = false
 
 func aim_world(v):
@@ -491,13 +586,14 @@ func fire(direction):
 	kick = .105 if rifle else .075
 
 func _process(dt):
+	if waiting: return
 	if pack and opened==null and not near_store():
 		var k = inspect_key()
 		if k!="": armory.inspect(self,k)
 	if journey.talking!=null: journey.animate(dt)
 
 func _physics_process(dt):
-	if journey.choosing or journey.talking!=null: return
+	if waiting or journey.choosing or journey.talking!=null: return
 	if team_open or managing or pack or map_open or opened!=null: return
 	if result!="":
 		return
@@ -548,7 +644,7 @@ func _physics_process(dt):
 			fire(Vector2.ZERO)
 		else:
 			for f in fingers.values():
-				if not f.left:
+				if not f.left and Time.get_ticks_msec()>=f.get("ready",0):
 					var axis = stick(false)
 					fire(aim_world(axis) if axis.length()>.2 else Vector2.ZERO)
 					break
@@ -612,6 +708,14 @@ func label_at(p,txt,size,color):
 	hud.draw_string(ui_font,p,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
 func draw_hud():
+	if waiting:
+		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("09161bee"))
+		hud.draw_string(ui_font,hud.size/2-Vector2(320,89),"พักเกม",HORIZONTAL_ALIGNMENT_CENTER,640,38,Color.WHITE)
+		var ok = save_status=="SAVED"
+		hud.draw_string(ui_font,hud.size/2-Vector2(320,31),"บันทึกเกมแล้ว" if ok else "ยังบันทึกไม่สำเร็จ",HORIZONTAL_ALIGNMENT_CENTER,640,21,Color("96e4ca"))
+		chip(pause_rect(0),"เล่นต่อ")
+		if ok: chip(pause_rect(1),"กลับหน้าแรก")
+		return
 	if journey.choosing or journey.talking!=null:
 		journey.draw(self)
 		return
@@ -825,6 +929,9 @@ func handle_ui(e):
 				if not pack: interact()
 		hud.queue_redraw()
 	if (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)) and e.pressed:
+		if Rect2(492,22,201,66).has_point(e.position):
+			pause_game()
+			return true
 		if not map_open and graphics_button().has_point(e.position):
 			cycle_detail()
 			return true
@@ -873,8 +980,10 @@ func draw_supplies():
 	label_at(Vector2(510,65),"%02d:%02d  %s"%[hour,int(clock*6)%60,"NIGHT" if night() else "DAY"],23,Color.WHITE)
 	if pack: chip(save_button(),save_status)
 	chip(weapon_button(),thai(selected)+"    [Q]")
-	chip(view_button(),["ปกติ","ระยะใกล้","มุมกว้าง"][view_mode]+" [Z]")
-	chip(graphics_button(),"ภาพ "+DETAIL[quality]+" [G]")
+	chip(view_button(),str(roundi(100./zoom))+"% [Z]")
+	chip(zoom_rect(0),"-")
+	chip(zoom_rect(1),"+")
+	chip(graphics_button(),"ภาพ "+DETAIL[quality])
 	chip(torch_button(),"ไฟ "+("ปิด" if not lamp_on else "เปิด")+" [L]")
 	chip(pack_button(),"กระเป๋า [Tab]")
 	chip(team_button(),"ชุมชน [C]")
@@ -904,16 +1013,19 @@ func night():
 
 func apply_light():
 	var daylight = smoothstep(-.24,.24,-cos(clock*TAU/240))
-	sun.light_energy = .15+daylight*1.19
-	sun.light_color = Color("ffb274").lerp(Color("ffedcf"),smoothstep(.0,.85,-cos(clock*TAU/240)))
-	camera.environment.ambient_light_energy = .48+daylight*.24
-	camera.environment.ambient_light_color = Color("7998db").lerp(Color("afc5e1"),daylight)
-	lamp.light_energy = (1.0-daylight)*2.08
+	var dusk = smoothstep(.0,.85,-cos(clock*TAU/240))
+	sun.light_energy = lerpf(.54,1.34,daylight)
+	sun.light_color = Color("adc9ff").lerp(Color("ffb274").lerp(Color("ffedcf"),dusk),daylight)
+	sun.shadow_opacity = lerpf(.38,.94,daylight)
+	camera.environment.ambient_light_energy = lerpf(.86,.72,daylight)
+	camera.environment.ambient_light_color = Color("98b7e7").lerp(Color("afc5e1"),daylight)
+	lamp.light_energy = (1.0-daylight)*2.48
 	update_weather(daylight)
 
 func setup_district():
 	hero.add_child(lamp)
-	lamp.position.y = 2.4
+	lamp.position.y = 2.85
+	lamp.omni_attenuation = .74
 	lamp.omni_range = 8
 	lamp.light_color = Color("ffe8bc")
 	for x in [-16,16]:
@@ -921,13 +1033,13 @@ func setup_district():
 		spawn(Vector2(x,-11))
 
 func checkpoint():
-	if journey.choosing or hero==null: return
+	if journey.choosing or hero==null or result!="": return
 	var foes = []
 	for e in enemies:
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom],run_seed]
 	save_timer = 15.0
 	save_status = "SAVE FAILED"
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
@@ -999,6 +1111,7 @@ func restore(state):
 		selected = state[24][6]
 		preferred = state[24][7]
 		view_mode = state[24][8]
+		zoom = clampf(state[24][20],.5,2.2) if state[24].size()>20 else [1.,.53,1.35][view_mode]
 		show_armor()
 		load_forts(state[22])
 		supply_time = state[23]
@@ -1203,6 +1316,7 @@ func travel(axis,dt):
 		var speed = (5.0 if energy>10 and food>0 else 3.1)*(1.22 if inherited(1) else 1.16 if talent(0) else 1.0)
 		if senses.quiet: speed = 1.85/maxf(.47,axis.length())
 		speed *= 1.+.02*skills.effect(2,0)
+		if swing_time>0: speed *= .40 if swing_key in ["Spade","Axe","Bat"] else .64
 		var before = player
 		player = move_actor(player,axis*dt*speed)
 		var meters = before.distance_to(player)
@@ -1213,7 +1327,7 @@ func travel(axis,dt):
 				senses.noise(self,player,1.1 if senses.quiet else 4.7)
 			skills.award(self,2,meters*.056)
 			energy = maxf(0,energy-(.55 if inherited(3) else 1.)*(1.-.1*skills.effect(2,1))*dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2])))
-		stride(hero,dt,axis.length() if meters>.001 else 0.)
+		stride(hero,dt,axis.length()*(.48 if swing_time>0 else 1.) if meters>.001 else 0.)
 
 func road_clear(point):
 	return room_at(point)==null and truck_clear(point,-PI/2,false)
@@ -1401,16 +1515,49 @@ func room_at(point):
 			return site
 	return null
 
+var cutaways = []
+var last_focus = Vector2.INF
+var cutaway_tick = 0
+
+func update_cutaways():
+	# Intersect the line from waist to orthographic camera with the
+	# upper facades. Keep collision walls and navigation unchanged.
+	cutaway_tick = (cutaway_tick+1)%10
+	if cutaway_tick!=0 and player.distance_squared_to(last_focus)<.01: return
+	last_focus = player
+	for node in cutaways: node.visible = true
+	cutaways.clear()
+	var subjects = [player]
+	for g in guards:
+		if g.body.visible and g.p.distance_squared_to(player)<22. and room_at(g.p)==current_room:
+			subjects.append(g.p)
+	var ray = Vector2(camera.basis.z.x,camera.basis.z.z)/camera.basis.z.y
+	for site in roofs.keys()+city.buildings.keys():
+		if player.distance_squared_to(site)>540.: continue
+		var b = city.buildings.get(site)
+		var half = Vector2(3.38,3.38) if b==null else Vector2(b.x+.38,b.z+.38)
+		var limit = 3.64 if b==null else 3.05*b.height+.86
+		for pt in subjects:
+			var start = (site-half-pt)/ray
+			var end = (site+half-pt)/ray
+			if maxf(0.,maxf(start.x,start.y))<minf(limit,minf(end.x,end.y)):
+				var node = roofs[site] if b==null else b.roof
+				node.visible = false
+				cutaways.append(node)
+				break
+
 func update_roofs():
 	var entered = room_at(player)
 	if entered!=current_room:
+		last_focus = Vector2.INF
 		if current_room in roofs: roofs[current_room].visible = true
 		if current_room in city.buildings: city.buildings[current_room].roof.visible = true
 		current_room = entered
 		if entered in roofs: roofs[entered].visible = false
 		if entered in city.buildings: city.buildings[entered].roof.visible = false
 		if entered!=null and entered==city.target: city.target = null
-	camera.size = [.92,.49,1.24][view_mode]*(city.levels[entered].z*1.14+6. if entered in city.levels else 9.6 if entered!=null else 11.8 if camp!=HOME and player.distance_to(camp)<11 else 15.4 if SITES.any(func(p):return player.distance_to(p)<14) else 11.6)
+	update_cutaways()
+	camera.size = .92*zoom*(city.levels[entered].z*1.14+6. if entered in city.levels else 9.6 if entered!=null else 11.8 if camp!=HOME and player.distance_to(camp)<11 else 15.4 if SITES.any(func(p):return player.distance_to(p)<14) else 11.6)
 
 func storefront(x,z):
 	var site = Vector2(x,z)
@@ -1679,8 +1826,8 @@ func draw_people():
 		hud.draw_rect(Rect2(point+Vector2(-19,4),Vector2(.38*g.hp,3)),tint)
 		var desc = thai(g.task)
 		var width = ui_font.get_string_size(desc,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
-		hud.draw_rect(Rect2(point+Vector2(-width/2-6,9),Vector2(width+12,25)),Color("0e1b1fdd"))
-		label_at(point+Vector2(-width/2,28),desc,16,Color("ffe09b"))
+		hud.draw_string_outline(ui_font,point+Vector2(-width/2,27),desc,HORIZONTAL_ALIGNMENT_LEFT,-1,16,4,Color("101918"))
+		label_at(point+Vector2(-width/2,27),desc,16,Color("ffe09b"))
 		if g.active: hud.draw_rect(Rect2(point+Vector2(-width/2,34),Vector2(width*min(1.0,g.life.time/shift_length(g)),2)),Color("87e9bf"))
 	for p in cache_rooms.get(current_room,[]):
 		if caches.has(p):
@@ -3654,6 +3801,7 @@ var preferred = "Fists"
 var owned = []
 var aim_time = 0.0
 var view_mode = 0
+var zoom = 1.0
 var swing_time = 0.0
 var swing_dir = Vector2.UP
 var swing_key = "Fists"
@@ -3668,9 +3816,7 @@ func view_button():
 	return Rect2(hud.size.x-270,278,124,54)
 
 func change_view():
-	view_mode = (view_mode+1)%3
-	follow()
-	hud.queue_redraw()
+	set_zoom([1.,.53,1.70][(view_mode+1)%3])
 
 func choose_weapon(k):
 	if k!="Fists" and not k in owned: return
@@ -3725,7 +3871,7 @@ func begin_swing(direction,kind):
 	hero.rotation.y = atan2(-swing_dir.x,-swing_dir.y)
 	hero.get_node("Gun").visible = false
 	sling_weapon()
-	if kind in hand_models: hand_models[kind].visible = true
+	strike_pose(0.)
 	sounds[2].pitch_scale = 1.32 if kind in ["Fists","Knife"] else .84
 	sounds[2].play()
 
@@ -3828,14 +3974,15 @@ render_mode unshaded, cull_disabled, depth_draw_never;
 void fragment(){
  float d=length((UV-.5)*2.);
  ALBEDO=vec3(.012,.015,.013);
- ALPHA=.54*pow(max(0.,1.-d*d),2.);
+ if(d>=.99) discard;
+ ALPHA=.34*pow(max(0.,1.-d*d),2.);
 }"""
 		shadows.shader = shader
 	var shade = MeshInstance3D.new()
 	body.add_child(shade)
 	shade.mesh = PlaneMesh.new()
-	shade.mesh.size = Vector2(1.29,1.02)
-	shade.position.y = .108
+	shade.mesh.size = Vector2(.93,.72)
+	shade.position.y = .074
 	shade.material_override = shadows
 	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var limbs = []
@@ -3854,7 +4001,7 @@ void fragment(){
 func bend_arm(body,side,elbow,hand):
 	var limbs = body.get_meta("limbs")
 	var shape = body.get_meta("shape")
-	var shoulder = Vector3((side*2-1)*.216*shape[1],1.39,-.01)
+	var shoulder = shoulder_at(body,side)
 	for j in 2:
 		var a = shoulder if j==0 else elbow
 		var b = elbow if j==0 else hand
@@ -3888,6 +4035,7 @@ func animate_player(dt,speed):
 		if impact[1]<=0: dust_hits.erase(impact)
 	if swing_time<=0 or driving:
 		if driving:
+			if swing_time>0: strike_pose(1.)
 			swing_time = 0
 			for node in hand_models.values(): node.visible = false
 		combat_pose(hero,not driving and searching==null and selected not in CLOSE and (aim_time>0 or loading>0),dt)
@@ -3899,26 +4047,83 @@ func animate_player(dt,speed):
 		return
 	swing_time = maxf(0,swing_time-dt)
 	var progress = 1.0-swing_time/CLOSE[swing_key][2]
-	if progress>=.43 and not landed:
+	strike_pose(progress)
+	if progress>=contact_phase() and not landed:
 		landed = true
 		resolve_swing()
-	var sweep = smoothstep(.15,.74,progress)
-	var thrust = sin(smoothstep(0,.9,progress)*PI)
-	var punch = swing_key in ["Fists","Knife"]
-	var yaw = lerp(-1.42,1.24,sweep)
-	var hand = Vector3(.214,1.256+.12*thrust,-.275-.391*thrust)
-	if not punch:
-		hand = Vector3(.112,1.116+.17*thrust,-.152)+Vector3(0,0,-.323).rotated(Vector3.UP,yaw*.65)
-	var assist = Vector3(-.18,1.31,-.32)
+	if swing_time<=0: combat_pose(hero,false,0)
+
+func shoulder_at(body,side):
+	return body.get_node("Coat").transform*Vector3((side*2-1)*.216*body.get_meta("shape")[1],1.39,-.01)
+
+func contact_phase():
+	if swing_key in ["Knife","Fists"]: return .38
+	if swing_key in ["Axe","Spade"]: return .49
+	return .45
+
+# Keep the hands on the same rigid handle. The chest leads the blade,
+# the planted leg flexes under load, then the arms trail the recovery.
+func strike_pose(t):
+	var thrust = swing_key in ["Fists","Knife"]
+	var overhead = swing_key in ["Axe","Hammer"]
+	var long_grip = swing_key in ["Bat","Axe","Spade","Pipe","Crowbar"]
+	var hit = contact_phase()
+	var load_t = hit*(.42 if thrust else .51)
+	var end_t = hit+(.10 if thrust else .215)
+	var lift = smoothstep(0.,load_t,t)
+	var relax = smoothstep(end_t,1.,t)
+	var weight = lift*(1.-relax)
+	var turn = smoothstep(load_t*.72,hit+.07,t)
+	var push = smoothstep(load_t,hit,t)*(1.-smoothstep(hit+.025,end_t+.08,t))
+	var pan = smoothstep(load_t,hit+(hit-load_t)*.88,t)
+	var twist = lerpf(-.49,.55,turn)*weight*(.61 if overhead else 1.)
+	var lean = (.024*weight+.059*push) if thrust else (.046*weight+.089*turn*weight)
+	var coat = hero.get_node("Coat")
+	coat.rotation = Vector3(-lean,twist,-.04*weight)
+	# Rotate the jacket around the pelvis, not the feet.
+	var pivot = Vector3(0,.93,0)
+	coat.position = pivot-coat.basis*pivot
+	var head = hero.get_node("Head")
+	head.position = coat.transform*Vector3(0,1.624,-.052)
+	head.rotation = Vector3(.06-lean,.20*twist,-.04*weight)
+	var brace = (.19*weight+.15*push)*(.72 if thrust else 1.)
+	hero.position.y = -.053*weight-.023*push
+	for i in 2:
+		var leg = hero.get_child(i)
+		leg.rotation.x = lerpf(leg.rotation.x,brace+(.16 if i==0 else -.16),weight)
+		leg.get_child(1).rotation.x = lerpf(leg.get_child(1).rotation.x,-brace*1.76,weight)
+	var rest = Vector3(.27,.91,-.14)
+	var hand = Vector3(.35,1.37,-.235)
+	var angle = Vector3(.17,-.36,.0)
+	if thrust:
+		hand = hand.lerp(Vector3(.067,1.36 if swing_key=="Fists" else 1.19,-.78),push)
+		angle = Vector3(.19*(1.-push),-.34*(1.-push),-.23)
+	elif overhead:
+		hand = Vector3(.279,1.64,-.198).lerp(Vector3(-.086,.98,-.437),smoothstep(load_t,end_t-.05,t))
+		hand.z -= .19*push
+		angle = Vector3(lerpf(1.40,-.69,smoothstep(load_t,hit+.097,t)),lerpf(-.58,.45,pan),.06)
+	else:
+		var yaw = lerpf(-1.60,1.49,pan)
+		hand = Vector3(.067,lerpf(1.352,1.024,pan),-.12)+Vector3(0,0,-.356-.081*push).rotated(Vector3.UP,yaw*.79)
+		angle = Vector3(lerpf(.89,-.27,smoothstep(load_t,hit+.08,t)),yaw,1.22 if swing_key=="Machete" else .21)
+	hand = rest.lerp(hand,weight)
+	hand = shoulder_at(hero,1)+(hand-shoulder_at(hero,1)).limit_length(.712)
+	var assist = Vector3(-.26,.89,-.105).lerp(Vector3(-.21,1.37,-.27-.09*(1.-push)),weight)
 	if swing_key in hand_models:
 		var tool = hand_models[swing_key]
-		tool.position = hand
-		tool.rotation = Vector3(.43*(1-thrust)-.1,0 if punch else yaw,-.12)
 		tool.visible = swing_time>0
-		if not punch: assist = tool.transform*Vector3(0,0,-.141)
+		tool.position = hand
+		tool.rotation = Vector3(-.83,-.29,.0).lerp(angle,weight)
+		if long_grip:
+			var offset = -.19 if swing_key=="Spade" else -.125
+			var support = tool.transform*Vector3(0,0,offset)
+			var shoulder = shoulder_at(hero,0)
+			var correction = shoulder+(support-shoulder).limit_length(.712)-support
+			hand += correction*weight
+			tool.position = hand
+			assist = assist.lerp(tool.transform*Vector3(0,0,offset),weight)
 	loadout.grip(self,hero,1,hand)
 	loadout.grip(self,hero,0,assist)
-	if swing_time<=0: combat_pose(hero,false,0)
 
 func swing_fx():
 	for hit in dust_hits:
@@ -3928,16 +4133,6 @@ func swing_fx():
 			var v = Vector2.from_angle(j*2.4)*(.61+.19*(j%3))
 			var q = at+v*(9+(1-fade)*32)
 			hud.draw_line(q,q+v*10*fade,Color(.96,.68,.44,fade),2.25,true)
-	if swing_time<=0 or swing_key in ["Knife","Fists"]: return
-	var t = 1.0-swing_time/CLOSE[swing_key][2]
-	if t<.22 or t>.74: return
-	var last
-	for j in 13:
-		var a = smoothstep(.15,.74,t-.15+j*.0125)
-		var v = swing_dir.rotated(lerp(1.32,-1.14,a))
-		var point = camera.unproject_position(pos(player+v*CLOSE[swing_key][0]*.77,1.35))
-		if j>0: hud.draw_line(last,point,Color(.94,.86,.64,.43*j/12),1.1+j*.16,true)
-		last = point
 
 var botany = preload("res://backcountry.gd").new()
 
@@ -4117,7 +4312,7 @@ const DETAIL = ["ต่ำ","กลาง","สูง","สูงสุด"]
 const OPTIONS = "user://visual.cfg"
 
 func graphics_button():
-	return Rect2(hud.size.x-270,343,246,54)
+	return Rect2(hud.size.x-199,343,104,54)
 
 func torch_button():
 	return Rect2(hud.size.x-138,278,114,54)
@@ -4129,10 +4324,10 @@ func setup_weather():
 	glass.roughness = .18
 	hero.add_child(torch)
 	torch.position = Vector3(.17,1.438,-.32)
-	torch.rotation.x = -.29
+	torch.rotation.x = -.365
 	torch.spot_range = 11
-	torch.spot_angle = 24
-	torch.spot_angle_attenuation = 1.7
+	torch.spot_angle = 30
+	torch.spot_angle_attenuation = 1.1
 	torch.light_color = Color("ffe6bf")
 	grade.shader = preload("res://weather.gdshader")
 	add_child(atmosphere)

@@ -27,4 +27,5 @@ void fragment(){
  float pool=smoothstep(.53,.61,noise(p*vec2(1.8,.39))*.7+dirt*.3)*rain;
  ALBEDO=mix(road,vec3(.133,.174,.201)+grit*.031,pool*.67)*(1.-rain*.21);
  ROUGHNESS=.86-.64*pool;
+ EMISSION = ALBEDO * vec3(.17,.22,.28);
 }

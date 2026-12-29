@@ -30,6 +30,7 @@ const MUTED = Color("a9bdbe")
 var branches = [0,0,0,0,0]
 var mastery = [0.,0.,0.,0.,0.]
 var shown = false
+var history = false
 var page = 0
 var focus = 2
 
@@ -162,9 +163,17 @@ func change_rect(w,i):
 func view_rect(w,i):
 	return Rect2(w.hud.size/2+Vector2(-542+[0,94,292][i],-31),Vector2([84,188,84][i],45))
 
+func story_rect(w):
+	return Rect2(w.hud.size/2+Vector2(-150,-308),Vector2(240,55))
+
 func handle(w,e,key,tap):
+	if shown and (key==KEY_J or tap and story_rect(w).has_point(e.position)):
+		history = not history
+		w.hud.queue_redraw()
+		return true
 	if key==KEY_K or (tap and toggle_rect(w).has_point(e.position)):
 		shown = not shown
+		history = false
 		page = 0
 		if shown: w.fitting.reset(w,null)
 		else: w.fitting.clear()
@@ -180,7 +189,7 @@ func handle(w,e,key,tap):
 		if key==[KEY_LEFT,KEY_RIGHT][i] or (tap and change_rect(w,i).has_point(e.position)):
 			page = posmod(page+2*i-1,roster.size()+1)
 			w.fitting.reset(w,null if page==0 else roster[page-1])
-		elif key==[KEY_Q,KEY_E][i] or tap and select_rect(w,i).has_point(e.position):
+		elif not history and (key==[KEY_Q,KEY_E][i] or tap and select_rect(w,i).has_point(e.position)):
 			choose(w,g,focus,i)
 	for i in 5:
 		if key==KEY_1+i or (tap and row(w,ORDER[i]).has_point(e.position)): focus = ORDER[i]
@@ -231,6 +240,14 @@ func draw(w):
 		ui.draw_rect(Rect2(origin,Vector2(180*clampf(float(stats[i])/limits[i],0,1),7)),[Color("e77d65"),GOLD,MINT,Color("99b5d4")][i])
 		w.label_at(at+Vector2(283,0),"%d / %d"%[int(stats[i]),limits[i]],16,Color.WHITE)
 	for i in 2: w.chip(change_rect(w,i),["ก่อนหน้า  [←]","ถัดไป  [→]"][i])
+	w.chip(story_rect(w),"ดูทักษะ  [J]" if history else "อ่านเรื่องราว  [J]")
+	if history:
+		var lines = w.journey.story(bio,-1 if own else g.id)
+		ui.draw_rect(Rect2(p+Vector2(-126,-236),Vector2(666,528)),Color("182c30"))
+		w.label_at(p+Vector2(-85,-160),"ก่อนเมืองล่มสลาย   /   "+bio.name,27,GOLD)
+		for i in 3: w.label_at(p+Vector2(-85,-62+i*57),lines[i],22,Color.WHITE)
+		w.label_at(p+Vector2(-85,210),profession(bio)+"   •   "+disposition(bio),20,MINT)
+		return
 	for i in ORDER:
 		var box = row(w,i)
 		var a = box.position+Vector2(17,28)

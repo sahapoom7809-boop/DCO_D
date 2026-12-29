@@ -20,6 +20,15 @@ func approach(w,point):
 	print("No approach to ",point," ",w.caches[point].kind," plan ",w.homes.layouts[center])
 	return false
 
+func resume_saved(w):
+	root.add_child(w)
+	assert(w.hero==null and w.journey.choosing and not w.journey.saved.is_empty())
+	var key = InputEventKey.new()
+	key.keycode = KEY_ENTER
+	key.pressed = true
+	w._input(key)
+	assert(w.hero!=null and not w.journey.choosing)
+
 func test():
 	var game = load("res://main.tscn").instantiate()
 	game.run_seed = 76
@@ -174,7 +183,7 @@ func test():
 	old.close()
 	var updated = load("res://main.tscn").instantiate()
 	updated.slot = game.slot
-	root.add_child(updated)
+	resume_saved(updated)
 	updated.set_physics_process(false)
 	assert(updated.caches[locker].seen and updated.caches[locker].items=={"Medkit":3})
 	assert(updated.pockets.size()==28)
@@ -270,7 +279,7 @@ func test():
 	assert(g.save_status=="SAVED")
 	var loaded = load("res://main.tscn").instantiate()
 	loaded.slot = g.slot
-	root.add_child(loaded)
+	resume_saved(loaded)
 	loaded.set_physics_process(false)
 	assert(loaded.player==g.player and loaded.clock==g.clock)
 	assert(loaded.recruited and loaded.clinic and loaded.rifle)
@@ -318,7 +327,7 @@ func test():
 	g.checkpoint()
 	var fresh = load("res://main.tscn").instantiate()
 	fresh.slot = g.slot
-	root.add_child(fresh)
+	resume_saved(fresh)
 	fresh.set_physics_process(false)
 	assert(fresh.car_pos==g.car_pos and fresh.stationed and fresh.rounds==g.rounds and fresh.food==57)
 	fresh.auto_save = false
@@ -449,7 +458,7 @@ func test():
 	ai.checkpoint()
 	var reload_game = load("res://main.tscn").instantiate()
 	reload_game.slot = ai.slot
-	root.add_child(reload_game)
+	resume_saved(reload_game)
 	reload_game.auto_save = false
 	assert(reload_game.camp==ai.camp and reload_game.flag.visible)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ai.slot))
@@ -518,7 +527,7 @@ func test():
 	village.checkpoint()
 	var saved = load("res://main.tscn").instantiate()
 	saved.slot = village.slot
-	root.add_child(saved)
+	resume_saved(saved)
 	saved.auto_save = false
 	assert(saved.rank_of(saved.xp[0])==3 and saved.guards[4].life==farmer.life)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(saved.slot))
@@ -563,10 +572,13 @@ func test():
 			assert(not fighter.holsters[item].visible)
 			var tool = fighter.hand_models[item]
 			assert(tool.position.is_equal_approx(fighter.hero.get_meta("limbs")[5].position))
-			if item!="Knife": assert((tool.transform*Vector3(0,0,-.141)).is_equal_approx(fighter.hero.get_meta("limbs")[2].position))
+			assert(absf(fighter.hero.get_node("Coat").rotation.y)>.1)
 		assert(enemy.hp==6 and fighter.energy<before_energy)
 		fighter.animate_player(period*.3,0)
 		assert(enemy.hp==6-fighter.CLOSE[item][1])
+		if item in ["Bat","Axe","Spade","Pipe","Crowbar"]:
+			var support = fighter.hand_models[item].transform*Vector3(0,0,-.19 if item=="Spade" else -.125)
+			assert(support.is_equal_approx(fighter.hero.get_meta("limbs")[2].position))
 		fighter.animate_player(period*.6,0)
 		assert(fighter.swing_time==0 and not fighter.hero.get_node("Gun").visible)
 		if item!="Fists": assert(not fighter.hand_models[item].visible)
@@ -582,7 +594,7 @@ func test():
 	fighter.checkpoint()
 	var again = load("res://main.tscn").instantiate()
 	again.slot = fighter.slot
-	root.add_child(again)
+	resume_saved(again)
 	again.auto_save = false
 	assert(again.holsters.Bat.visible)
 	assert(again.selected=="Bat" and again.owned==fighter.owned and again.carried().Pistol==fighter.carried().Pistol)
@@ -628,11 +640,36 @@ func test():
 	trip.set_physics_process(false)
 	assert(trip.journey.choosing and trip.guards.is_empty() and trip.hero==null)
 	var picks = trip.journey.candidates
-	assert(picks.size()==3 and picks[0].name!=picks[2].name and picks[0].perk!=picks[1].perk and picks[1].perk!=picks[2].perk)
+	assert(picks.size()==1)
 	finger.pressed = true
-	finger.position = trip.journey.rect(trip,2).get_center()
+	finger.position = trip.journey.rect(trip,0).get_center()
+	for i in 72:
+		var previous = picks[0]
+		trip._input(finger)
+		assert(previous.name!=picks[0].name and previous.face!=picks[0].face and previous.perk!=picks[0].perk)
+		assert(trip.journey.story(picks[0]).size()==3)
+		for other in trip.people.slice(1):
+			assert(other.name!=picks[0].name and other.face!=picks[0].face and other.coat!=picks[0].coat)
+	finger.position = trip.journey.rect(trip,1).get_center()
 	trip._input(finger)
-	assert(trip.people[0].name==picks[2].name and trip.members().is_empty() and trip.owned.is_empty())
+	assert(trip.people[0]==picks[0] and trip.members().is_empty() and trip.owned.is_empty())
+	var initial_size = trip.camera.size
+	for i in 2:
+		finger.index = i
+		finger.position = Vector2(400+i*480,310)
+		trip._input(finger)
+	drag.index = 1
+	drag.position = Vector2(680,310)
+	trip._input(drag)
+	assert(trip.camera.size>initial_size*1.5 and trip.fingers.is_empty())
+	finger.pressed = false
+	for i in 2:
+		finger.index = i
+		trip._input(finger)
+	assert(trip.pinch.is_empty())
+	finger.pressed = true
+	finger.index = 0
+	trip.set_zoom(1.)
 	trip.enemies.clear()
 	for person in trip.guards:
 		assert(not person.joined and person.p.distance_to(trip.player)>=13)
@@ -669,7 +706,8 @@ func test():
 	assert(ally.p.distance_to(trip.player)<1.5)
 	trip.give_order(ally,"scout")
 	# Progress survives a real input choice and reload.
-	assert(trip.xp.size()==5 and trip.xp[4]>=28)
+	var rate = 1.35 if picks[0].keen==4 else .75 if picks[0].weak==4 else 1.
+	assert(trip.xp.size()==5 and is_equal_approx(trip.xp[4],trip.skills.initial(picks[0])[4]+28.*rate))
 	for tile in 12:
 		var mesh = trip.tailor.cast.sculpt(tile,true)
 		var bounds = Rect2(Vector2(tile%4,int(tile/4))*362,Vector2(362,362)).grow(-16)
@@ -690,6 +728,11 @@ func test():
 	finger.position = trip.skills.toggle_rect(trip).get_center()
 	trip._input(finger)
 	assert(trip.skills.shown)
+	finger.position = trip.skills.story_rect(trip).get_center()
+	trip._input(finger)
+	assert(trip.skills.history)
+	trip._input(finger)
+	assert(not trip.skills.history)
 	finger.position = trip.skills.row(trip,3).get_center()
 	trip._input(finger)
 	finger.position = trip.skills.select_rect(trip,0).get_center()
@@ -719,18 +762,46 @@ func test():
 			assert(trip.skills.path(member.bio,field,0)!=trip.skills.path(member.bio,field,1))
 	key.keycode = KEY_C
 	trip._input(key)
+	trip.set_zoom(1.72)
 	trip.slot = "user://solo17-test.save"
 	trip.checkpoint()
 	var replay = load("res://main.tscn").instantiate()
 	replay.slot = trip.slot
-	root.add_child(replay)
+	resume_saved(replay)
 	replay.auto_save = false
 	assert(not replay.journey.choosing and replay.people==trip.people)
+	assert(is_equal_approx(replay.zoom,1.72))
+	assert(replay.journey.story(replay.people[0])==trip.journey.story(trip.people[0]))
+	print("One-at-a-time reroll, pinch, saved story and continue menu passed")
 	assert(replay.members().size()==7 and replay.guards[0].order=="scout" and replay.guards[1].order=="wait")
 	assert(replay.SITES==trip.SITES)
 	assert(replay.skills.mastery==trip.skills.mastery)
 	assert(replay.guards[0].life.mastery==ally.life.mastery and replay.guards[0].life.branches==ally.life.branches)
 	assert(replay.xp==trip.xp and replay.skills.branches==trip.skills.branches)
+	var new_game = load("res://main.tscn").instantiate()
+	new_game.slot = trip.slot
+	root.add_child(new_game)
+	finger.position = new_game.journey.rect(new_game,1).get_center()
+	new_game._input(finger)
+	assert(new_game.journey.replace_save and new_game.hero==null)
+	finger.position = new_game.journey.rect(new_game,1).get_center()
+	new_game._input(finger)
+	assert(new_game.journey.confirm and new_game.read_run()[25]==trip.run_seed)
+	finger.position = new_game.journey.rect(new_game,0).get_center()
+	new_game._input(finger)
+	assert(not new_game.journey.confirm and new_game.read_run()[25]==trip.run_seed)
+	for i in 2:
+		finger.position = new_game.journey.rect(new_game,1).get_center()
+		new_game._input(finger)
+	assert(new_game.hero!=null and new_game.read_run()[25]==new_game.run_seed)
+	new_game.pause_game()
+	assert(new_game.waiting and new_game.save_status=="SAVED")
+	finger.position = new_game.pause_rect(0).get_center()
+	new_game._input(finger)
+	assert(not new_game.waiting)
+	new_game.auto_save = false
+	new_game.queue_free()
+	print("New game cancel, overwrite confirmation, pause and resume passed")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(trip.slot))
 	print("Character selection, seven dialogues, needs, recruitment, commands and resume passed")
 	for base in trip.SITES:
@@ -891,7 +962,7 @@ func test_inheritance(w):
 	assert(w.lamp.get_parent()==w.hero and w.torch.get_parent()==w.hero)
 	var copy = load("res://main.tscn").instantiate()
 	copy.slot = w.slot
-	root.add_child(copy)
+	resume_saved(copy)
 	copy.set_physics_process(false)
 	assert(copy.people[0]==w.people[0] and copy.hero.get_meta("face")==next.bio.face)
 	copy.defend(22.)
