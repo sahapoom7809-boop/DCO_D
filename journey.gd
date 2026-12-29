@@ -220,9 +220,11 @@ func draw(w):
 	canvas.draw_rect(Rect2(0,0,canvas.size.x,18),Color("080e10"))
 	canvas.draw_rect(Rect2(0,canvas.size.y-18,canvas.size.x,18),Color("080e10"))
 	var status = "คนในชุมชน" if g.joined else "ผู้รอดชีวิตอิสระ"
-	text(w,column+Vector2(0,-96),status+"   /   "+w.ROLES[g.id],20,MINT)
+	if g.has("faction"): status = w.townsfolk.groups[g.faction].name
+	var role = ("คนขับรถ" if g.driver else "หัวหน้าค่าย") if g.has("faction") else w.ROLES[g.id]
+	text(w,column+Vector2(0,-96),status+"   /   "+role,20,MINT)
 	text(w,column+Vector2(0,-53),g.title,34,Color.WHITE)
-	text(w,column+Vector2(0,-19),"ชีวิต %d   •   "%int(g.hp)+w.skills.profession(g.bio)+"   •   "+w.TRAITS[g.bio.perk],17,SLATE,399)
+	text(w,column+Vector2(0,-19),"ชีวิต %d   •   "%int(g.hp*(25 if g.has("faction") else 1))+w.skills.profession(g.bio)+"   •   "+w.TRAITS[g.bio.perk],17,SLATE,399)
 	canvas.draw_rect(Rect2(left+Vector2(0,14),Vector2(4,111)),AMBER)
 	text(w,left+Vector2(20,36),g.title,22,AMBER)
 	text(w,left+Vector2(20,81),line,24,Color.WHITE,column.x-95)
@@ -289,6 +291,7 @@ func restore_camera(w):
 	saved_camera.clear()
 
 func actions(w,g):
+	if g.has("faction"): return w.townsfolk.options(w.townsfolk.groups[g.faction])
 	if not g.joined:
 		return ["ชวนเข้าทีม","ถามเรื่องที่เกิดขึ้น","ให้ยา 1 ชุด" if g.need=="med" else "แบ่งอาหาร 1 มื้อ" if g.need=="food" else "ถามเรื่องความปลอดภัย","ถามเส้นทาง","คุยกับคนถัดไป" if w.near_people().size()>1 else "ถามเรื่องทักษะ","แยกย้าย"]
 	return ["ตามฉันมา","รอที่นี่","ออกหาเสบียง","กลับฐานและทำงาน","คุยกับคนถัดไป" if w.near_people().size()>1 else "ถามเรื่องทักษะ","จบบทสนทนา"]
@@ -302,6 +305,10 @@ func open(w,g):
 	w.fingers.clear()
 	w.aim_time = 0
 	w.combat_pose(w.hero,false,0)
+	if g.has("faction"):
+		w.townsfolk.greeting(w,g)
+		w.hud.queue_redraw()
+		return
 	line = "จะให้ฉันไปไหนต่อ?" if g.joined else ["หยุดก่อน คุณมาคนเดียวเหรอ?","เบาเสียงหน่อย แถวนี้มีพวกมันอยู่","ฉันไม่ได้กินอะไรมาตั้งแต่เมื่อวาน","คุณพอจะรู้ทางไปคลินิกไหม?","ฉันเก็บของที่น่าจะมีประโยชน์มาได้","ระหว่างทางฉันโดนเล่นงานเข้า","เดี๋ยวก่อน คุณได้ยินเสียงวิทยุนั่นไหม?"][g.id]
 	if g.joined and g.hp<45: line = "ฉันเจ็บหนัก ถ้ากลับฐานได้ก็คงดี"
 	elif g.joined and g.active: line = "ขอพักมือก่อน มีอะไรหรือเปล่า?"
@@ -326,6 +333,9 @@ func close(w):
 func answer(w,i):
 	clock = 0.
 	var g = talking
+	if g.has("faction"):
+		w.townsfolk.answer(w,g,i)
+		return
 	if i==5:
 		close(w)
 		return

@@ -83,7 +83,7 @@ func save():
 	return [kind,hp,parked.map(func(c):return [c.kind,c.p,c.yaw,c.hp])]
 
 func swap(w,index):
-	if index<0 or w.driving: return
+	if index<0 or w.driving or parked[index].has("owner"): return
 	var next = parked[index]
 	parked[index] = {"p":w.car_pos,"yaw":w.truck.rotation.y,"node":w.truck,"kind":kind,"hp":hp}
 	w.truck = next.node
@@ -97,8 +97,10 @@ func obstacle(w,p,pad):
 		if p.distance_squared_to(c.p)<(2.+pad)*(2.+pad) and w.vehicle_gap(p,c.p,c.yaw)<pad: return true
 	return false
 
-func collides(w,at,angle):
-	for c in parked:
+func collides(w,at,angle,skip=-1):
+	for i in range(-1 if skip>=0 else 0,parked.size()):
+		if i==skip: continue
+		var c = parked[i] if i>=0 else {"p":w.car_pos,"yaw":w.truck.rotation.y}
 		var d = c.p-at
 		if d.length_squared()>15.: continue
 		var clear = false
@@ -117,6 +119,7 @@ func nearest(w):
 	var best = -2
 	var distance = .91
 	for j in range(-1,parked.size()):
+		if j>=0 and parked[j].has("owner"): continue
 		var p = w.car_pos if j<0 else parked[j].p
 		if p.distance_squared_to(w.player)>9: continue
 		var yaw = w.truck.rotation.y if j<0 else parked[j].yaw

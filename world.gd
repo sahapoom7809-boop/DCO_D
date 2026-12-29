@@ -3,6 +3,8 @@ extends Node3D
 const YAW = 0.51
 const HOME = Vector2(0,10)
 const CELL_ROOMS = [Vector2(-6,6),Vector2(6,-6),Vector2(16,6)]
+var openings = preload("res://openings.gd").new()
+var townsfolk = preload("res://townsfolk.gd").new()
 var city = preload("res://boroughs.gd").new()
 var succession = preload("res://succession.gd").new()
 var velocity = Vector2.ZERO
@@ -189,6 +191,9 @@ func begin_world(resume):
 		notice = people[0].name+"  •  "+HERO_TALENTS[people[0].perk][0]
 		notice_time = 4
 	else: restore(resume)
+	var expansion = resume[24][23] if not resume.is_empty() and resume[24].size()>23 else {}
+	townsfolk.setup(self,expansion.get("groups",[]))
+	openings.prepare(self,expansion.get("portals",[]))
 	reseat()
 	setup_effects()
 	refresh_vehicle()
@@ -261,7 +266,7 @@ func floor_clear(p):
 
 func occupied_by_actor(q,body):
 	if body!=hero and not driving and q.distance_squared_to(player)<SPACE2: return true
-	for g in guards:
+	for g in guards+townsfolk.people:
 		if g.body!=body and not g.in_car and g.hp>0 and q.distance_squared_to(g.p)<SPACE2: return true
 	for e in enemies:
 		if e.body!=body and e.hp>0 and q.distance_squared_to(e.p)<SPACE2: return true
@@ -302,8 +307,8 @@ func move_actor(p,d,body=null):
 	return p
 
 # Separating axes of an oriented vehicle and the unit squares of the map.
-func truck_clear(point,yaw,actors=true,include_undead=true):
-	if fleet.collides(self,point,yaw) or terrain.truck(point,yaw,TRUCK_HALF): return false
+func truck_clear(point,yaw,actors=true,include_undead=true,skip=-1):
+	if fleet.collides(self,point,yaw,skip) or terrain.truck(point,yaw,TRUCK_HALF): return false
 	var c = absf(cos(yaw))
 	var s = absf(sin(yaw))
 	var bound = Vector2(c*.95+s*1.6,s*.95+c*1.6)+Vector2(.5,.5)
@@ -317,7 +322,7 @@ func truck_clear(point,yaw,actors=true,include_undead=true):
 	if actors:
 		for e in enemies:
 			if include_undead and vehicle_gap(e.p,point,yaw)<RADIUS: return false
-		for g in guards:
+		for g in guards+townsfolk.people:
 			if g.hp>0 and not g.in_car and vehicle_gap(g.p,point,yaw)<RADIUS: return false
 	return true
 
@@ -500,6 +505,8 @@ func _input(e):
 	if opened!=null or pack:
 		bag_input(e)
 		return
+	if not openings.vault.is_empty(): return
+	if not map_open and openings.use(self,e): return
 	if not map_open and zoom_input(e): return
 	if handle_ui(e): return
 	if e is InputEventScreenTouch:
@@ -511,6 +518,12 @@ func _input(e):
 		fingers[e.index].at = e.position
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		shooting = e.pressed
+
+func _exit_tree():
+	# Before a campaign starts these nodes have no parent yet. Loading
+	# a portable checkpoint also reloads this scene from the picker.
+	for resource in [lamp,truck,flash_light,flag,atmosphere,torch,fleet.headlight]:
+		if is_instance_valid(resource) and resource.get_parent()==null: resource.free()
 
 func _notification(what):
 	if not is_node_ready(): return
@@ -559,6 +572,17 @@ func dry_switch():
 	notice = "กระสุนหมด • เปลี่ยนเป็น"+thai(selected)
 	notice_time = 3.2
 
+func targets_in_reach():
+	if townsfolk.hostile.is_empty(): return enemies
+	return enemies+townsfolk.hostile.filter(func(g):return g.hp>0 and not g.in_car)
+
+func defeated(victim,direction):
+	if victim.has("faction"):
+		townsfolk.down(self,victim)
+		return
+	collapse(victim.body,direction)
+	enemies.erase(victim)
+
 func fire(direction):
 	if driving or cooldown>0 or loading>0 or swing_time>0 or searching!=null: return
 	dry_switch()
@@ -570,7 +594,7 @@ func fire(direction):
 		return
 	var distance = [10.,14.,12.,7.][gun_index()]+.75*skills.effect(0,0)+(2.8 if inherited(4) else 0.)
 	var victim = null
-	for enemy in enemies:
+	for enemy in targets_in_reach():
 		var delta_p = enemy.p-player
 		var length_p = delta_p.length()
 		if length_p>=distance:
@@ -600,8 +624,7 @@ func fire(direction):
 					collapse(other.body,player.direction_to(other.p))
 					enemies.erase(other)
 		if victim.hp<=0:
-			collapse(victim.body,direction)
-			enemies.erase(victim)
+			defeated(victim,direction)
 	elif direction==Vector2.ZERO:
 		return
 	else:
@@ -632,6 +655,8 @@ func _physics_process(dt):
 	if team_open or managing or pack or map_open or opened!=null: return
 	if result!="":
 		return
+	var climbing = not openings.vault.is_empty()
+	openings.tick(self,dt)
 	update_fx(dt)
 	stock.tick(self,dt)
 	if windmill: windmill.rotation.z += dt*.42
@@ -651,8 +676,9 @@ func _physics_process(dt):
 		else:
 			advance_search(dt)
 			if opened!=null: return
-	travel(walk.limit_length(),dt)
-	hero.position = pos(player,hero.position.y if not driving else 0.)
+	if not climbing:
+		travel(walk.limit_length(),dt)
+		hero.position = pos(player,hero.position.y if not driving else 0.)
 	motion.soil(hero,hp,skills.max_hp(self))
 	aid(dt)
 	follow()
@@ -665,15 +691,16 @@ func _physics_process(dt):
 	elif walk.length()>.1 and cooldown<0 and aim_time<=0:
 		hero.rotation.y = atan2(-walk.x,-walk.y)
 	notice_time -= dt
-	animate_player(dt,walk.length())
+	if not climbing: animate_player(dt,walk.length())
 	defend(dt)
+	townsfolk.tick(self,dt)
 	if not driving and not relay_online and boxes.is_empty() and player.distance_to(HOME)<1.5:
 		relay_online = true
 		notice = "เปิดสถานีแล้ว    อะไหล่ +3"
 		parts += 3
 		notice_time = 4
 	region_tick(dt)
-	if cooldown<=0:
+	if cooldown<=0 and not climbing:
 		if shooting:
 			fire(aim_world(hud.get_local_mouse_position()-hud.size/2))
 		elif Input.is_key_pressed(KEY_SPACE):
@@ -720,6 +747,12 @@ func _physics_process(dt):
 					if hp<=0:
 						if succession.pass_on(self): return
 						result = "SIGNAL LOST"
+				continue
+			if prey.has("faction"):
+				if prey.hit<=0:
+					prey.hp -= 1
+					prey.hit = 1.2
+					if prey.hp<=0: townsfolk.down(self,prey)
 				continue
 			if prey.hit<=0:
 				prey.hp -= (10 if prey.bio.perk==2 else 15)-skills.block_hit(prey)
@@ -1022,6 +1055,7 @@ func chip(rect,txt):
 func draw_supplies():
 	var mint = Color("9affdf")
 	draw_people()
+	if not map_open: openings.draw(self)
 	if not driving and searching==null and not map_open:
 		var nearby = near_people()
 		if not nearby.is_empty() and not nearby_action().begins_with("คุยกับ "):
@@ -1096,7 +1130,7 @@ func checkpoint():
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"groups":townsfolk.save(),"portals":openings.changed.keys()}],run_seed]
 	save_timer = 15.0
 	save_status = "SAVED" if store_run(state) else "SAVE FAILED"
 
@@ -1135,6 +1169,7 @@ func restore(state):
 	var legacy = state[24].size()<13
 	for p in caches.keys():
 		var key = homes.old_keys.get(p,p) if legacy else p
+		if state[24].size()<24 and caches[p].room in city.avenues.additions: continue
 		if state[24].size()<16 and caches[p].room in city.levels: continue
 		if legacy and caches[p].kind in ["PANTRY","ENDTABLE"]: continue
 		if key not in state[13]:
@@ -1315,7 +1350,7 @@ func move_member(g,d):
 	if g.steps>.95:
 		g.steps = 0.
 		senses.noise(self,g.p,3.7)
-	skills.award(self,2,old.distance_to(g.p)*.056,g)
+	if not g.has("faction"): skills.award(self,2,old.distance_to(g.p)*.056,g)
 
 func make_way(g,dt):
 	if driving or walking.length_squared()<.01: return false
@@ -1429,7 +1464,7 @@ func extra_input(e):
 	var tap = (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)) and e.pressed
 	var key = e.keycode if e is InputEventKey and e.pressed and not e.echo else 0
 	if map_open:
-		if tap: city.mark(self,e.position)
+		if tap and not townsfolk.select_marker(self,e.position): city.mark(self,e.position)
 		if tap or key in [KEY_ESCAPE,KEY_M]: toggle_map()
 		return true
 	if not pack and (key==KEY_M or (tap and radar_rect().has_point(e.position))):
@@ -1898,13 +1933,14 @@ func defend(dt):
 			orders(g,dt)
 
 func draw_people():
-	for g in guards:
+	for g in guards+townsfolk.people:
 		if not g.body.visible or room_at(g.p)!=current_room: continue
 		var point = camera.unproject_position(pos(g.p,2.37))
 		var tint = Color("94ebc4") if g.joined else Color("ffcb86")
+		if g.has("faction"): tint = Color("ff6861") if g in townsfolk.hostile else Color(city.avenues.COLORS[g.faction])
 		hud.draw_string_outline(ui_font,point-Vector2(96,0),g.title,HORIZONTAL_ALIGNMENT_CENTER,192,18,4,Color("101918"))
 		hud.draw_string(ui_font,point-Vector2(96,0),g.title,HORIZONTAL_ALIGNMENT_CENTER,192,18,tint)
-		hud.draw_rect(Rect2(point+Vector2(-19,4),Vector2(.38*g.hp,3)),tint)
+		hud.draw_rect(Rect2(point+Vector2(-19,4),Vector2(.38*g.hp*(25 if g.has("faction") else 1),3)),tint)
 		var desc = thai(g.task)
 		var width = ui_font.get_string_size(desc,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
 		hud.draw_string_outline(ui_font,point+Vector2(-width/2,27),desc,HORIZONTAL_ALIGNMENT_LEFT,-1,16,4,Color("101918"))
@@ -1916,7 +1952,11 @@ func draw_people():
 			hud.draw_circle(pt,6,Color("ffcf5c") if boxes.has(p) else Color("b5f6ec"))
 			hud.draw_arc(pt,10,0,TAU,16,Color.WHITE,1.4,true)
 	if notice_time>0:
-		label_at(hud.size/2+Vector2(-97,131),notice,22,Color("ffe293"))
+		var line = thai(notice)
+		var span = minf(hud.size.x-320,ui_font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x+32)
+		var banner = Rect2(hud.size*.5-Vector2(span*.5,194),Vector2(span,40))
+		hud.draw_rect(banner,Color("111c20ed"))
+		hud.draw_string(ui_font,banner.position+Vector2(0,27),line,HORIZONTAL_ALIGNMENT_CENTER,span,20,Color("ffe293"))
 
 
 var searching = null
@@ -2524,17 +2564,15 @@ func draw_island_map():
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("081822f8"))
 		label_at(mid+Vector2(-603,-223),"เกาะคลื่นเหนือ",27,cream)
 		label_at(mid+Vector2(-603,-187),"แผนที่เกาะ",17,Color("98b7ae"))
-		label_at(mid+Vector2(-603,-118),"ยึดที่มั่น",21,Color.WHITE)
-		label_at(mid+Vector2(-603,-84),"ซ่อมประตูด้านนอก",17,green)
-		label_at(mid+Vector2(-603,-57),"ยึดที่ธงกลางฐาน",17,green)
-		label_at(mid+Vector2(-603,37),"ฐานหลัก",16,cream)
+		label_at(mid+Vector2(-603,-24),"ซ่อมประตูแล้วยึดฐานที่ธง",17,green)
+		label_at(mid+Vector2(-603,19),"ฐานหลัก",16,cream)
 		label_at(mid+Vector2(-603,73),shelters.get(camp,"RELAY"),25,Color.WHITE)
 		label_at(mid+Vector2(-603,240),"แตะเพื่อปิด   /   M",18,Color("bad1cc"))
-		var legend = {"คุณ":"ffffff","ที่มั่น":"ffcf70","ฐานหลัก":"6aedac","แบตเตอรี่":"ffae3d","รถ":"fd8258","ผู้รอดชีวิต":"b399ff","สมาชิก":"68f4ef","ซอมบี้":"ff5c55"}
+		var legend = {"คุณ":"ffffff","รถ":"fd8258","ที่มั่น":"ffcf70","แบตเตอรี่":"ffae3d","สมาชิก":"68f4ef","ผู้รอดชีวิต":"b399ff","ซอมบี้":"ff5c55","ค่ายอื่น":"68f3d8"}
 		for i in legend.size():
-			var point = mid+Vector2(393,-149+i*49)
-			hud.draw_circle(point,6,Color(legend.values()[i]))
-			label_at(point+Vector2(19,7),legend.keys()[i],21,Color.WHITE)
+			var point = mid+Vector2(-597+119*(i%2),-151+int(i/2)*28)
+			hud.draw_circle(point,5,Color(legend.values()[i]))
+			label_at(point+Vector2(12,6),legend.keys()[i],15,Color.WHITE)
 		hud.draw_rect(rect,Color("103340"))
 		for i in 16:
 			hud.draw_line(rect.position+Vector2(i*42,0),rect.position+Vector2(i*42,668),Color("254450"),1)
@@ -2596,7 +2634,7 @@ func draw_island_map():
 	pin(rect,origin,car_pos,scale_px,"fd8258",4)
 	pin(rect,origin,player,scale_px,"ffffff",5)
 	hud.draw_rect(rect,Color("95bfae"),false,1.5)
-	if map_open: label_at(mid+Vector2(-36,49),"RELAY",16,green)
+	if map_open: townsfolk.map_panel(self,mid)
 
 func pin(rect,origin,p,s,c,r):
 	var q = origin+city.surface(p)*s
@@ -3508,7 +3546,7 @@ func talk_button():
 	return Rect2(hud.size/2+Vector2(-162,160),Vector2(324,66))
 
 func near_people():
-	var list = guards.filter(func(g):return g.hp>0 and g.body.visible and g.p.distance_to(player)<2.65 and clear_line(player,g.p))
+	var list = (guards+townsfolk.people).filter(func(g):return g.hp>0 and g not in townsfolk.hostile and g.body.visible and g.p.distance_to(player)<2.65 and clear_line(player,g.p))
 	list.sort_custom(func(a,b):return a.p.distance_squared_to(player)<b.p.distance_squared_to(player))
 	return list
 
@@ -4047,7 +4085,7 @@ func begin_swing(direction,kind):
 		stats = CLOSE[kind]
 	if direction==Vector2.ZERO:
 		var nearest = stats[0]+.3
-		for e in enemies:
+		for e in targets_in_reach():
 			var d = player.distance_to(e.p)
 			if d<nearest and clear_line(player,e.p):
 				direction = player.direction_to(e.p)
@@ -4074,7 +4112,7 @@ func begin_swing(direction,kind):
 func resolve_swing():
 	var stats = CLOSE[swing_key]
 	var targets = []
-	for enemy in enemies:
+	for enemy in targets_in_reach():
 		var offset = enemy.p-player
 		if offset.length()>stats[0] or (offset.length()>.1 and swing_dir.dot(offset.normalized())<cos(stats[4])): continue
 		if clear_line(player,enemy.p): targets.append(enemy)
@@ -4088,8 +4126,7 @@ func resolve_swing():
 		e.stagger = maxf(e.get("stagger",0.),(.56 if swing_key=="Hammer" else .34 if swing_key in ["Crowbar","Bat"] else .14)+.075*skills.effect(3,2))
 		dust_hits.append([pos(e.p,1.28),.22])
 		if e.hp<=0:
-			collapse(e.body,push)
-			enemies.erase(e)
+			defeated(e,push)
 		else:
 			for step in 6: e.p = move_actor(e.p,push*stats[6]*motion.bonus_push()/6,e.body)
 			e.body.position = pos(e.p)
@@ -4239,7 +4276,7 @@ func animate_player(dt,speed):
 	if swing_time<=0 or driving:
 		ready_time = maxf(0.,ready_time-dt)
 		if selected in hand_models:
-			if searching==null and not driving and enemies.any(func(e):return e.p.distance_squared_to(player)<12. and clear_line(player,e.p)): ready_time = .8
+			if searching==null and not driving and targets_in_reach().any(func(e):return e.p.distance_squared_to(player)<12. and clear_line(player,e.p)): ready_time = .8
 			hand_models[selected].visible = holding_tool()
 		if driving:
 			if swing_time>0: strike_pose(1.)
@@ -4524,7 +4561,7 @@ func draw_county():
 			break
 	for n in 4:
 		var a = (player-city.HUBS[n]).abs()
-		if a.x<44 and a.y<34: name_text = city.NAMES[n]
+		if a.x<62 and a.y<35: name_text = city.NAMES[n]+" • "+city.avenues.THEMES[n]
 	if current_room in city.levels:
 		name_text = city.title(current_room)
 		var level = city.levels[current_room]
@@ -4533,7 +4570,7 @@ func draw_county():
 			if city.stairways.has(at):
 				label_at(camera.unproject_position(pos(at,1.48))-Vector2(22,4),"ขึ้น" if dir>0 else "ลง",18,color)
 	elif city.target!=null:
-		name_text = "%s  •  %d ม."%[city.KINDS[city.buildings[city.target].kind],roundi(player.distance_to(city.target))]
+		name_text = "%s  •  %d ม."%[city.title(city.target).split("  •")[0],roundi(player.distance_to(city.target))]
 	var box = Rect2(hud.size.x*.5-151,105,302,37)
 	hud.draw_rect(box,Color("101e24d0"))
 	hud.draw_rect(Rect2(box.position,Vector2(4,37)),color)

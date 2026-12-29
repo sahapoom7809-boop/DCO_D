@@ -42,7 +42,7 @@ func perceive(w,e,dt):
 	if sees(w,e,w.player,w.driving):
 		focus = w.player
 		best = e.p.distance_squared_to(focus)
-	for g in w.guards:
+	for g in w.guards+w.townsfolk.people:
 		if g.hp<=0 or g.in_car or not g.body.visible: continue
 		var d = e.p.distance_squared_to(g.p)
 		if d<best and sees(w,e,g.p):

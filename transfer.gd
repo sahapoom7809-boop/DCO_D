@@ -58,11 +58,12 @@ func valid(s):
 			if k not in range(6) or f[1][k] not in [1,2,3]: return false
 		i += 1
 	var bag = s[24]
-	if not list(bag,23) or not bag[0] is Dictionary or not bag[1] is Array or not list(bag[2],28) or not bag[3] is Dictionary: return false
+	if not (list(bag,23) or list(bag,24)) or not bag[0] is Dictionary or not bag[1] is Array or not list(bag[2],28) or not bag[3] is Dictionary: return false
 	if not list(bag[4],5) or not bag[5] is Array or bag[9] not in range(3) or not list(bag[10],5) or not list(bag[11],5): return false
 	if not bag[12] is Dictionary or not list(bag[13],2) or not bag[14] is Array or not bag[15] is Array or not bag[16] is Array: return false
 	for id in bag[15]:
 		if id not in range(7): return false
+	if bag.size()==24 and not city_data(bag[23],t[9][2]): return false
 	var bio = bag[19]
 	if not bio is Dictionary or not bio.has_all(["face","name","look","job","roll","perk","coat","keen","weak"]): return false
 	return bio.name is String and bio.face in range(12) and bio.look in range(4) and bio.job in range(6) and bio.perk in range(9 if bio.has("origin_id") else 6) and bag[21] in range(-1,7)
@@ -119,4 +120,24 @@ func handle(w,e):
 		pending = decode(DisplayServer.clipboard_get().strip_edges())
 		note = "ไม่พบรหัสเซฟที่สมบูรณ์ในคลิปบอร์ด" if pending.is_empty() else ""
 	w.hud.queue_redraw()
+	return true
+
+func city_data(d,cars):
+	if not d is Dictionary or not d.has_all(["groups","portals"]) or not list(d.groups,4): return false
+	if not d.portals is Array or d.portals.size()>256: return false
+	for pt in d.portals:
+		if not point(pt): return false
+	var assigned = []
+	for row in d.groups:
+		if not list(row,6) or row[0] not in ["sos","demand","fight","quiet","truce","ally","fallen"]: return false
+		if not row[1] is int or row[1]<0 or not row[2] is int or row[2]< -1 or row[2]>=cars.size(): return false
+		if not row[3] is int or not (row[4] is float or row[4] is int) or not list(row[5],2): return false
+		if row[2]>=0:
+			if row[2] in assigned: return false
+			assigned.append(row[2])
+		for g in row[5]:
+			if not list(g,7) or not point(g[0]) or not g[1] is int or g[1]>4 or g[2] not in range(7): return false
+			if not (g[3] is float or g[3] is int) or g[4] not in [0,1] or not g[5] is bool: return false
+			if g[5] and (row[2]<0 or g[2] not in [2,5]): return false
+			if g[6]!=null and not point(g[6]): return false
 	return true

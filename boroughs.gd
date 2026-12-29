@@ -2,12 +2,13 @@ extends RefCounted
 
 const HUBS = [Vector2(0,-196),Vector2(196,0),Vector2(0,196),Vector2(-196,0)]
 const NAMES = ["นอร์ธพอยต์","อีสต์เกต","เซาท์แบงก์","เวสต์เอนด์"]
-const KINDS = ["บ้านสวน","บ้านสองชั้น","บ้านหลังใหญ่","สถานีตำรวจ","สถานีดับเพลิง","โรงพยาบาล","ซูเปอร์มาร์เก็ต","อพาร์ตเมนต์"]
-const PAINT = ["967653","b69978","84938a","455a6b","983b2a","acb9ad","b57b36","856459"]
-const TRIM = ["435b4e","435962","705044","233d62","b3382e","28655e","536934","373f48"]
+const KINDS = ["บ้านสวน","บ้านสองชั้น","บ้านหลังใหญ่","สถานีตำรวจ","สถานีดับเพลิง","โรงพยาบาล","ซูเปอร์มาร์เก็ต","อพาร์ตเมนต์","ร้านอาหาร","โรงเรียน","ปั๊มน้ำมัน","ห้างสรรพสินค้า","ค่ายผู้รอดชีวิต"]
+const PAINT = ["967653","b69978","84938a","455a6b","983b2a","acb9ad","b57b36","856459","b8b59d","a45d40","c49e70","889497","625b4c"]
+const TRIM = ["435b4e","435962","705044","233d62","b3382e","28655e","536934","373f48","81382c","553931","a04128","2e5860","354745"]
 # Half-width, half-depth and storeys.
-const FORM = [[4,4,1],[5,4,2],[6,5,1],[6,5,2],[6,5,1],[7,6,3],[7,5,1],[6,5,3]]
+const FORM = [[4,4,1],[5,4,2],[6,5,1],[6,5,2],[6,5,1],[7,6,3],[7,5,1],[6,5,3],[6,5,1],[6,5,1],[5,4,1],[7,6,1],[5,4,1]]
 const PLAN = [1,4,7,0,3,2,6,1,1,5,2,1]
+var avenues = preload("res://avenues.gd").new()
 var buildings = {}
 var wings = {}
 var levels = {}
@@ -57,6 +58,8 @@ func plan_city(w):
 				build(w,site,0 if placed==0 else [4,5,3,6,6,4][n],n%4,true)
 				placed += 1
 			if placed==2: break
+
+	avenues.expand(w,self)
 
 func vacant(w,site,r):
 	if w.SITES.any(func(s):return site.distance_to(s)<r+16): return false
@@ -188,12 +191,16 @@ func climb(w,flight_data):
 
 func title(site):
 	var d = levels[site]
+	if d.root in avenues.ruin: return "บ้านร้าง"
+	if d.kind==12: return avenues.GROUPS[buildings[d.root].district]
 	return KINDS[d.kind]+("  •  ชั้น %d/%d"%[d.storey+1,d.height] if d.height>1 else "")
 
 func facade(w,root,kind,x,z,count,n):
 	var accent = TRIM[kind]
 	var paint = PAINT[kind]
 	var public_site = kind>=3 and kind<=6
+	var site = Vector2(root.position.x,root.position.z)
+	var sash = false
 	for i in count:
 		var base = i*2.88
 		if i>0:
@@ -206,6 +213,13 @@ func facade(w,root,kind,x,z,count,n):
 			w.block(root,Vector3(0,2.63,z),Vector3(1.76,.55,.32),accent)
 		for j in range(-x+2,x,3):
 			if i==0 and abs(j)<2: continue
+			if i==0 and kind<8 and not sash and abs(j)>=2 and not w.grid.is_point_solid(Vector2i(site+Vector2(j,z-1))):
+				var point = site+Vector2(j,z)
+				w.openings.add(w,point,true)
+				w.prop(w.pos(point+Vector2(0,.245),1.51),Vector3(1.69,1.41,.082),"142124")
+				w.prop(w.pos(point+Vector2(0,.31),.83),Vector3(1.94,.095,.36),"cfb695")
+				sash = true
+				continue
 			var panel = w.block(root,Vector3(j,base+1.51,z+.2),Vector3(1.91,1.46,.1),"253e43")
 			if (j+i+n)%4==0: panel.material_override = w.glass
 			for h in [-.73,.73]: w.block(panel,Vector3(0,h,.04),Vector3(2.04,.1,.24),"dbc9aa")
@@ -235,7 +249,9 @@ func facade(w,root,kind,x,z,count,n):
 			var ac = w.block(root,Vector3(-x+1.81+j*2.25,top+.49,-1.44),Vector3(1.94,.85,1.6),"828781")
 			w.oval(ac,Vector3(0,.45,0),Vector3(1.27,.05,1.27),"293336")
 			for k in 6: w.block(ac,Vector3(0,.48,k*.19-.48),Vector3(1.14,.043,.06),"9fa49a")
-	if public_site or kind==7:
+	if kind>=8:
+		avenues.facade(w,root,kind,x,z,top,n)
+	elif public_site or kind==7:
 		w.block(root,Vector3(0,2.94,z+.42),Vector3(7.06,1.18,.31),accent)
 		w.district_art.sign_text(w,root,KINDS[kind],Vector3(0,2.95,z+.61),.009)
 		w.block(root,Vector3(0,2.3,z+.87),Vector3(7.49,.11,1.77),"c9b899")
@@ -338,6 +354,9 @@ func decorate(w,p,kind,x,z,storey,n):
 	light.light_color = Color("ffda99" if kind<3 else "d1e9f5")
 	light.omni_range = 6.8
 	light.light_energy = 1.34
+	if kind>=8:
+		avenues.interior(w,p,kind,x,z)
+		return
 	if kind<3 or kind==7:
 		# The central aisle connects bedroom, bathroom, kitchen and lounge.
 		for side in [-1,1]:
@@ -433,7 +452,7 @@ func draw(w,rect,origin,scale_px):
 		var q = origin+p*scale_px
 		if not rect.grow(-9).has_point(q): continue
 		var half = Vector2(b.x,b.z)*scale_px
-		var tint = ["b9ac8e","c3b190","e2c59f","70bdff","ff795c","94ffcc","ffda67","c2b2da"][b.kind]
+		var tint = ["b9ac8e","c3b190","e2c59f","70bdff","ff795c","94ffcc","ffda67","c2b2da","f69764","c3b0ff","85d6ea","e8ca83","68f3d8"][b.kind]
 		w.hud.draw_rect(Rect2(q-half,half*2).intersection(rect),Color(tint))
 		if b.kind in [3,4,5,6] and (w.map_open or rect.grow(-24).has_point(q)):
 			w.label_at(q+Vector2(-5,5),["P","F","H","S"][b.kind-3],14,Color.WHITE)
@@ -444,7 +463,7 @@ func draw(w,rect,origin,scale_px):
 		var mid = w.hud.size/2
 		for i in 4:
 			w.label_at(mid+Vector2(-602,113+26*i),["P   สถานีตำรวจ","F   สถานีดับเพลิง","H   โรงพยาบาล","S   ซูเปอร์มาร์เก็ต"][i],17,Color(["70bdff","ff795c","94ffcc","ffda67"][i]))
-		w.label_at(mid+Vector2(380,282),"แตะตึกเพื่อปักหมุด",18,Color("f4d599"))
+		
 	if target!=null:
 		var pin_pos = origin+target*scale_px
 		if rect.grow(-12).has_point(pin_pos):

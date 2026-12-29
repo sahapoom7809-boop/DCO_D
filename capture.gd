@@ -36,44 +36,32 @@ func capture():
 	scene.hud.visible = false
 	for e in scene.enemies: e.body.queue_free()
 	scene.enemies.clear()
-	var street = Vector2(0,14)
-	var road = scene.city.HUBS[0]+Vector2(0,10)
-	road.x += 1.75
-	for i in 4:
-		var node = scene.truck if i==0 else scene.fleet.parked[i-1].node
-		node.position = scene.pos(road+Vector2(-4.2+i*2.8,0))
-		node.rotation.y = -2.97
-	place(scene,road+Vector2(0,2.34),127.,-2.71,7.28)
-	scene.camera.rotation.x = -.651
-	scene.camera.position = scene.pos(road,.85)+scene.camera.basis.z*28
-	await frame("FRAME")
-	place(scene,street,131.,-2.54,2.97)
-	scene.camera.rotation.x = -.335
-	scene.camera.position = scene.pos(street,.92)+scene.camera.basis.z*28
-	scene.owned.append("Hammer")
-	scene.choose_weapon("Hammer")
-	scene.animate_player(.016,0)
-	await frame("GRIP")
-	scene.hp = 26
-	scene.motion.soil(scene.hero,26,100)
-	scene.stride(scene.hero,.087,.78)
-	scene.begin_swing(Vector2(.39,.92),"Hammer")
-	scene.animate_player(.155,0.)
-	await frame("STRIKE")
-	scene.animate_player(.6,0.)
-	scene.hp = 100
-	scene.motion.soil(scene.hero,100,100)
-	scene.camera.rotation.x = deg_to_rad(-46)
-	scene.car_pos = street
-	scene.driving = true
-	scene.truck.rotation.y = PI
-	scene.sync_car()
-	place(scene,street,191.,0.,8.5)
-	scene.camera.position = scene.pos(street+Vector2(0,2.52),.5)+scene.camera.basis.z*28
-	await frame("RAIN")
-	scene.driving = false
-	scene.sync_car()
-	scene.slot = "user://preview22.save"
+	var a = scene.city.avenues
+	var diner = a.stops[0]
+	var station = a.stops[1]
+	var camp = a.camps[0]
+	for row in [[diner,"FRAME",14.2],[station,"PUMPS",14.5],[camp,"CAMP",17.4]]:
+		var site = row[0]
+		place(scene,site+Vector2(1.29,8.75),141.,-.75,row[2])
+		scene.camera.rotation = Vector3(-.57,.37,0.)
+		scene.camera.position = scene.pos(site+Vector2(0,3.),1.4)+scene.camera.basis.z*28.
+		await frame(row[1])
+	place(scene,diner+Vector2(1.43,1.04),128.,1.23,10.8)
+	scene.camera.rotation = Vector3(-.89,.38,0.)
+	scene.camera.position = scene.pos(diner,.34)+scene.camera.basis.z*28.
+	await frame("INSIDE")
+	place(scene,camp+Vector2(-.31,7.43),137.,.14,11.)
+	scene.camera.rotation = Vector3(deg_to_rad(-46),.51,0.)
+	scene.follow()
+	scene.townsfolk.tick(scene,.04)
+	scene.hud.visible = true
+	scene.journey.open(scene,scene.townsfolk.people[0])
+	await frame("MEET")
+	scene.journey.close(scene)
+	scene.toggle_map()
+	await frame("MAP")
+	scene.toggle_map()
+	scene.slot = "user://preview23.save"
 	scene.checkpoint()
 	scene.waiting = true
 	var key = InputEventKey.new()
@@ -87,7 +75,4 @@ func capture():
 		return
 	print("Clipboard save restored successfully")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(scene.slot))
-	scene.hud.visible = true
-	scene.hud.queue_redraw()
-	await frame("BACKUP")
 	quit()

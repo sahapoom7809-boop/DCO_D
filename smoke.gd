@@ -392,7 +392,12 @@ func test():
 		ai.defend(.033)
 	print("Visits ",ai.guards.map(func(guard):return guard.visited.size()))
 	assert(ai.guards[0].visited.size()>0)
+	# An independent distress encounter can leave a zombie in a house.
+	# Isolate the road impact so the assertion only covers this collision.
+	for stray in ai.enemies: stray.body.queue_free()
+	ai.enemies.clear()
 	ai.spawn(Vector2(10,11))
+	assert(ai.enemies.size()==1 and ai.enemies[0].p==Vector2(10,11))
 	ai.driving = true
 	ai.player = ai.car_pos
 	for i in 55:
@@ -930,6 +935,13 @@ func test():
 	road_test(w)
 	test_inheritance(w)
 	stability_21()
+	var world23 = load("res://main.tscn").instantiate()
+	world23.run_seed = 76
+	world23.auto_save = false
+	root.add_child(world23)
+	world23.journey.choose(world23,0)
+	world23.set_physics_process(false)
+	roads_23(world23)
 	print("All checks passed")
 	quit()
 
@@ -1240,3 +1252,107 @@ func test_22(w):
 		w.animate_player(.7,0.)
 		assert(w.motion.window<=0.)
 	print("0.22: checkpoint transfer (",code.length()," chars), body panels, wheels, lights, injury, stealth and 27 combo poses passed")
+
+func roads_23(w):
+	var a = w.city.avenues
+	var towns = w.townsfolk
+	assert(towns.people.size()==8 and a.additions.size()==12 and towns.groups.size()==4)
+	var open = w.openings
+	var door = open.entries[Vector2(6,9)]
+	w.player = Vector2(6,10.34)
+	assert(open.nearby(w)==door and open.flip(w,door))
+	assert(w.nav.is_point_solid(Vector2i(6,9)) and not w.clear_line(w.player,Vector2(6,8)))
+	assert(w.move_actor(w.player,Vector2(0,-1.8)).y>9.74)
+	assert(open.flip(w,door) and w.clear_line(w.player,Vector2(6,8)))
+	w.player = Vector2(6,9)
+	assert(not open.flip(w,door))
+	var check = open.entries.values().filter(func(e):return e.window)
+	assert(check.size()>=12)
+	var window = check[0]
+	w.player = window.at+Vector2(0,1.1)
+	assert(open.nearby(w)==window)
+	var press = InputEventKey.new()
+	press.pressed = true
+	press.keycode = KEY_V
+	w._input(press)
+	assert(window.open)
+	open.tick(w,.42)
+	press.keycode = KEY_U
+	w._input(press)
+	open.tick(w,.57)
+	assert(w.player.y<window.at.y and w.floor_clear(w.player))
+	print("Openings passed: ",open.entries.size()," doors and sashes")
+	w.enemies.clear()
+	for f in towns.groups:
+		assert(f.car>=0)
+		f.state = "truce"
+		w.player = f.base+Vector2(1,12)
+		var driver = f.members[1]
+		var route = []
+		var start = f.goods
+		var item = w.cache_rooms[f.shop][0]
+		w.caches[item].items = {"Parts":2}
+		for i in 1050:
+			if driver.stage not in route: route.append(driver.stage)
+			towns.tick(w,.06)
+			if f.goods>start: break
+		print("Trip ",f.id," stages ",route," delivery ",f.goods-start," last ",driver.p," car ",w.fleet.parked[f.car].p," target ",driver.loot," next ",driver.next)
+		assert(f.goods>start and w.caches[item].items.Parts==1 and w.caches[item].seen)
+
+	var camp = towns.groups[0]
+	var leader = camp.members[0]
+	w.player = leader.p+Vector2.DOWN
+	w.hero.position = w.pos(w.player)
+	camp.state = "quiet"
+	towns.tick(w,.04)
+	assert(camp.state=="sos" and leader in w.near_people())
+	w.kits = 1
+	var parts = w.parts
+	w.journey.open(w,leader)
+	w.journey.answer(w,0)
+	assert(w.parts==parts+2 and w.kits==0 and camp.state=="ally")
+	var food = w.meals
+	w.journey.answer(w,2)
+	w.journey.answer(w,3)
+	w.journey.answer(w,5)
+	assert(w.city.target==camp.shop and w.meals==food+1)
+	w.enemies.clear()
+	var rival = towns.groups[1]
+	var boss = rival.members[0]
+	w.player = boss.p+Vector2.DOWN
+	w.hero.position = w.pos(w.player)
+	rival.state = "demand"
+	rival.rest = 11.
+	w.journey.open(w,boss)
+	w.journey.answer(w,4)
+	assert(rival.state=="fight" and boss in towns.hostile)
+	w.grace = 0.
+	rival.rest = 0.
+	var hp = w.hp
+	towns.tick(w,.02)
+	assert(w.hp<hp)
+	w.owned = ["Rifle"]
+	w.choose_weapon("Rifle")
+	w.rounds[1] = 12
+	for i in 3:
+		if boss.hp<=0: break
+		w.cooldown = 0.
+		w.fire(Vector2.UP)
+	assert(boss.hp<=0 and not boss.body.visible and boss not in towns.hostile)
+	w.slot = "user://roads23.save"
+	w.checkpoint()
+	var data = w.read_run()
+	assert(w.transfer.decode(w.transfer.encode(data))==data)
+	var sample = data.duplicate(true)
+	sample[24][23].groups[0][2] = 99999
+	assert(not w.transfer.valid(sample))
+	var other = load("res://main.tscn").instantiate()
+	other.slot = w.slot
+	resume_saved(other)
+	other.auto_save = false
+	assert(other.townsfolk.groups[0].state=="ally" and other.townsfolk.groups[1].state=="fight")
+	assert(other.openings.entries[window.at].open and other.fleet.save()==w.fleet.save())
+	assert(other.townsfolk.groups[1].members[0].hp<=0)
+	other.queue_free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(w.slot))
+	print("0.23 gates, four completed deliveries, aid, trade, ambush, combat and persistence passed")
