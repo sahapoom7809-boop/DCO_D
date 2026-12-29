@@ -26,6 +26,22 @@ func arm(w,body):
 			w.block(piece,Vector3(0,.124,-.16),Vector3(.012,.022,.016),"d08942")
 			w.drum(piece,Vector3(0,.076,-.19),.016,.024,"242626").rotation.x = PI/2
 		piece.visible = long
+	if body.get_meta("survivor_id",-1)==0:
+		for key in ["Revolver","Shotgun"]:
+			var piece = Node3D.new()
+			gun.add_child(piece)
+			piece.name = key
+			piece.visible = false
+			w.block(piece,Vector3(0,0,.015),Vector3(.053,.164,.069),"85472a").rotation.x = -.32
+			if key=="Revolver":
+				w.block(piece,Vector3(0,.072,-.064),Vector3(.05,.077,.258),"a3aead")
+				w.drum(piece,Vector3(0,.066,-.041),.059,.085,"555d5f").rotation.x = PI/2
+				w.block(piece,Vector3(0,.118,-.163),Vector3(.02,.027,.016),"303132")
+			else:
+				w.block(piece,Vector3(0,.05,.181),Vector3(.068,.129,.335),"83482b").rotation.x = .15
+				w.block(piece,Vector3(0,.069,-.058),Vector3(.071,.111,.252),"373f42")
+				for i in 2: w.drum(piece,Vector3(0,.084-i*.053,-.393+i*.05),.024,.508-.1*i,"363d3d").rotation.x = PI/2
+				for i in 8: w.drum(piece,Vector3(0,.024,-.21-.024*i),.046,.022,"855030").rotation.x = PI/2
 	gun.set_meta("kick",0.)
 	gun.visible = false
 	if body!=w.hero and body.get_meta("survivor_id",0)>0:
@@ -36,14 +52,14 @@ func arm(w,body):
 
 func mount(w,node,key):
 	# Back mounts slope across the pack. Belt weapons point down in a sheath.
-	if key=="Pistol" or key=="Knife":
+	if key in ["Pistol","Knife","Revolver"]:
 		node.position = Vector3(.223*node.get_parent().get_meta("shape")[3],.927,.056)
 		node.basis = Basis(Vector3.RIGHT,-1.52)*Basis(Vector3.FORWARD,PI/2)
 		var len = .396 if key=="Knife" else .184
 		w.block(node,Vector3(0,.015 if key=="Knife" else .062,-len*.5-.035),Vector3(.103,.092,len),"43352a")
 		w.block(node,Vector3(0,.026,-.053),Vector3(.108,.114,.058),"67472d")
 		return
-	var rifle = key=="Rifle"
+	var rifle = key in ["Rifle","Shotgun"]
 	var angle = -.67 if rifle else -.58
 	node.basis = Basis(Vector3.BACK,angle)*Basis(Vector3.RIGHT,PI/2)
 	node.position = Vector3(-.073,1.09,.463) if rifle else Vector3(-.222,.843,.47)
@@ -58,7 +74,7 @@ func mount(w,node,key):
 
 func hands(w,body):
 	var gun = body.get_node("Gun")
-	var rifle = gun.get_node("Rifle").visible
+	var rifle = gun.get_node("Rifle").visible or (body==w.hero and w.selected=="Shotgun")
 	var recoil = gun.get_meta("kick")
 	var load_t = 0.0
 	if body==w.hero and w.loading>0: load_t = sin(PI*clampf(w.loading/w.reload_seconds(),0,1))

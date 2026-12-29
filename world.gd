@@ -135,6 +135,7 @@ func _ready():
 		begin_world(resume)
 
 func begin_world(resume):
+	stock.expand(pockets)
 	xp = skills.initial(people[0])
 	hp = skills.max_hp(self)
 	energy = skills.max_energy(self)
@@ -188,8 +189,11 @@ func follow():
 		row[1].visible = not (offset.length_squared()<5.4 and offset.dot(Vector2(.49,.87))<.18)
 	camera.position = pos(player,.85 if view_mode==1 else .52)+camera.basis.z*28+camera.basis.y*kick
 
+var terrain = preload("res://terrain.gd").new()
+var senses = preload("res://senses.gd").new()
+
 func clear_at(p):
-	return abs(p.x)<=200 and abs(p.y)<=200 and not grid.is_point_solid(Vector2i(p.round()))
+	return abs(p.x)<=200 and abs(p.y)<=200 and not grid.is_point_solid(Vector2i(p.round())) and not terrain.hits(p,0.) and not homes.hits(p,0.)
 
 const RADIUS = .31
 const SPACE2 = .3844
@@ -204,7 +208,7 @@ func obstacle(center,radius):
 			if delta.length_squared()<radius*radius: grid.set_point_solid(Vector2i(x,y))
 
 func floor_clear(p):
-	if not clear_at(p) or inside_car(p): return false
+	if not clear_at(p) or inside_car(p) or terrain.hits(p,RADIUS) or homes.hits(p,RADIUS): return false
 	var cell = Vector2i(p.round())
 	var offset = p-Vector2(cell)
 	var dx = 1 if offset.x>0 else -1
@@ -258,6 +262,7 @@ func move_actor(p,d,body=null):
 
 # Separating axes of an oriented vehicle and the unit squares of the map.
 func truck_clear(point,yaw,actors=true):
+	if terrain.truck(point,yaw,TRUCK_HALF): return false
 	var c = absf(cos(yaw))
 	var s = absf(sin(yaw))
 	var bound = Vector2(c*.95+s*1.6,s*.95+c*1.6)+Vector2(.5,.5)
@@ -350,22 +355,37 @@ func _notification(what):
 func aim_world(v):
 	return Vector2(v.x,v.y/0.71934).normalized().rotated(-YAW)
 
+func gun_index():
+	return maxi(0,stock.GUNS.find(selected))
+
+func mag():
+	var i = gun_index()
+	return rounds[i] if i<2 else stock.cylinders[i-2]
+
+func ammo():
+	return stock.counts.Shells if selected=="Shotgun" else reserve[int(selected=="Rifle")]
+
+func charge(amount):
+	var i = gun_index()
+	if i<2: rounds[i] += amount
+	else: stock.cylinders[i-2] += amount
+
 func fire(direction):
 	if driving or cooldown>0 or loading>0 or swing_time>0 or searching!=null: return
-	if selected in CLOSE or rounds[int(rifle)]+reserve[int(rifle)]<=0:
+	if selected in CLOSE or mag()+ammo()<=0:
 		begin_swing(direction,selected if selected in CLOSE else backup())
 		return
-	if rounds[int(rifle)]<=0:
+	if mag()<=0:
 		reload_gun()
 		return
-	var distance = (14.0 if rifle else 10.0)+.75*skills.effect(0,0)
+	var distance = [10.,14.,12.,7.][gun_index()]+.75*skills.effect(0,0)
 	var victim = null
 	for enemy in enemies:
 		var delta_p = enemy.p-player
 		var length_p = delta_p.length()
 		if length_p>=distance:
 			continue
-		if direction!=Vector2.ZERO and (direction.dot(delta_p)<0 or abs(direction.cross(delta_p))>.61):
+		if direction!=Vector2.ZERO and (direction.dot(delta_p)<0 or abs(direction.cross(delta_p))>(1.35 if selected=="Shotgun" else .61)):
 			continue
 		var visible = true
 		for i in range(1,ceil(length_p*6)):
@@ -380,7 +400,15 @@ func fire(direction):
 		direction = player.direction_to(victim.p)
 		victim.stagger = .13+.06*skills.effect(0,2)
 		skills.follow_through(self,null,victim,player,true)
-		victim.hp -= (2 if rifle else 1)+skills.hit_bonus(0)
+		victim.hp -= [1,2,2,3][gun_index()]+skills.hit_bonus(0)
+		if selected=="Shotgun":
+			for other in enemies.duplicate():
+				if other==victim or player.distance_to(other.p)>7. or player.direction_to(other.p).dot(direction)<.95 or not clear_line(player,other.p): continue
+				other.stagger = .48
+				other.hp -= 2 if player.distance_to(other.p)<3.5 else 1
+				if other.hp<=0:
+					collapse(other.body,player.direction_to(other.p))
+					enemies.erase(other)
 		if victim.hp<=0:
 			collapse(victim.body,direction)
 			enemies.erase(victim)
@@ -393,13 +421,16 @@ func fire(direction):
 				break
 	hero.rotation.y = atan2(-direction.x,-direction.y)
 	trace = player+direction*distance
-	rounds[int(rifle)] -= 1
+	charge(-1)
 	beam = .075
-	cooldown = (.16 if rifle else .29)*(1.0-.045*rank_of(xp[0]))*(1.-.04*skills.effect(0,1))
+	cooldown = [.29,.16,.51,.94][gun_index()]*(1.0-.045*rank_of(xp[0]))*(1.-.04*skills.effect(0,1))
 	aim_time = .72
 	combat_pose(hero,true,0)
 	blast(hero,trace,victim!=null,rifle)
 	kick = .105 if rifle else .075
+
+func _process(dt):
+	if journey.talking!=null: journey.animate(dt)
 
 func _physics_process(dt):
 	if journey.choosing or journey.talking!=null: return
@@ -407,6 +438,7 @@ func _physics_process(dt):
 	if result!="":
 		return
 	update_fx(dt)
+	stock.tick(self,dt)
 	if windmill: windmill.rotation.z += dt*.42
 	aim_time = maxf(0,aim_time-dt)
 	production(dt)
@@ -464,19 +496,17 @@ func _physics_process(dt):
 			e.stagger -= dt
 			e.body.rotation.x = -.22+e.stagger*2.7
 			continue
-		var focus = player
-		var prey = null
-		for g in guards:
-			if g.hp>0 and g.body.visible and e.p.distance_to(g.p)<minf(7,e.p.distance_to(focus)):
-				focus = g.p
-				prey = g
+		var contact = senses.perceive(self,e,dt)
+		if contact==null: continue
+		var focus = contact[0]
+		var prey = contact[1]
 		e.delay -= dt
 		if e.delay<=0 or e.p.distance_to(e.target)<.12:
 			e.target = next_step(e.p,focus)
 			e.delay = .32
 		var axis = e.p.direction_to(e.target)
-		if not (driving and prey==null and car_distance(e.p)<.48) and (e.p.distance_to(focus)>.82 or not clear_line(e.p,focus)):
-			e.p = move_actor(e.p,axis*dt*1.85,e.body)
+		if not contact[2] or (not (driving and prey==null and car_distance(e.p)<.48) and e.p.distance_to(focus)>.82):
+			e.p = move_actor(e.p,axis*minf(e.p.distance_to(e.target),dt*(1.85 if contact[2] else 1.39)),e.body)
 			e.body.position = pos(e.p)
 			stride(e.body,dt,axis.length())
 			e.body.rotation.y = atan2(-axis.x,-axis.y)
@@ -548,6 +578,7 @@ func draw_hud():
 	var tint = mint if boxes.is_empty() else gold
 	hud.draw_colored_polygon(PackedVector2Array([tip,tip-v*23+v.orthogonal()*11,tip-v*23-v.orthogonal()*11]),tint)
 	draw_shots()
+	stock.indicators(self)
 	hud.draw_rect(Rect2(24,22,265,80),ink)
 	label_at(Vector2(34,57),people[0].name+"   •   ชีวิต %d"%hp,20,Color.WHITE)
 	hud.draw_rect(Rect2(42,73,226,10),Color("354448"))
@@ -563,7 +594,7 @@ func draw_hud():
 		hud.draw_circle(anchor,83,Color("10212a55"))
 		hud.draw_arc(anchor,83,0,TAU,64,Color("ffffff99"),3,true)
 		hud.draw_circle(anchor+stick(left)*65,33,Color("ffffff45"))
-		label_at(anchor+Vector2(-30,7),"MOVE" if left else "โจมตี" if selected in CLOSE or rounds[int(rifle)]+reserve[int(rifle)]==0 else "FIRE",19,Color.WHITE)
+		label_at(anchor+Vector2(-30,7),("ย่อง" if senses.quiet else "MOVE") if left else "โจมตี" if selected in CLOSE or mag()+ammo()==0 else "FIRE",19,Color.WHITE)
 	if result=="":
 		draw_supplies()
 		draw_extras()
@@ -817,7 +848,7 @@ func checkpoint():
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers],run_seed]
 	save_timer = 15.0
 	save_status = "SAVE FAILED"
 	var file = FileAccess.open(slot+".tmp",FileAccess.WRITE)
@@ -852,15 +883,17 @@ func restore(state):
 	for p in boxes.keys():
 		if p not in state[12]:
 			boxes.erase(p)
+	var legacy = state[24].size()<13
 	for p in caches.keys():
-		if p not in state[13]:
+		var key = homes.old_keys.get(p,p) if legacy else p
+		if legacy and caches[p].kind in ["PANTRY","ENDTABLE"]: continue
+		if key not in state[13]:
 			open_drawer(p)
 			caches.erase(p)
-	for key in state[19]:
-		if caches.has(key):
-			open_drawer(key)
-			caches[key].seen = true
-			caches[key].items = state[19][key]
+		elif state[19].has(key):
+			open_drawer(p)
+			caches[p].seen = true
+			caches[p].items = state[19][key]
 	for e in enemies: e.body.queue_free()
 	enemies.clear()
 	for foe in state[14]:
@@ -872,6 +905,11 @@ func restore(state):
 		gear = state[24][0]
 		worn = state[24][1]
 		pockets = state[24][2]
+		if not legacy:
+			stock.counts = state[24][12]
+			stock.cylinders = state[24][13]
+			stock.timers = state[24][14]
+		stock.expand(pockets)
 		stash = state[24][3]
 		xp = state[24][4]
 		while xp.size()<5: xp.append(0)
@@ -944,8 +982,7 @@ var map_open = false
 
 func reload_gun():
 	if selected in CLOSE or swing_time>0: return
-	var index = int(rifle)
-	if not driving and loading<=0 and rounds[index]<[12,20][index] and reserve[index]>0:
+	if not driving and loading<=0 and mag()<stock.CAP[gun_index()] and ammo()>0:
 		loading = reload_seconds()
 
 func make_truck():
@@ -1020,6 +1057,10 @@ var walking = Vector2.ZERO
 func move_member(g,d):
 	var old = g.p
 	g.p = move_actor(old,d,g.body)
+	g.steps = g.get("steps",0.)+old.distance_to(g.p)
+	if g.steps>.95:
+		g.steps = 0.
+		senses.noise(self,g.p,3.7)
 	skills.award(self,2,old.distance_to(g.p)*.056,g)
 
 func make_way(g,dt):
@@ -1051,17 +1092,22 @@ func make_way(g,dt):
 
 func travel(axis,dt):
 	walking = axis
+	senses.quiet = not driving and (Input.is_key_pressed(KEY_SHIFT) or axis.length()<.53 and axis.length()>.1)
 	if loading>0:
 		loading -= dt
 		if loading<=0:
-			var index = int(rifle)
-			var amount = min(reserve[index],[12,20][index]-rounds[index])
-			rounds[index] += amount
-			reserve[index] -= amount
+			var amount = mini(ammo(),stock.CAP[gun_index()]-mag())
+			charge(amount)
+			if selected=="Shotgun": stock.counts.Shells -= amount
+			else: reserve[int(selected=="Rifle")] -= amount
 	food = maxf(0,food-dt*.42)
 	if driving:
 		if axis.length()>.1:
 			drive_step(axis,dt)
+			senses.engine -= dt
+			if senses.engine<=0:
+				senses.noise(self,player,16.)
+				senses.engine = .42
 		car_pos = player
 		refresh_vehicle()
 		truck.position = pos(player)
@@ -1071,11 +1117,16 @@ func travel(axis,dt):
 		if axis.length()<=.1 and swing_time<=0:
 			energy = minf(skills.max_energy(self),energy+dt*(15 if player.distance_to(camp)<3 else 7)*(1.4 if talent(5) else 1.0)*(1.+.1*skills.effect(2,2)))
 		var speed = (5.0 if energy>10 and food>0 else 3.1)*(1.16 if talent(0) else 1.0)
+		if senses.quiet: speed = 1.85/maxf(.47,axis.length())
 		speed *= 1.+.02*skills.effect(2,0)
 		var before = player
 		player = move_actor(player,axis*dt*speed)
 		var meters = before.distance_to(player)
 		if meters>.001:
+			senses.steps += meters
+			if senses.steps>=.87:
+				senses.steps = 0.
+				senses.noise(self,player,1.1 if senses.quiet else 4.7)
 			skills.award(self,2,meters*.056)
 			energy = maxf(0,energy-(1.-.1*skills.effect(2,1))*dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2])))
 		stride(hero,dt,axis.length() if meters>.001 else 0.)
@@ -1133,8 +1184,7 @@ func draw_extras():
 	var ink = Color("10212aef")
 	var mint = Color("87f0cf")
 	if not driving:
-		var index = int(rifle)
-		var status = "RELOADING" if loading>0 else "[R]   %d  /  %d"%[rounds[index],reserve[index]]
+		var status = "RELOADING" if loading>0 else "[R]   %d  /  %d"%[mag(),ammo()]
 		if selected in CLOSE:
 			var stats = CLOSE[selected]
 			var text_at = reload_rect()
@@ -1142,7 +1192,7 @@ func draw_extras():
 			label_at(text_at.position+Vector2(14,29),"ระยะ %.2f ม.   ใช้แรง %d"%[stats[0],swing_cost(stats)],17,Color("fae6ba"))
 			hud.draw_rect(Rect2(text_at.position+Vector2(14,45),Vector2(216,7)),Color("32423e"))
 			hud.draw_rect(Rect2(text_at.position+Vector2(14,45),Vector2(216*(1-clampf(cooldown/stats[2],0,1)),7)),mint)
-		else: chip(reload_rect(),"หมด • "+thai(backup()) if rounds[index]+reserve[index]==0 else status)
+		else: chip(reload_rect(),"หมด • "+thai(backup()) if mag()+ammo()==0 else status)
 		if current_room==null: label_at(camera.unproject_position(pos(car_pos,1.95))-Vector2(34,0),"TRUCK",20,mint)
 	else:
 		label_at(hud.size/2+Vector2(-68,85),"DRIVING",22,mint)
@@ -1348,33 +1398,33 @@ func storefront(x,z):
 	light.omni_range = 4.25
 	light.light_color = Color("ffcc8a")
 	light.light_energy = 1.45
-	furnish(site,Vector2(-2,-2),"FRIDGE" if residential(site) else "MEDICINE")
-	furnish(site,Vector2(0,-2),"POWER BANK" if site in CELL_ROOMS else "DRAWERS")
-	furnish(site,Vector2(2,-2),"GUN LOCKER" if site==Vector2(-16,6) else "MEDICINE" if residential(site) else "TOOLBOX")
-	furnish(site,Vector2(-2,1),"DRAWERS" if residential(site) else "AMMO")
 	if residential(site):
-		prop(origin+Vector3(.16,.065,.11),Vector3(2,.013,2.6),"704137")
-		prop(origin+Vector3(.16,.078,.11),Vector3(1.84,.013,2.42),"b48659")
-		prop(origin+Vector3(.16,.09,.11),Vector3(1.67,.013,2.24),"793c2c")
-		for i in [0,1]:
-			grid.set_point_solid(Vector2i(site+Vector2(2,i)))
-			prop(origin+Vector3(2,.32,i),Vector3(1,.56,.96),"5e7866")
-			prop(origin+Vector3(2.39,.68,i),Vector3(.25,.68,1),"466354")
-		for i in [-.56,1.56]:
-			prop(origin+Vector3(2,.54,i),Vector3(1,.49,.18),"435951")
+		homes.build(self,site)
 	else:
+		furnish(site,Vector2(-2,-2),"MEDICINE")
+		furnish(site,Vector2(0,-2),"POWER BANK" if site in CELL_ROOMS else "DRAWERS")
+		furnish(site,Vector2(2,-2),"GUN LOCKER" if site==Vector2(-16,6) else "TOOLBOX")
+		furnish(site,Vector2(-2,1),"AMMO")
 		furnish(site,Vector2(2,1),"AMMO")
+
+var stock = preload("res://stock.gd").new()
+var homes = preload("res://homes.gd").new()
 
 func furnish(site,offset,kind):
 	var p = site+offset
 	grid.set_point_solid(Vector2i(p))
 	var tall = kind in ["FRIDGE","GUN LOCKER","MEDICINE"]
-	var h = 1.68 if tall else .86
-	var frame = "d2cdb6" if kind in ["FRIDGE","MEDICINE"] else "845337" if kind=="DRAWERS" else "394949"
+	var h = 1.68 if tall else .49 if kind in ["NIGHTSTAND","ENDTABLE"] else .80 if kind=="VANITY" else .86
+	var frame = "d2cdb6" if kind in ["FRIDGE","MEDICINE"] else "845337" if kind in ["DRAWERS","NIGHTSTAND","ENDTABLE","PANTRY"] else "69837b" if kind=="VANITY" else "394949"
 	var base = pos(p,.06)
 	prop(base+Vector3(0,h/2,0),Vector3(.98,h,.78),frame)
 	prop(base+Vector3(0,h+.02,0),Vector3(1.04,.065,.84),"baa382" if kind=="DRAWERS" else "65675b")
-	var face = block(self,base+Vector3(0,h*.5,.415),Vector3(.91,h-.08,.062),frame)
+	var unit = Node3D.new()
+	add_child(unit)
+	unit.position = base
+	if kind in ["FRIDGE","PANTRY","VANITY"]: unit.rotation.y = -signf(offset.x)*PI*.5
+	elif residential(site) and offset.y>0: unit.rotation.y = PI
+	var face = block(unit,Vector3(0,h*.5,.415),Vector3(.91,h-.08,.062),frame)
 	var count = 3 if kind=="DRAWERS" else 2 if kind=="FRIDGE" else 1
 	for i in count:
 		var y = (i+.5)*h/count-h*.5
@@ -1395,16 +1445,17 @@ func furnish(site,offset,kind):
 	if kind=="TOOLBOX":
 		caches[p].items["Vest"] = 1
 		caches[p].items["Axe" if site.x>0 else "Crowbar"] = 1
-	if kind=="DRAWERS" and offset.x<0:
+	if kind=="NIGHTSTAND":
 		caches[p].items["Knife" if site.x>0 else "Bat"] = 1
 	if kind=="AMMO" and offset.x>0 and site.x>0: caches[p].items["Pistol"] = 1
+	stock.fill(self,site,p,kind)
 
 func nearest_loot():
 	var here = room_at(player)
 	var found = null
 	var distance = 1.62
 	for p in caches:
-		if caches[p].room==here and player.distance_to(p)<distance:
+		if caches[p].room==here and player.distance_to(p)<distance and homes.unobstructed(here,player,p):
 			found = p
 			distance = player.distance_to(p)
 	return found
@@ -1557,6 +1608,7 @@ func loot_save():
 
 func begin_search(p):
 	searching = p
+	if not caches[p].seen: senses.noise(self,player,5.4)
 	elapsed = 0
 	duration = {"DRAWERS":1.5,"POWER BANK":2.5,"GUN LOCKER":3.0}.get(caches[p].kind,2.0)*(1.0-.065*rank_of(xp[1]))*(.74 if talent(1) else 1.0)*(1.-.04*skills.effect(1,0))
 	if caches[p].seen: advance_search(duration)
@@ -1595,13 +1647,17 @@ func take(index):
 			"Medkit": kits += number
 			"Pistol rounds": reserve[0] += number
 			"Rifle rounds": reserve[1] += number
-			"Pistol","Rifle","Knife","Bat","Crowbar","Axe":
+			_ when key in stock.STACK: stock.counts[key] += number
+			_ when key in CLOSE or key in stock.GUNS:
 				if not key in owned:
 					owned.append(key)
 					if key=="Rifle": unlocked = true
-					if not key in CLOSE: rounds[int(key=="Rifle")] = 8 if key=="Pistol" else 12
+					if key in ["Rifle","Pistol"]: rounds[int(key=="Rifle")] = 8 if key=="Pistol" else 12
+					if key=="Revolver": stock.cylinders[0] = 6
+					if key=="Shotgun": stock.cylinders[1] = 3
 					if selected=="Fists" or key=="Rifle": choose_weapon(key)
 		items.erase(key)
+		if key in stock.EXTRA: stock.page = int(pockets.find(key)>=16)
 	notice = "เก็บแล้ว  "+", ".join(keys.map(func(k):return thai(k)))
 	notice_time = 1.7
 	if items.is_empty() and opened!=null:
@@ -1650,13 +1706,13 @@ func refresh_vehicle():
 		for x in range(-200,201):
 			for y in range(-200,201):
 				var cell = Vector2i(x,y)
-				if grid.is_point_solid(cell): nav.set_point_solid(cell)
+				if grid.is_point_solid(cell) or terrain.blocked.has(cell) or homes.blocked.has(cell): nav.set_point_solid(cell)
 	for cell in occupied: nav.set_point_solid(cell,false)
 	occupied.clear()
 	for x in range(-3,4):
 		for y in range(-3,4):
 			var q = car_pos.round()+Vector2(x,y)
-			if clear_at(q) and inside_car(q,.35):
+			if clear_at(q) and not terrain.blocked.has(Vector2i(q)) and not homes.blocked.has(Vector2i(q)) and inside_car(q,.35):
 				var cell = Vector2i(q)
 				nav.set_point_solid(cell)
 				occupied.append(cell)
@@ -1805,7 +1861,7 @@ func setup_effects():
 	flash_light.light_energy = 0
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 8132
-	for index in 4:
+	for index in 5:
 		var sample = AudioStreamWAV.new()
 		sample.format = AudioStreamWAV.FORMAT_16_BITS
 		sample.mix_rate = 22050
@@ -1824,6 +1880,9 @@ func setup_effects():
 			if index==3:
 				pop = sin(t*TAU*116.0*exp(-t*8))*.63*exp(-t*25)
 				tail = bass*exp(-t*15)+noise*.35*exp(-t*96)
+			if index==4:
+				pop = .35*sin(t*TAU*1710.)*sin(PI*clampf(fmod(t,.16)/.095,0.,1.))
+				tail = 0.
 			data.encode_s16(i*2,int(clampf(pop+tail,-1,1)*30000))
 		sample.data = data
 		var audio = AudioStreamPlayer.new()
@@ -1833,6 +1892,7 @@ func setup_effects():
 		sounds.append(audio)
 
 func blast(body,impact,hit,long_gun):
+	senses.noise(self,Vector2(body.position.x,body.position.z),25. if long_gun else 19.)
 	var distance = body.position.distance_to(hero.position)
 	if distance>17: return
 	var gun = body.get_node("Gun")
@@ -1992,7 +2052,7 @@ func build_island():
 		else:
 			for j in 4:
 				prop(pos(p+Vector2.from_angle(j*1.5)*.4,.26),Vector3(.165,.75,.24),"979248",Vector3(.45,j*1.5,0))
-	for rock in rocks: obstacle(rock[0],rock[1])
+	for rock in rocks: terrain.register(rock,RADIUS)
 	add_child(flag)
 	block(flag,Vector3(-.85,1.53,3.48),Vector3(.067,3.06,.067),"292f2c")
 	block(flag,Vector3(-1.36,2.65,3.48),Vector3(1.04,.65,.06),"139777")
@@ -2188,6 +2248,7 @@ func item_art(center,key):
 	hud.draw_rect(Rect2(-34,-33,68,66),Color("627670"),false,1)
 	hud.draw_circle(Vector2(3,5),25,Color("0a161886"))
 	match key:
+		_ when key in stock.EXTRA: stock.icon(hud,key,edge,gold)
 		"Power cell":
 			for x in [-12,5]: hud.draw_rect(Rect2(x,-24,8,6),edge)
 			hud.draw_rect(Rect2(-20,-19,40,39),Color("566b69"))
@@ -2694,6 +2755,7 @@ func meadow(site):
 
 const TH = {"POWER":"แบตเตอรี่","RELAY":"สถานีสื่อสาร","MOVE":"เดิน","FIRE":"ยิง","PLAY AGAIN":"เริ่มใหม่","CANCEL SEARCH":"หยุดค้นหา","EXIT TRUCK":"ลงรถ","RESCUE":"ช่วยหมอ","CLEAR GATE FIRST":"กำจัดซอมบี้หน้าประตู","CLEAR AREA FIRST":"กำจัดซอมบี้ในพื้นที่","CLAIM BASE":"ยึดฐาน","MANAGE BASE":"จัดการฐาน","BUILD CLINIC":"สร้างห้องพยาบาล","DRIVE":"ขับรถ","FRIDGE":"ตู้เย็น","DRAWERS":"ลิ้นชัก","POWER BANK":"ตู้แบตเตอรี่","MEDICINE":"ตู้ยา","TOOLBOX":"กล่องเครื่องมือ","GUN LOCKER":"ตู้ปืน","AMMO":"ตู้กระสุน","Pistol":"ปืนพก","Helmet":"หมวกนิรภัย","Vest":"เสื้อเกราะ","Power cell":"แบตเตอรี่","Parts":"อะไหล่","Food":"อาหาร","Medkit":"ชุดปฐมพยาบาล","Pistol rounds":"กระสุนปืนพก","Rifle rounds":"กระสุนไรเฟิล","Rifle":"ปืนไรเฟิล","MEDIC":"หมอ","HELP":"ช่วยด้วย","NOK":"นก","KAI":"ไก่","MIN":"มิน","DOC":"หมอ","DEFEND":"ป้องกัน","RETREAT":"ถอย","REST":"พัก","RETURN":"กลับฐาน","SEARCH":"ค้นหา","SCOUT":"สำรวจ","TRUCK":"รถกระบะ","DRIVING":"กำลังขับรถ","MELEE":"ประชิด","RELOADING":"เติมกระสุน","RIFLE  [2]":"ไรเฟิล  [2]","PISTOL  [1]":"ปืนพก  [1]","PACK  [TAB]":"กระเป๋า [Tab]","CLOSE":"ปิด","SAVE":"บันทึก","SAVED":"บันทึกแล้ว","SAVE FAILED":"บันทึกไม่สำเร็จ","PATROL":"ลาดตระเวน","IDLE":"รอ"}
 func thai(txt):
+	if txt in stock.names: return stock.names[txt]
 	if txt in CLOSE: return CLOSE[txt][5]
 	if TH.has(txt): return TH[txt]
 	if txt.begins_with("[E]  "): return "[E]  "+thai(txt.substr(5))
@@ -2714,6 +2776,14 @@ var last_tap = 0
 var armor_models = {}
 const BAG_KEYS = ["Medkit","Food","Parts","Pistol rounds","Rifle rounds","Helmet","Vest"]
 const INFO = {"Knife":"แทงเร็ว • ใช้แรงน้อย","Bat":"ฟาดกว้าง • ผลักศัตรูถอย","Crowbar":"ตีหนัก • ทำให้ชะงัก","Axe":"ผ่าแรง • ใช้แรงมาก","Pistol":"อาวุธหลัก • ใช้กระสุนปืนพก","Rifle":"อาวุธระยะไกล • ใช้กระสุนไรเฟิล","Medkit":"ฟื้นพลังชีวิต 40 หน่วย","Food":"อาหาร +45  กำลัง +20","Parts":"ใช้ซ่อมประตูและก่อสร้าง","Helmet":"ลดความเสียหายจากซอมบี้ 10%","Vest":"ลดความเสียหายจากซอมบี้ 20%","Power cell":"นำกลับไปที่สถานีสื่อสาร","Pistol rounds":"กระสุนสำรองสำหรับปืนพก","Rifle rounds":"กระสุนสำรองสำหรับไรเฟิล"}
+
+func page_button():
+	return Rect2(hud.size/2+Vector2(-212,188),Vector2(134,52))
+
+func turn_page():
+	stock.page = 1-stock.page
+	reset_bag()
+	hud.queue_redraw()
 
 func reset_bag():
 	selection = -1
@@ -2737,10 +2807,15 @@ func container_items():
 	return stash if near_store() else {}
 
 func carried():
-	return {"Knife":int("Knife" in owned),"Bat":int("Bat" in owned),"Crowbar":int("Crowbar" in owned),"Axe":int("Axe" in owned),"Pistol":int("Pistol" in owned),"Rifle":int(unlocked),"Medkit":kits,"Food":meals,"Parts":parts,"Pistol rounds":reserve[0],"Rifle rounds":reserve[1],"Power cell":3-boxes.size(),"Helmet":gear.Helmet,"Vest":gear.Vest}
+	var inventory = {"Knife":int("Knife" in owned),"Bat":int("Bat" in owned),"Crowbar":int("Crowbar" in owned),"Axe":int("Axe" in owned),"Pistol":int("Pistol" in owned),"Rifle":int(unlocked),"Medkit":kits,"Food":meals,"Parts":parts,"Pistol rounds":reserve[0],"Rifle rounds":reserve[1],"Power cell":3-boxes.size(),"Helmet":gear.Helmet,"Vest":gear.Vest}
+
+	inventory.merge(stock.counts)
+	for key in stock.EXTRA:
+		if key in CLOSE or key in stock.GUNS: inventory[key] = int(key in owned)
+	return inventory
 
 func deposit(k):
-	if not k in BAG_KEYS or (opened==null and not near_store()): return
+	if not k in BAG_KEYS+stock.STACK or (opened==null and not near_store()): return
 	var count = carried()[k]-int(k in worn)
 	if count<=0: return
 	var items = container_items()
@@ -2751,6 +2826,7 @@ func deposit(k):
 		"Parts": parts -= count
 		"Pistol rounds": reserve[0] -= count
 		"Rifle rounds": reserve[1] -= count
+		_ when k in stock.STACK: stock.counts[k] -= count
 		_: gear[k] -= count
 
 func bag_rect(i):
@@ -2779,7 +2855,7 @@ func slot_key(i):
 	if i>=16:
 		var keys = container_items().keys()
 		return keys[i-16] if i-16<keys.size() else ""
-	var k = pockets[i]
+	var k = pockets[stock.slot(i)]
 	return k if carried().get(k,0)>int(k in worn) else ""
 
 func activate_slot(i):
@@ -2787,6 +2863,8 @@ func activate_slot(i):
 	if k=="": return
 	if i>=16 and i<32:
 		take(i-16)
+	elif k=="Shells": reload_gun()
+	elif k in stock.STACK: stock.use(self,k)
 	elif k in gear:
 		if k in worn: worn.erase(k)
 		else: worn.append(k)
@@ -2801,15 +2879,17 @@ func drop_slot(a,b):
 	var k = slot_key(a)
 	if k=="": return
 	if a<16 and b<16:
-		pockets[a] = pockets[b]
-		pockets[b] = k
+		pockets[stock.slot(a)] = pockets[stock.slot(b)]
+		pockets[stock.slot(b)] = k
 	elif a<16 and b<32: deposit(k)
 	elif a>=16 and a<32 and b<16:
+		var page_before = stock.page
 		take(a-16)
+		stock.page = page_before
 		var j = pockets.find(k)
 		if j>=0:
-			pockets[j] = pockets[b]
-			pockets[b] = k
+			pockets[j] = pockets[stock.slot(b)]
+			pockets[stock.slot(b)] = k
 	elif a>=32 and a<34 and b<16: activate_slot(a)
 	elif b==32 and k=="Helmet" or b==33 and k=="Vest" or b==34 and k in owned:
 		if a<16: activate_slot(a)
@@ -2824,10 +2904,13 @@ func bag_action(i):
 			if auto_save: checkpoint()
 		4: take(-1)
 		5:
-			for k in BAG_KEYS: deposit(k)
+			for k in BAG_KEYS+stock.STACK: deposit(k)
 		6:
 			var counts = carried()
-			pockets.sort_custom(func(a,b):return counts.get(a,0)>counts.get(b,0))
+			var sorted = pockets.slice(4)
+			sorted.sort_custom(func(a,b):return counts.get(a,0)>counts.get(b,0))
+			pockets = pockets.slice(0,4)+sorted
+			stock.page = 0
 		7:
 			opened = null
 			pack = false
@@ -2837,7 +2920,8 @@ func bag_action(i):
 func bag_input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
 		var keys = [KEY_H,KEY_F,KEY_B,KEY_NONE,KEY_E,KEY_P,KEY_T,KEY_ESCAPE]
-		if e.keycode==KEY_TAB: bag_action(7)
+		if e.keycode==KEY_V: turn_page()
+		elif e.keycode==KEY_TAB: bag_action(7)
 		elif e.keycode in keys: bag_action(keys.find(e.keycode))
 		elif e.keycode>=KEY_1 and e.keycode<=KEY_9:
 			var i = e.keycode-KEY_1
@@ -2855,6 +2939,9 @@ func bag_input(e):
 	for i in 35:
 		if bag_rect(i).has_point(pointer): idx = i
 	if e.pressed:
+		if page_button().has_point(pointer):
+			turn_page()
+			return
 		for i in 8:
 			if bag_button(i).has_point(pointer):
 				bag_action(i)
@@ -2908,10 +2995,11 @@ func draw_bag():
 		hud.draw_rect(Rect2(q+Vector2(70,-14),Vector2(131,11)),Color("33403f"))
 		hud.draw_rect(Rect2(q+Vector2(70,-14),Vector2(131.*value/[skills.max_hp(self),skills.max_energy(self),100,100][j],11)),[Color("d26958"),mint,gold,Color("87b2dd")][j])
 		label_at(q+Vector2(211,0),str(int(value)),18,plain)
+	chip(page_button(),"หน้า %d/2 [V]"%(1+stock.page))
 	var chosen = slot_key(selection)
 	if chosen!="":
 		label_at(p+Vector2(-555,176),thai(chosen),20,gold)
-		label_at(p+Vector2(-555,211),INFO.get(chosen,""),18,plain)
+		label_at(p+Vector2(-555,211),INFO.get(chosen,stock.NOTES.get(chosen,"")),18,plain)
 	elif remote: label_at(p+Vector2(-555,193),"ลากของข้ามฝั่งเพื่อเก็บหรือฝาก",18,mint)
 	else: label_at(p+Vector2(-555,193),"เปิดตู้เพื่อแลกเปลี่ยนของ",18,mint)
 	for i in 8:
@@ -3432,6 +3520,10 @@ const CLOSE = {
 	"Knife":[1.39,1,.28,3,.64,"มีด",.08],
 	"Bat":[2.02,1,.63,8,1.22,"ไม้เบสบอล",.72],
 	"Crowbar":[1.73,2,.71,10,.95,"ชะแลง",.39],
+	"Spade":[2.17,2,1.04,17,1.36,"พลั่ว",.83],
+	"Pipe":[1.92,1,.56,7,1.1,"ท่อเหล็ก",.64],
+	"Machete":[1.66,2,.48,7,1.06,"มีดพร้า",.19],
+	"Hammer":[1.44,2,.53,9,.88,"ค้อน",.34],
 	"Axe":[1.84,3,.92,15,.76,"ขวาน",.47]}
 var selected = "Fists"
 var preferred = "Fists"
@@ -3461,10 +3553,9 @@ func choose_weapon(k):
 	if loading>0 or swing_time>0: return
 	selected = k
 	if k in CLOSE and k!="Fists": preferred = k
-	rifle = k=="Rifle"
+	rifle = k in ["Rifle","Shotgun"]
 	var weapon = hero.get_node("Gun")
-	weapon.get_node("Rifle").visible = rifle
-	weapon.get_node("Pistol").visible = not rifle
+	for kind in stock.GUNS: weapon.get_node(kind).visible = k==kind
 	weapon.set_meta("kick",0.)
 	aim_time = 0
 	combat_pose(hero,false,0)
@@ -3499,6 +3590,7 @@ func begin_swing(direction,kind):
 				direction = player.direction_to(e.p)
 				nearest = d
 	if direction==Vector2.ZERO: return
+	senses.noise(self,player,2.3 if kind in ["Fists","Knife"] else 5.6)
 	swing_key = kind
 	swing_dir = direction.normalized()
 	energy = maxf(0,energy-swing_cost(stats))
@@ -3521,13 +3613,13 @@ func resolve_swing():
 		if offset.length()>stats[0] or (offset.length()>.1 and swing_dir.dot(offset.normalized())<cos(stats[4])): continue
 		if clear_line(player,enemy.p): targets.append(enemy)
 	targets.sort_custom(func(a,b):return player.distance_squared_to(a.p)<player.distance_squared_to(b.p))
-	for i in mini(targets.size(),3 if swing_key=="Bat" else 2 if swing_key=="Crowbar" else 1):
+	for i in mini(targets.size(),3 if swing_key in ["Bat","Spade"] else 2 if swing_key in ["Crowbar","Pipe","Machete"] else 1):
 		var e = targets[i]
 		var push = player.direction_to(e.p)
 		skills.award(self,3,1)
 		skills.follow_through(self,null,e,player,false)
 		e.hp -= stats[1]+skills.hit_bonus(3)
-		e.stagger = maxf(e.get("stagger",0.),(.34 if swing_key in ["Crowbar","Bat"] else .14)+.075*skills.effect(3,2))
+		e.stagger = maxf(e.get("stagger",0.),(.56 if swing_key=="Hammer" else .34 if swing_key in ["Crowbar","Bat"] else .14)+.075*skills.effect(3,2))
 		dust_hits.append([pos(e.p,1.28),.22])
 		if e.hp<=0:
 			collapse(e.body,push)
@@ -3568,17 +3660,30 @@ func rummage():
 		bend_arm(hero,j,Vector3(s*.331,1.136,-.222),Vector3(s*.148,1.167+.097*h,-.629-.085*h))
 
 func setup_blades():
-	for k in ["Knife","Bat","Crowbar","Axe"]:
+	for k in CLOSE:
+		if k=="Fists": continue
 		var t = Node3D.new()
 		hero.add_child(t)
 		t.visible = false
 		hand_models[k] = t
-		var length = {"Knife":.31,"Bat":.94,"Crowbar":.73,"Axe":.84}[k]
-		var shaft = drum(t,Vector3(0,0,-length*.44),.033,length+.14,"ad774d" if k!="Crowbar" else "a33e28",.065 if k=="Bat" else .031)
+		var length = {"Knife":.31,"Bat":.94,"Crowbar":.73,"Axe":.84,"Machete":.58,"Spade":1.09,"Hammer":.42,"Pipe":.87}[k]
+		var shaft = drum(t,Vector3(0,0,-length*.44),.033,length+.14,"7d8585" if k in ["Pipe","Machete"] else "ad774d" if k!="Crowbar" else "a33e28",.065 if k=="Bat" else .031)
 		shaft.rotation.x = -PI/2
 		for j in 6:
 			drum(t,Vector3(0,0,.096-j*.041),.041,.037,"2b2926" if j%2 else "423d37").rotation.x = PI/2
 		match k:
+			"Pipe":
+				for j in 3: drum(t,Vector3(0,0,-.81+j*.041),.06,.03,"5c625e").rotation.x = PI/2
+			"Spade":
+				block(t,Vector3(0,0,-.948),Vector3(.236,.046,.34),"798284")
+				block(t,Vector3(0,0,-1.12),Vector3(.186,.029,.048),"cbd6ce")
+			"Hammer":
+				block(t,Vector3(0,0,-.391),Vector3(.28,.119,.12),"59615e")
+				block(t,Vector3(-.151,0,-.391),Vector3(.052,.14,.145),"aab9b5")
+			"Machete":
+				block(t,Vector3(0,0,-.384),Vector3(.109,.031,.5),"747f7d")
+				block(t,Vector3(.05,0,-.41),Vector3(.025,.021,.467),"e9eee1")
+				block(t,Vector3(.016,0,-.626),Vector3(.078,.028,.098),"808b87").rotation.y = -.34
 			"Knife":
 				block(t,Vector3(0,0,-.14),Vector3(.19,.048,.042),"594735")
 				block(t,Vector3(0,0,-.34),Vector3(.082,.022,.36),"c8d4ce")
@@ -3598,7 +3703,7 @@ func setup_blades():
 		hero.add_child(rack)
 		holsters[k] = rack
 		loadout.mount(self,rack,k)
-	for k in ["Rifle","Pistol"]:
+	for k in stock.GUNS:
 		var rack = hero.get_node("Gun").get_node(k).duplicate()
 		hero.add_child(rack)
 		holsters[k] = rack
@@ -3853,7 +3958,7 @@ func swing_cost(stats):
 	return maxf(1.,stats[3]*(.7 if talent(2) else 1.0)*(1.-.06*rank_of(xp[3])))
 
 func reload_seconds():
-	return (1.6 if rifle else 1.1)*(.7 if talent(4) else 1.0)
+	return [1.1,1.6,1.85,2.1][gun_index()]*(.7 if talent(4) else 1.0)
 
 func pace(g):
 	return (1.22 if g.bio.perk==1 else 1.0)*(1.+.02*rank_of(g.life.run))*(1.+.02*skills.effect(2,0,g))

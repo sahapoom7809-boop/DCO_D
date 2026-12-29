@@ -3,6 +3,23 @@ extends SceneTree
 func _initialize():
 	call_deferred("test")
 
+func find_cache(w,site,kind):
+	for point in w.caches:
+		if w.caches[point].room==site and w.caches[point].kind==kind:
+			return point
+	return null
+
+func approach(w,point):
+	var center = w.caches[point].room
+	for i in range(4,17):
+		for j in 32:
+			var pt = point+Vector2.from_angle(j*TAU/32)*i*.1
+			if not w.floor_clear(pt) or w.room_at(pt)!=center: continue
+			w.player = pt
+			if w.nearest_loot()==point: return true
+	print("No approach to ",point," ",w.caches[point].kind," plan ",w.homes.layouts[center])
+	return false
+
 func test():
 	var game = load("res://main.tscn").instantiate()
 	game.run_seed = 76
@@ -82,6 +99,13 @@ func test():
 	finger.position = Vector2(990,410)
 	game._input(finger)
 	assert(game.roofs.size()==32 and game.caches.size()>=132)
+	for pt in game.caches:
+		if game.homes.layouts.has(game.caches[pt].room):
+			assert(approach(game,pt))
+			var tile = game.safe_tile(game.player)
+			assert(game.nav.get_point_path(Vector2i(game.HOME),Vector2i(tile)).size()>0)
+			assert(game.move_actor(tile,game.player-tile).distance_to(game.player)<.03)
+	game.player = game.HOME
 	for room in game.roofs:
 		assert(game.grid.get_point_path(Vector2i(game.HOME),Vector2i(room)).size()>1)
 		assert(game.clear_at(room+Vector2(0,3)))
@@ -112,6 +136,52 @@ func test():
 	for roof in game.roofs.values(): assert(roof.visible)
 	print(game.result," hp=",game.hp," remaining=",game.boxes.size())
 	assert(game.relay_online and game.result=="")
+	# Validate every generated home, including the new cupboards, against a simulated previous save.
+	assert(game.homes.layouts.values().size()==16)
+	var all_items = {}
+	for container in game.caches.values(): all_items.merge(container.items)
+	for extra in game.stock.EXTRA: assert(all_items.has(extra))
+	var locker = find_cache(game,Vector2(6,6),"VANITY")
+	game.opened = locker
+	game.caches[locker].seen = true
+	game.caches[locker].items = {"Bandage":2,"Alarm":1,"Shells":4,"Shotgun":1,"Revolver":1}
+	game.take(-1)
+	game.hp = 41
+	game.activate_slot(game.pockets.find("Bandage")-12)
+	assert(game.hp==59 and game.stock.counts.Bandage==1)
+	game.cooldown = 0.
+	game.choose_weapon("Shotgun")
+	game.fire(Vector2.DOWN)
+	assert(game.mag()==2 and game.ammo()==4)
+	game.reload_gun()
+	game.travel(Vector2.ZERO,3.)
+	assert(game.mag()==5 and game.ammo()==1)
+	game.choose_weapon("Revolver")
+	assert(game.mag()==6)
+	game.stock.use(game,"Alarm")
+	game.slot = "user://house18-test.save"
+	game.checkpoint()
+	var legacy_save = game.read_run()
+	assert(legacy_save[24][13]==[6,5] and legacy_save[24][14].size()==1)
+	legacy_save[24].resize(12)
+	legacy_save[24][2].resize(16)
+	legacy_save[24][5] = []
+	legacy_save[24][6] = "Fists"
+	legacy_save[19] = {Vector2(8,4):{"Medkit":3}}
+	legacy_save[13].append(Vector2(8,4))
+	var old = FileAccess.open(game.slot,FileAccess.WRITE)
+	old.store_var(legacy_save)
+	old.close()
+	var updated = load("res://main.tscn").instantiate()
+	updated.slot = game.slot
+	root.add_child(updated)
+	updated.set_physics_process(false)
+	assert(updated.caches[locker].seen and updated.caches[locker].items=={"Medkit":3})
+	assert(updated.pockets.size()==28)
+	updated.auto_save = false
+	updated.queue_free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(game.slot))
+	print("Loot access, weapons, reload, pocket expansion and 0.17 cabinet migration passed")
 	game.queue_free()
 	var g = load("res://main.tscn").instantiate()
 	g.run_seed = 76
@@ -135,14 +205,15 @@ func test():
 	g.player = Vector2(6,10)
 	assert(g.nearest_loot()==null)
 	for room in [Vector2(6,6),Vector2(-6,-6)]:
-		g.player = room+Vector2(2,-1)
+		assert(approach(g,find_cache(g,room,"VANITY")))
 		g._input(finger)
 		g.advance_search(3)
 		finger.position = g.loot_rect(0).get_center()
 		g._input(finger)
 		g._input(finger)
 		finger.position = g.action_button().get_center()
-		g.player = room+Vector2(-1,1)
+		g.bag_action(7)
+		assert(approach(g,find_cache(g,room,"NIGHTSTAND")))
 		g.interact()
 		g.advance_search(3)
 		g.take(-1)
@@ -268,6 +339,32 @@ func test():
 	for guard in ai.guards:
 		guard.hp = 0
 		guard.down = 90
+	# Ambient listeners do not track a target moving behind them or behind a wall.
+	var scout = ai.enemies[0]
+	var original_spawn = scout.p
+	scout.p = Vector2(0,15)
+	scout.body.rotation.y = 0
+	ai.player = Vector2(0,18)
+	assert(ai.senses.perceive(ai,scout,.02)==null)
+	ai.senses.noise(ai,ai.player,4.5)
+	assert(ai.senses.perceive(ai,scout,.02)[0]==Vector2(0,18))
+	ai.player = Vector2(-3,18)
+	assert(ai.senses.perceive(ai,scout,.4)[0]==Vector2(0,18))
+	assert(ai.senses.perceive(ai,scout,10.)==null)
+	scout.body.rotation.y = PI
+	assert(ai.senses.perceive(ai,scout,.02)[2])
+	scout.p = Vector2(4,9.65)
+	ai.player = Vector2(4,14)
+	ai.senses.noise(ai,ai.player,4.8)
+	assert(not ai.senses.perceive(ai,scout,.02)[2])
+	assert(ai.senses.perceive(ai,scout,10.)==null)
+	assert(not ai.senses.sees(ai,scout,Vector2(4,8)))
+	scout.p = original_spawn
+	scout.body.rotation.y = PI
+	print("Sight cone, occluded footsteps, fixed sound locations and memory expiry passed")
+	for i in 60: ai._physics_process(1.0/60)
+	assert(ai.hp==100 and ai.enemies[0].mode=="idle")
+	ai.senses.noise(ai,ai.player,15.)
 	for i in 360:
 		ai._physics_process(1.0/60)
 		assert(not ai.inside_car(ai.enemies[0].p))
@@ -434,15 +531,20 @@ func test():
 	fighter.enemies.clear()
 	fighter.defend(1.2)
 	for member in fighter.guards: assert(not member.body.get_node("Gun").visible)
-	var weapons = {Vector2(4,7):"Knife",Vector2(-8,7):"Bat",Vector2(-14,-8):"Crowbar",Vector2(18,4):"Axe"}
+	var weapons = {}
+	for point in fighter.caches:
+		for k in fighter.caches[point].items:
+			if k in fighter.CLOSE: weapons[k] = point
+	assert(weapons.size()==fighter.CLOSE.size()-1)
 	for where in weapons:
-		fighter.player = where
+		if where in fighter.owned: continue
+		assert(approach(fighter,weapons[where]))
 		fighter.follow()
 		fighter.interact()
 		fighter.advance_search(4)
-		assert(fighter.container_items().has(weapons[where]))
+		assert(fighter.container_items().has(where))
 		fighter.take(-1)
-		assert(fighter.carried()[weapons[where]]==1)
+		assert(fighter.carried()[where]==1)
 	fighter.player = fighter.HOME
 	fighter.hero.position = fighter.pos(fighter.player)
 	for item in fighter.CLOSE:
@@ -482,7 +584,7 @@ func test():
 	root.add_child(again)
 	again.auto_save = false
 	assert(again.holsters.Bat.visible)
-	assert(again.selected=="Bat" and again.owned==fighter.owned and again.carried().Pistol==0)
+	assert(again.selected=="Bat" and again.owned==fighter.owned and again.carried().Pistol==fighter.carried().Pistol)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(fighter.slot))
 	print("Unarmed start, looting, melee contact, cover, holstering and saves passed")
 	var talents = {}
@@ -674,6 +776,17 @@ func test():
 	assert(w.move_actor(Vector2(4,14),Vector2(0,-8)).y>12.2)
 	assert(w.move_actor(Vector2(-5,11),Vector2(0,-6)).y>9.8)
 	assert(w.rocks.size()>100)
+	var measurements = 0
+	for rock in w.rocks:
+		var shape = w.terrain.cells[Vector2i(rock[0])].filter(func(r):return r[0]==rock[0])[0]
+		for j in 2:
+			var unit = Vector2.from_angle(shape[1]+j*PI/2)
+			var edge_point = rock[0]+unit*(shape[2][j]+w.RADIUS)
+			if not w.floor_clear(edge_point+unit*.03): continue
+			assert(not w.floor_clear(edge_point-unit*.015))
+			measurements += 1
+	assert(measurements>100)
+	print("Boulder long/short axis checks passed: ",measurements)
 	for rock in w.rocks:
 		assert(not w.clear_at(rock[0]))
 		assert(not w.truck_clear(rock[0],.65,false))

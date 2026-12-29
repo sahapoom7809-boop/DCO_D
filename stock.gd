@@ -1,0 +1,138 @@
+extends RefCounted
+
+const EXTRA = ["Machete","Hammer","Pipe","Spade","Revolver","Shotgun","Shells","Bandage","Water","Coffee","Snack","Alarm"]
+const STACK = ["Shells","Bandage","Water","Coffee","Snack","Alarm"]
+const GUNS = ["Pistol","Rifle","Revolver","Shotgun"]
+const CAP = [12,20,6,5]
+const names = {
+	"PANTRY":"ตู้ใต้เตา","NIGHTSTAND":"โต๊ะข้างเตียง","VANITY":"ตู้ใต้อ่างล้างหน้า","ENDTABLE":"โต๊ะข้างโซฟา",
+	"Revolver":"ปืนลูกโม่","Shotgun":"ปืนลูกซอง","Shells":"กระสุนลูกซอง","Bandage":"ผ้าพันแผล","Water":"น้ำดื่ม",
+	"Coffee":"กาแฟกระป๋อง","Snack":"ธัญพืชอัดแท่ง","Alarm":"นาฬิกาปลุก"}
+const NOTES = {
+	"Machete":"ฟันกวาดได้สองตัว","Hammer":"ระยะสั้น • ทำให้ชะงัก","Pipe":"ผลักศัตรูถอย • ตีได้สองตัว","Spade":"กวาดได้สามตัว • ใช้แรงมาก",
+	"Revolver":"โม่ 6 นัด • ใช้กระสุนปืนพก","Shotgun":"กระสุนกระจาย • ระยะ 7 ม.","Shells":"ใช้กับปืนลูกซอง",
+	"Bandage":"ฟื้นชีวิต 18 หน่วย","Water":"ฟื้นกำลัง 25 หน่วย","Coffee":"ฟื้นกำลัง 60 หน่วย","Snack":"อาหาร +25  กำลัง +10","Alarm":"ตั้งล่อซอมบี้ที่นี่ใน 4 วินาที"}
+var counts = {"Shells":0,"Bandage":0,"Water":0,"Coffee":0,"Snack":0,"Alarm":0}
+var cylinders = [0,0]
+var timers = []
+var page = 0
+
+func expand(bag):
+	if bag.size()==16: bag.append_array(EXTRA)
+
+func slot(i):
+	return i+12*page if i>=4 and i<16 else i
+
+func fill(w,site,p,kind):
+	var items = w.caches[p].items
+	var pick = posmod(int(site.x*31+site.y*17)+w.run_seed,5)
+	match kind:
+		"NIGHTSTAND":
+			items["Alarm" if pick<3 else "Bandage"] = 1
+			if pick==2: items.Revolver = 1
+		"FRIDGE":
+			items["Water" if pick%2 else "Coffee"] = 1
+		"VANITY":
+			items.clear()
+			items.Medkit = 1
+			items.Bandage = 2
+		"ENDTABLE":
+			items.clear()
+			items[["Snack","Coffee","Alarm","Water","Bandage"][pick]] = 1
+			if pick==3: items["Pistol rounds"] = 4
+		"PANTRY":
+			items.clear()
+			items.Snack = 1
+			items["Machete" if pick%2 else "Knife"] = 1
+		"MEDICINE": items.Bandage = 2
+		"TOOLBOX": items[["Pipe","Hammer","Spade","Machete","Pipe"][pick]] = 1
+		"AMMO":
+			if p.x<site.x:
+				items.Shells = 6
+				items["Shotgun" if site.y>0 else "Revolver"] = 1
+			else: items[["Spade","Pipe","Hammer","Machete","Hammer"][pick]] = 1
+		"DRAWERS":
+			if not w.residential(site): items["Hammer" if site.x>0 else "Pipe"] = 1
+
+func use(w,k):
+	if counts.get(k,0)<=0: return
+	var max_life = w.skills.max_hp(w)
+	var max_power = w.skills.max_energy(w)
+	match k:
+		"Bandage":
+			if w.hp>=max_life: return
+			w.hp = mini(w.hp+18,max_life)
+		"Water","Coffee":
+			if w.energy>=max_power: return
+			w.energy = minf(w.energy+(25 if k=="Water" else 60),max_power)
+		"Snack":
+			if w.food>=100 and w.energy>=max_power: return
+			w.food = minf(w.food+25,100.)
+			w.energy = minf(w.energy+10,max_power)
+		"Alarm":
+			if w.driving: return
+			timers.append([w.player,4.,0.])
+			w.pack = false
+			w.opened = null
+			w.notice = "ตั้งปลุกแล้ว • ถอยออกจากจุดนี้"
+			w.notice_time = 3.
+		_: return
+	counts[k] -= 1
+
+func tick(w,dt):
+	for alarm in timers.duplicate():
+		alarm[1] -= dt
+		if alarm[1]<-5.: timers.erase(alarm)
+		elif alarm[1]<=alarm[2]:
+			w.senses.noise(w,alarm[0],17.)
+			if w.player.distance_to(alarm[0])<19.:
+				w.sounds[4].volume_db = -5.-w.player.distance_to(alarm[0])*1.5
+				w.sounds[4].play()
+			alarm[2] -= .8
+
+func indicators(w):
+	for alarm in timers:
+		var point = w.camera.unproject_position(w.pos(alarm[0],.4))
+		w.hud.draw_arc(point,14+fposmod(alarm[1],.8)*18,0,TAU,32,Color("ffbd72"),2,true)
+		w.label_at(point+Vector2(-25,-32),"ปลุก %d"%ceili(alarm[1]) if alarm[1]>0 else "กำลังดัง",17,Color("ffda91"))
+
+func icon(h,k,edge,gold):
+	match k:
+		"Bandage":
+			h.draw_line(Vector2(-15,14),Vector2(15,-14),Color("e4ca9e"),19,true)
+			h.draw_circle(Vector2.ZERO,8,Color("ac4e37"))
+			for v in [Vector2.UP,Vector2.LEFT]: h.draw_line(v*5,-v*5,Color.WHITE,3)
+		"Coffee","Water","Snack":
+			var c = {"Coffee":"995334","Water":"529abc","Snack":"d99c41"}[k]
+			h.draw_rect(Rect2(-12,-19,24,38),Color(c))
+			for y in [-20,17]: h.draw_rect(Rect2(-13,y,26,4),edge)
+			h.draw_rect(Rect2(-12,-8,24,16),Color("f4e6be"))
+			h.draw_circle(Vector2.ZERO,6,Color(c))
+			if k=="Water": h.draw_rect(Rect2(-7,-26,14,7),Color("549acf"))
+			if k=="Snack": h.draw_line(Vector2(-8,11),Vector2(8,-11),Color("81572e"),4)
+		"Alarm":
+			for x in [-14,14]: h.draw_circle(Vector2(x,-16),8,Color("cb563b"))
+			h.draw_circle(Vector2.ZERO,19,edge)
+			h.draw_circle(Vector2.ZERO,15,Color("253938"))
+			h.draw_line(Vector2(0,-10),Vector2.ZERO,gold,3)
+			h.draw_line(Vector2.ZERO,Vector2(8,5),gold,3)
+		"Shells":
+			for x in [-12,0,12]:
+				h.draw_rect(Rect2(x-5,-17,10,29),Color("a9362c"))
+				h.draw_rect(Rect2(x-5,12,10,6),gold)
+		"Revolver":
+			h.draw_line(Vector2(-8,0),Vector2(-18,20),Color("9b683d"),12)
+			h.draw_rect(Rect2(-16,-11,43,8),edge)
+			h.draw_circle(Vector2(-5,-5),10,Color("808b8c"))
+			h.draw_circle(Vector2(-5,-5),4,gold)
+		"Shotgun":
+			h.draw_line(Vector2(-27,14),Vector2(26,-16),edge,6,true)
+			h.draw_line(Vector2(-25,14),Vector2(-11,6),Color("975637"),12,true)
+			h.draw_line(Vector2(0,4),Vector2(15,-5),gold,7,true)
+		_:
+			h.draw_line(Vector2(-19,21),Vector2(14,-15),Color("bb854c") if k!="Pipe" else edge,6,true)
+			match k:
+				"Hammer": h.draw_line(Vector2(2,-23),Vector2(23,-5),edge,12,true)
+				"Spade": h.draw_colored_polygon(PackedVector2Array([Vector2(0,-15),Vector2(13,-25),Vector2(24,-23),Vector2(25,-11),Vector2(15,-1)]),edge)
+				"Machete": h.draw_line(Vector2(-7,7),Vector2(20,-22),edge,11,true)
+				"Pipe": h.draw_arc(Vector2(14,-15),6,0,TAU,14,gold,3)

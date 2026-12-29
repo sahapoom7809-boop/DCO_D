@@ -76,7 +76,7 @@ func rect(w,i):
 	return Rect2(w.hud.size/2+Vector2(-548+372*i,-202),Vector2(352,438))
 
 func button(w,i):
-	return Rect2(w.hud.size/2+Vector2(-430+(i%2)*436,34+int(i/2)*70),Vector2(418,58))
+	return Rect2(Vector2(w.hud.size.x-446,w.hud.size.y*.5-168+i*72),Vector2(400,63))
 
 func text(w,p,s,size,color=Color.WHITE,width=640,align=HORIZONTAL_ALIGNMENT_LEFT):
 	w.hud.draw_string(w.ui_font,p,s,align,width,size,color)
@@ -111,35 +111,106 @@ func draw(w):
 		text(w,p+Vector2(-540,292),"แตะการ์ดหรือกด 1–3  •  ระหว่างทาง เข้าใกล้คนที่พบแล้วแตะคุยเพื่อชวนเข้าทีม",20,SLATE,1080,HORIZONTAL_ALIGNMENT_CENTER)
 		return
 	var g = talking
-	canvas.draw_rect(Rect2(Vector2.ZERO,canvas.size),Color("040b0db5"))
-	canvas.draw_rect(Rect2(p-Vector2(464,270),Vector2(928,542)),INK)
-	canvas.draw_rect(Rect2(p-Vector2(464,270),Vector2(928,4)),AMBER)
-	w.fitting.paint(w,g.bio,Rect2(p+Vector2(-430,-231),Vector2(295,214)))
-	var q = p+Vector2(-103,-190)
-	text(w,q,g.title+"   /   "+w.ROLES[g.id],28)
-	text(w,q+Vector2(0,38),w.TRAITS[g.bio.perk],19,MINT)
-	text(w,q+Vector2(0,78),"ชีวิต %d  •  "%int(g.hp)+(w.thai(g.task) if g.joined else "ผู้รอดชีวิตอิสระ"),18,SLATE)
-	text(w,q+Vector2(0,125),line,20,AMBER,546)
-	text(w,q+Vector2(0,162),topic,18,SLATE,546)
+	var column = button(w,0).position
+	var left = Vector2(44,canvas.size.y-179)
+	# Keep the scene visible. The dark gradient is confined to the choices
+	# and the lower subtitle band, leaving the speaker's face unobstructed.
+	for i in 40:
+		var tone = Color(.02,.048,.057,.91*(1.-float(i)/40))
+		canvas.draw_rect(Rect2(column.x-24-i*6,0,6,canvas.size.y),tone)
+		canvas.draw_rect(Rect2(0,canvas.size.y-190-i*2,column.x-264,2),tone)
+	canvas.draw_rect(Rect2(column.x-24,0,470,canvas.size.y),Color("060e12e9"))
+	canvas.draw_rect(Rect2(0,canvas.size.y-190,column.x-24,190),Color("060e12e9"))
+	canvas.draw_rect(Rect2(0,0,canvas.size.x,18),Color("080e10"))
+	canvas.draw_rect(Rect2(0,canvas.size.y-18,canvas.size.x,18),Color("080e10"))
+	var status = "คนในชุมชน" if g.joined else "ผู้รอดชีวิตอิสระ"
+	text(w,column+Vector2(0,-96),status+"   /   "+w.ROLES[g.id],20,MINT)
+	text(w,column+Vector2(0,-53),g.title,34,Color.WHITE)
+	text(w,column+Vector2(0,-19),"ชีวิต %d   •   "%int(g.hp)+w.skills.profession(g.bio)+"   •   "+w.TRAITS[g.bio.perk],17,SLATE,399)
+	canvas.draw_rect(Rect2(left+Vector2(0,14),Vector2(4,111)),AMBER)
+	text(w,left+Vector2(20,36),g.title,22,AMBER)
+	text(w,left+Vector2(20,81),line,24,Color.WHITE,column.x-95)
+	text(w,left+Vector2(20,122),topic,19,MINT,column.x-95)
 	var labels = actions(w,g)
-	for i in 6: w.chip(button(w,i),labels[i]+"   ["+str(i+1)+"]")
+	for i in 6:
+		var r = button(w,i)
+		var accent = AMBER if i==0 else SLATE if i==5 else MINT
+		canvas.draw_rect(r,Color("493927") if i==0 else Color("152528"))
+		canvas.draw_rect(Rect2(r.position,Vector2(3,63)),accent)
+		text(w,r.position+Vector2(20,40),str(i+1),19,accent)
+		text(w,r.position+Vector2(56,40),labels[i],21,Color.WHITE,338)
+	text(w,column+Vector2(0,477),"แตะเพื่อเลือก   •   1–6   •   Esc ออก",17,SLATE)
+
+var saved_camera = []
+var speaker_pose
+var clock = 0.
+var key_light
+
+func frame(w,g):
+	saved_camera = [w.camera.transform,w.camera.size,w.hero.rotation]
+	speaker_pose = g.body.rotation
+	var dir = g.p.direction_to(w.player)
+	if dir.is_zero_approx(): dir = Vector2.DOWN
+	w.hero.rotation.y = atan2(dir.x,dir.y)
+	g.body.rotation.y = atan2(-dir.x,-dir.y)
+	if not g.active:
+		w.stride(g.body,0,0)
+		w.combat_pose(g.body,false,0)
+	var back = dir.rotated(-.72)
+	var distance = clampf(g.p.distance_to(w.player)*.8+.54,1.1,2.75)
+	# A tight reverse angle is possible even inside a small room.
+	while distance>.44 and not w.clear_line(g.p,g.p+back*distance):
+		distance -= .12
+	var height = g.body.get_node("Head").global_position.y
+	var focus = w.pos(g.p,height-.26)
+	var cam = w.camera
+	cam.size = 1.74
+	cam.position = focus+w.pos(back*distance,distance*.135)
+	cam.look_at(focus)
+	cam.position += cam.basis.x*.37
+	key_light = OmniLight3D.new()
+	w.add_child(key_light)
+	key_light.position = focus+w.pos(back*.89,.46)
+	key_light.light_color = Color("ffe1bd")
+	key_light.light_energy = .89 if w.night() else .55
+	key_light.omni_range = 2.4
+	clock = 0.
+	animate(0.)
+
+func animate(dt):
+	clock += dt
+	var head = talking.body.get_node("Head")
+	head.rotation = Vector3(.025*sin(clock*3.1)+.092*sin(clock*9.)*maxf(0.,1.-clock),.32+.038*sin(clock*1.7),.019*cos(clock*1.35))
+
+func restore_camera(w):
+	if saved_camera.is_empty(): return
+	w.camera.transform = saved_camera[0]
+	w.camera.size = saved_camera[1]
+	w.hero.rotation = saved_camera[2]
+	talking.body.rotation = speaker_pose
+	talking.body.get_node("Head").rotation = Vector3.ZERO
+	key_light.queue_free()
+	saved_camera.clear()
 
 func actions(w,g):
 	if not g.joined:
-		return ["ชวนเข้าทีม","ถามเรื่องที่เกิดขึ้น","ให้ยา 1 ชุด" if g.need=="med" else "แบ่งอาหาร 1 มื้อ","ถามเส้นทาง","คุยกับคนถัดไป" if w.near_people().size()>1 else "ถามเรื่องทักษะ","แยกย้าย"]
+		return ["ชวนเข้าทีม","ถามเรื่องที่เกิดขึ้น","ให้ยา 1 ชุด" if g.need=="med" else "แบ่งอาหาร 1 มื้อ" if g.need=="food" else "ถามเรื่องความปลอดภัย","ถามเส้นทาง","คุยกับคนถัดไป" if w.near_people().size()>1 else "ถามเรื่องทักษะ","แยกย้าย"]
 	return ["ตามฉันมา","รอที่นี่","ออกหาเสบียง","กลับฐานและทำงาน","คุยกับคนถัดไป" if w.near_people().size()>1 else "ถามเรื่องทักษะ","จบบทสนทนา"]
 
 func open(w,g):
 	if g==null: return
+	restore_camera(w)
 	clear_portraits()
 	talking = g
-	w.fitting.reset(w,g)
-	portrait(w,g.bio,g.id+1)
+	frame(w,g)
 	w.shooting = false
 	w.fingers.clear()
 	w.aim_time = 0
 	w.combat_pose(w.hero,false,0)
-	line = "มีอะไรให้ช่วยบ้าง?" if g.joined else STORIES[g.id]
+	line = "จะให้ฉันไปไหนต่อ?" if g.joined else ["หยุดก่อน คุณมาคนเดียวเหรอ?","เบาเสียงหน่อย แถวนี้มีพวกมันอยู่","ฉันไม่ได้กินอะไรมาตั้งแต่เมื่อวาน","คุณพอจะรู้ทางไปคลินิกไหม?","ฉันเก็บของที่น่าจะมีประโยชน์มาได้","ระหว่างทางฉันโดนเล่นงานเข้า","เดี๋ยวก่อน คุณได้ยินเสียงวิทยุนั่นไหม?"][g.id]
+	if g.joined and g.hp<45: line = "ฉันเจ็บหนัก ถ้ากลับฐานได้ก็คงดี"
+	elif g.joined and g.active: line = "ขอพักมือก่อน มีอะไรหรือเปล่า?"
+	elif g.joined and g.ammo==0: line = "กระสุนหมดแล้ว ต้องสู้ระยะประชิดเอา"
 	topic = request(g)
 	w.hud.queue_redraw()
 
@@ -147,9 +218,10 @@ func request(g):
 	match g.need:
 		"med": return "ฉันบาดเจ็บ ขอชุดปฐมพยาบาลสักชุดได้ไหม?"
 		"food": return "ขออาหารสักมื้อก่อนเดินทางต่อได้ไหม?"
-		_: return "สั่งงานได้เมื่อเข้าทีม" if not g.joined else "เลือกคำสั่งด้านล่าง"
+		_: return "ถ้าคุณกำลังหาคนไปด้วย ฉันพอช่วยได้" if not g.joined else "ตอนนี้ • "+g.task
 
 func close(w):
+	restore_camera(w)
 	clear_portraits()
 	talking = null
 	w.fitting.clear()
@@ -158,6 +230,7 @@ func close(w):
 	w.hud.queue_redraw()
 
 func answer(w,i):
+	clock = 0.
 	var g = talking
 	if i==5:
 		close(w)
@@ -186,7 +259,11 @@ func answer(w,i):
 			topic = "เข้าทีมแล้ว  •  ปิดหน้าต่างเพื่อเดินทางต่อ"
 	elif i==1:
 		line = STORIES[g.id]
-		topic = request(g)
+		topic = request(g) if g.need!="" else ["ลองสำรวจถนนรอบเมืองด้วยกันไหม?","ตอนกลางคืนอย่าเปิดไฟถ้าไม่จำเป็น","ของกินมักอยู่ในครัว ลองค้นตู้ใต้เตาดู","ตู้ใต้อ่างในห้องน้ำอาจยังมียาเหลือ","ถ้ามีแปลงผัก เราจะมีอาหารกินไปอีกนาน","ลองไปค้นกล่องเครื่องมือที่อู่กัน","ถ้ามีเสาวิทยุ เราอาจติดต่อคนอื่นได้"][g.id]
+	elif i==2 and g.need=="":
+		var seen = w.enemies.filter(func(e):return e.p.distance_to(g.p)<10. and w.clear_line(g.p,e.p))
+		line = "ฉันเห็นพวกมันอยู่แถวนี้ %d ตัว"%seen.size() if not seen.is_empty() else "ตอนนี้ฉันยังไม่เห็นพวกมัน"
+		topic = "ค่อย ๆ ดันคันบังคับหรือกด Shift ค้างเพื่อย่อง"
 	elif i==2:
 		var medical = g.need=="med"
 		if (w.kits if medical else w.meals)<1:
