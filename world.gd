@@ -15,6 +15,7 @@ var camera = Camera3D.new()
 var grid = AStarGrid2D.new()
 var hud = Control.new()
 var enemies = []
+var squad = preload("res://squad.gd").new()
 var expedition = preload("res://expedition.gd").new()
 var survival = preload("res://survival.gd").new()
 var hp = 100
@@ -197,6 +198,7 @@ func begin_world(resume):
 		notice_time = 4
 	else: restore(resume)
 	var expansion = resume[24][23] if not resume.is_empty() and resume[24].size()>23 else {}
+	squad.stance = expansion.get("stance",squad.DEFEND)
 	townsfolk.setup(self,expansion.get("groups",[]))
 	openings.prepare(self,expansion.get("portals",[]))
 	expedition.resume(self)
@@ -513,6 +515,7 @@ func _input(e):
 		return
 	if not openings.vault.is_empty(): return
 	if not map_open and openings.use(self,e): return
+	if not map_open and squad.input(self,e): return
 	if not map_open and zoom_input(e): return
 	if handle_ui(e): return
 	if e is InputEventScreenTouch:
@@ -956,14 +959,24 @@ func install_clinic():
 	clinic_sign = signpost
 	position_camp()
 
-func medicine():
-	return kits+stash.get("Medkit",0)
+func store_supply(key,amount):
+	if amount>0: stash[key] = stash.get(key,0)+amount
+
+func withdraw(key,amount):
+	var n = mini(stash.get(key,0),maxi(0,amount))
+	if n>0:
+		stash[key] -= n
+		if stash[key]==0: stash.erase(key)
+	return n
+
+func stored_ammo():
+	return stash.get("Pistol rounds",0)+stash.get("Rifle rounds",0)
+
+func build_parts():
+	return parts+stash.get("Parts",0)
 
 func dose():
-	if stash.get("Medkit",0)>0:
-		stash.Medkit -= 1
-		if stash.Medkit==0: stash.erase("Medkit")
-		return true
+	if withdraw("Medkit",1)>0: return true
 	if kits<1: return false
 	kits -= 1
 	return true
@@ -1001,6 +1014,7 @@ func use_button():
 	return bag_button(0)
 
 func action_button():
+	if squad.present(self): return Rect2(hud.size.x*.5-200,hud.size.y-149,400,65)
 	return Rect2(Vector2(hud.size.x/2-200,hud.size.y-112),Vector2(400,82))
 
 func handle_ui(e):
@@ -1142,7 +1156,7 @@ func checkpoint():
 		foes.append([e.p,e.hp,e.approach,e.climb] if e.has("approach") else [e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,[],caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,true,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"survival":survival.save(),"groups":townsfolk.save(),"portals":openings.changed.keys()}],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,true,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"stance":squad.stance,"survival":survival.save(),"groups":townsfolk.save(),"portals":openings.changed.keys()}],run_seed]
 	save_timer = 15.0
 	save_status = "SAVED" if store_run(state) else "SAVE FAILED"
 
@@ -1520,7 +1534,9 @@ func draw_extras():
 	label_at(Vector2(34,334),"อาหาร     %d"%food,19,mint if food>25 else Color.SALMON)
 	label_at(Vector2(34,359),"กำลัง  %d"%energy,19,mint if energy>10 else Color.SALMON)
 	draw_island_map()
-	if not map_open: draw_county()
+	if not map_open:
+		draw_county()
+		squad.draw(self)
 
 func oval(parent,p,s,c):
 	var obj = block(parent,p,Vector3.ONE,c)
@@ -1856,10 +1872,9 @@ func rearm(g):
 		g.ammo = 12
 		return
 	if not survival.inside(self,g.p): return
-	for i in 2:
-		var n = mini(12-g.ammo,reserve[i])
-		reserve[i] -= n
-		g.ammo += n
+	for key in ["Pistol rounds","Rifle rounds"]:
+		g.ammo += withdraw(key,12-g.ammo)
+		if g.ammo>=12: break
 
 func defend(dt):
 	if not driving and guards.any(func(g):return g.in_car and not g.life.has("trip")): sync_car()
@@ -1902,19 +1917,24 @@ func defend(dt):
 			g.goal = null
 			rearm(g)
 
+		squad.supplies(self,g,dt)
+		if squad.steer(self,g,dt): continue
 		if make_way(g,dt): continue
 		if g.get("sidestep",0.)>0:
 			g.sidestep -= dt
 			stride(g.body,dt,0.)
 			continue
 		if g.joined and g.ammo==0: rearm(g)
-		var foe = null
 		var reach = (9.6 if g.bio.perk==4 else 6.8)+(level(8)*1.5 if survival.inside(self,g.p) else 0.)+.75*skills.effect(0,0,g)
-		for e in enemies:
-			var d = e.p.distance_to(g.p)
-			if d<reach and (shot_line(g.p,e.p) if g.ammo>0 else clear_line(g.p,e.p)):
-				foe = e
-				reach = d
+		var pick = squad.choose_target(self,g,reach)
+		var foe = pick[0]
+		var field = g.joined and g.order=="follow"
+		if field and foe!=null and pick[1]>reach:
+			g.task = "เข้าประชิดเป้าหมาย"
+			combat_pose(g.body,false,dt)
+			go_to(g,foe.p,dt,4.6,reach*.8)
+			continue
+		reach = pick[1]
 		if foe!=null and g.life.job>=0: end_shift(g)
 		if foe!=null and not g.joined and g.id==1 and g.encounter and reach<4.8 and g.p.distance_to(player)>2.1 and clear_line(g.p,player):
 			g.task = "วิ่งหนีซอมบี้"
@@ -1936,20 +1956,19 @@ func defend(dt):
 				foe.hp -= 1+skills.hit_bonus(3,g)
 				foe.stagger = .25+.075*skills.effect(3,2,g)
 				if foe.hp<=0:
-					collapse(foe.body,g.p.direction_to(foe.p))
-					enemies.erase(foe)
+					defeated(foe,g.p.direction_to(foe.p))
 			g.punch = maxf(0,g.get("punch",0.)-dt)
 			bend_arm(g.body,1,Vector3(.29,1.27,-.25),Vector3(.14,1.32,-.32-.38*sin(g.punch*PI/.22)))
 			continue
 		if foe!=null and g.ammo==0:
 			g.task = "กระสุนหมด • สู้ประชิด"
-			if g.hp<35: flee(g,foe.p,dt)
+			if g.hp<35 and not field: flee(g,foe.p,dt)
 			else: go_to(g,foe.p,dt,3.8,.91)
 			continue
-		if foe!=null and g.body!=medic and not survival.inside(self,g.p) and (g.hp<40 or reach<2.15 or g.ammo==0):
+		if foe!=null and not field and g.body!=medic and not survival.inside(self,g.p) and (g.hp<40 or reach<2.15 or g.ammo==0):
 			flee(g,foe.p,dt)
 		if foe!=null and g.ammo>0:
-			g.task = "DEFEND" if reach>2.15 and g.hp>=40 else "RETREAT"
+			g.task = squad.TITLES[squad.stance] if field else "DEFEND" if reach>2.15 and g.hp>=40 else "RETREAT"
 			var aim = g.p.direction_to(foe.p)
 			g.body.rotation.y = atan2(-aim.x,-aim.y)
 			if g.fire<=0:
@@ -1964,8 +1983,7 @@ func defend(dt):
 				skills.follow_through(self,g,foe,g.p,true)
 				foe.hp -= (2 if g.bio.perk==8 and reach<3.5 else 1)+skills.hit_bonus(0,g)
 				if foe.hp<=0:
-					collapse(foe.body,aim)
-					enemies.erase(foe)
+					defeated(foe,aim)
 		elif foe==null:
 			orders(g,dt)
 
@@ -2233,21 +2251,29 @@ func survive(g,dt):
 	if g.p.distance_to(target)<.56:
 		if g.goal==refuge:
 			g.task = "REST"
-			if g.joined and (needs_care(g) or g.ammo<=3) and camp!=HOME:
-				give_order(g,"base")
-				return
-			if not g.life.get("infected",false): g.hp = minf(skills.max_hp(self,g),g.hp+dt*12)
+			if not g.joined or camp==HOME:
+				if not g.life.get("infected",false): g.hp = minf(skills.max_hp(self,g),g.hp+dt*12)
 			rearm(g)
 			if g.joined and g.stock>0:
-				meals += 1
-				parts += maxi(0,g.stock-1)+g.stock*skills.supplies(1,g)
-				meals += g.stock*skills.supplies(2,g)
-				kits += g.stock*skills.supplies(3,g)
+				var found_parts = maxi(0,g.stock-1)+g.stock*skills.supplies(1,g)
+				var found_food = 1+g.stock*skills.supplies(2,g)
+				var found_kits = g.stock*skills.supplies(3,g)
+				if camp!=HOME:
+					store_supply("Food",found_food)
+					store_supply("Medkit",found_kits)
+					store_supply("Parts",found_parts)
+				else:
+					meals += found_food
+					kits += found_kits
+					parts += found_parts
 				skills.award(self,4,g.stock,g)
 				notice = g.title+" ส่งเสบียงแล้ว"
 				notice_time = 2.5
 			g.stock = 0
-			if g.hp<skills.max_hp(self,g)-1 and not g.life.get("infected",false): return
+			if g.joined and camp!=HOME and (needs_care(g) or g.ammo<=3):
+				give_order(g,"base")
+				return
+			if (not g.joined or camp==HOME) and g.hp<skills.max_hp(self,g)-1 and not g.life.get("infected",false): return
 		else:
 			g.task = "SEARCH"
 			g.body.rotation.y = PI/2
@@ -2960,9 +2986,9 @@ func output(k):
 	return (n+int(forts[camp].bonus==k)) if n>0 else 0
 
 func make_ammo(batches):
-	reserve[0] += 8*batches
-	reserve[1] += 5*batches
-	stock.counts.Shells += 2*batches
+	store_supply("Pistol rounds",8*batches)
+	store_supply("Rifle rounds",5*batches)
+	store_supply("Shells",2*batches)
 
 var radio_id = -1
 var radio_delay = 0.
@@ -3002,14 +3028,14 @@ func production(dt):
 	supply_time += dt*(1.+.04*rank_of(xp[4]))*(1.35 if inherited(5) else 1.)
 	if supply_time<90: return
 	supply_time -= 90
-	if inherited(6): parts += 1
+	if inherited(6): store_supply("Parts",1)
 	skills.tick_base(self)
-	meals += output(1)+output(7)
+	store_supply("Food",output(1)+output(7))
 	make_ammo(output(3))
-	parts += output(4)+output(2)
-	if level(0)>0: kits += 1+int(forts[camp].bonus==0)
+	store_supply("Parts",output(4)+output(2))
+	if level(0)>0: store_supply("Medkit",1+int(forts[camp].bonus==0))
 	if forts[camp].levels.size()>0:
-		notice = "ได้รับเสบียงจากฐาน"
+		notice = "เก็บผลผลิตเข้าคลังฐานแล้ว"
 		notice_time = 2.0
 
 func build_cost(k):
@@ -3018,7 +3044,7 @@ func build_cost(k):
 func improve(k):
 	if k<0 or k>=FAC.size() or camp==HOME or player.distance_to(camp)>=2.2: return
 	var f = forts[camp]
-	if level(k)>=3 or parts<build_cost(k) or space_full(f,k): return
+	if level(k)>=3 or build_parts()<build_cost(k) or space_full(f,k): return
 	var rank = level(k)+1
 	var site = anchor_at(camp,k)
 	# Refuse occupied construction sites. Never bury the player or a vehicle.
@@ -3026,7 +3052,7 @@ func improve(k):
 		notice = "ย้ายตัวละครหรือรถออกจากพื้นที่ก่อสร้างก่อน"
 		notice_time = 3
 		return
-	parts -= build_cost(k)
+	parts -= build_cost(k)-withdraw("Parts",build_cost(k))
 	skills.award(self,4,3)
 	f.levels[k] = rank
 	model(camp,k)
@@ -3257,8 +3283,8 @@ func draw_fort():
 	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("070d1399"))
 	hud.draw_rect(Rect2(p-Vector2(555,310),Vector2(1110,620)),Color("111e23fa"))
 	label_at(p+Vector2(-516,-260),shelters[camp]+"  /  "+f.size+" • วันที่ %d"%survival.day,25,gold)
-	label_at(p+Vector2(-516,-224),"ห้อง %d/%d   •   พื้นที่ %d/%d   •   อะไหล่ %d"%[built(f,false).size(),f.slots,built(f,true).size(),f.plots,parts],20,mint)
-	label_at(p+Vector2(-516,-191),"นอน %d/%d   •   รักษา %d/%d   •   ยา %d"%[used(6),level(6),used(0),level(0),medicine()],18,mint)
+	label_at(p+Vector2(-516,-224),"ห้อง %d/%d   •   พื้นที่ %d/%d   •   อะไหล่ %d"%[built(f,false).size(),f.slots,built(f,true).size(),f.plots,build_parts()],20,mint)
+	label_at(p+Vector2(-516,-191),"นอน %d/%d   •   รักษา %d/%d   •   ยา %d"%[used(6),level(6),used(0),level(0),stash.get("Medkit",0)],18,mint)
 	var scale_map = 107.0/f.r
 	var mid = p+Vector2(-308,-51)
 	var outline = PackedVector2Array()
@@ -3287,7 +3313,7 @@ func draw_fort():
 		label_at(v,"%d   %s  •  %s"%[k+1,FAC[k],detail],19,mint if n else Color.WHITE)
 		label_at(v+Vector2(28,22),EFFECT[k]+("   /   โบนัส" if f.bonus==k else ""),16,Color("adc4ba"))
 		var action = "เต็มระดับ" if n==3 else ("ห้องเต็ม" if k<6 else "พื้นที่เต็ม") if full else ("เพิ่มเตียง" if n and k in [0,6] else "อัปเกรด" if n else "สร้าง")+" / %d อะไหล่"%cost
-		label_at(v+Vector2(398,11),action,18,gold if n<3 and parts>=cost and not full else Color("acb4b4"))
+		label_at(v+Vector2(398,11),action,18,gold if n<3 and build_parts()>=cost and not full else Color("acb4b4"))
 	label_at(p+Vector2(-511,93),"เสบียงรอบถัดไปใน %d วินาที"%ceili(90-supply_time),17,mint)
 	if level(5)>0:
 		chip(fort_rect(11),"[F]  ค้นหาผู้รอดชีวิต   %d ม."%int(scan_radius()) if radio_delay<=0 else "รอสัญญาณ   %d วินาที"%ceili(radio_delay))
@@ -3644,6 +3670,7 @@ func init_member(g,id):
 			node.set_meta("original",node.transform)
 
 func talk_button():
+	if squad.present(self): return Rect2(hud.size.x*.5-162,hud.size.y-214,324,58)
 	return Rect2(hud.size/2+Vector2(-162,160),Vector2(324,66))
 
 func near_people():
@@ -3798,6 +3825,7 @@ func end_shift(g):
 				part.queue_free()
 		g.fixture = null
 	g.active = false
+	g.life.fed = false
 	g.life.job = -1
 	g.life.time = 0.0
 	g.route = PackedVector2Array()
@@ -3819,14 +3847,14 @@ func needs_care(g):
 	return g.life.get("infected",false) or g.hp<84
 
 func can_treat(g):
-	return available_job(0) and (not g.life.get("infected",false) or g.life.get("dosed",false) or medicine()>0)
+	return available_job(0) and (not g.life.get("infected",false) or g.life.get("dosed",false) or stash.get("Medkit",0)>0)
 
 func choose_job(g):
 	var s = g.life
 	if needs_care(g) and can_treat(g): return 0
 	if s.energy<28 and available_job(6): return 6
-	if s.food<34: return 7
-	if s.preference in [7,8] or (s.preference>0 and available_job(s.preference)): return s.preference
+	if s.food<34 and stash.get("Food",0)>0: return 7
+	if s.preference==8 or (s.preference==7 and s.food<95 and stash.get("Food",0)>0) or (s.preference in range(1,7) and available_job(s.preference)): return s.preference
 	if s.preference==0 and g.hp<skills.max_hp(self,g) and can_treat(g): return 0
 	for offset in 5:
 		var k = 1+posmod(s.cursor-1+offset,5)
@@ -3893,7 +3921,7 @@ func routine(g,dt):
 	var s = g.life
 	if s.job>0 and needs_care(g) and can_treat(g) and survival.inside(self,g.p):
 		end_shift(g)
-	if s.job==0 and (level(0)==0 or (s.get("infected",false) and not s.get("dosed",false) and medicine()==0)): end_shift(g)
+	if s.job==0 and (level(0)==0 or (s.get("infected",false) and not s.get("dosed",false) and stash.get("Medkit",0)==0)): end_shift(g)
 	if s.job==6 and level(6)==0: end_shift(g)
 	if s.job<0:
 		if g.p.distance_to(camp)>17 and (g.id>=4 or g.goal==camp or s.preference>=0 or g.hp<84 or s.energy<=30):
@@ -3912,10 +3940,15 @@ func routine(g,dt):
 	if not g.active:
 		if not walk_to_duty(g,dt): return true
 		if s.job==0 and s.get("infected",false) and not s.get("dosed",false):
-			if not dose():
+			if withdraw("Medkit",1)==0:
 				end_shift(g)
 				return true
 			s.dosed = true
+		if s.job==7 and not s.get("fed",false):
+			if withdraw("Food",1)==0:
+				end_shift(g)
+				return true
+			s.fed = true
 		g.active = true
 		g.p = s.target
 		g.body.position = pos(g.p)
@@ -3942,10 +3975,10 @@ func routine(g,dt):
 			skills.award(self,4,4 if k==skills.JOB_OUTPUT[g.bio.job] else 2,g)
 			var amount = 1+int(rank_of(s.work)>=3)+int(g.bio.perk==6)
 			match k:
-				1: meals += amount
-				2: parts += amount
+				1: store_supply("Food",amount)
+				2: store_supply("Parts",amount)
 				3: make_ammo(amount)
-				4: parts += amount
+				4: store_supply("Parts",amount)
 				5: radio_delay = maxf(0.,radio_delay-amount*6.)
 			if k!=5 and player.distance_to(camp)<16:
 				notice = thai(g.title)+" • "+EFFECT[k]+" +"+str(amount*(15 if k==3 else 1))
@@ -3953,6 +3986,7 @@ func routine(g,dt):
 		elif k==0:
 			s.infected = false
 			s.dosed = false
+		if k==7: s.fed = false
 		if k==s.preference and k in [6,7,8]: s.preference = -1
 		end_shift(g)
 	return true
@@ -4129,7 +4163,7 @@ func draw_team():
 		hud.draw_rect(row,Color("1b3135" if g.id%2==0 else "16292f"))
 		tailor.cast.picture(hud,g.bio.face,Rect2(a+Vector2(2,-31),Vector2(48,48)))
 		label_at(a+Vector2(54,-10),str(i+1)+"  "+g.title+"   •   "+ROLES[g.id],17,Color.WHITE)
-		label_at(a+Vector2(54,12),("ติดเชื้อ • "+("กำลังรักษา" if g.life.get("dosed",false) else "รอเตียง" if medicine() else "ขาดยา")) if s.get("infected",false) else TRAITS[g.bio.perk].split(" • ")[0],15,Color.SALMON if s.get("infected",false) else gold)
+		label_at(a+Vector2(54,12),("ติดเชื้อ • "+("กำลังรักษา" if g.life.get("dosed",false) else "รอเตียง" if stash.get("Medkit",0)>0 else "ขาดยา")) if s.get("infected",false) else TRAITS[g.bio.perk].split(" • ")[0],15,Color.SALMON if s.get("infected",false) else gold)
 		for j in 4:
 			var val = [g.hp,s.energy,s.food,s.mood][j]
 			var pt = a+Vector2(coords[1+j],-5)
@@ -4144,8 +4178,10 @@ func draw_team():
 		if g.order!="base": label = {"follow":"ติดตาม","wait":"รอที่นี่","scout":"หาเสบียง"}.get(g.order,"อิสระ")
 		if g.in_car: label_at(a+Vector2(917,0),"กำลังเดินทาง",17,gold)
 		else: chip(Rect2(row.position+Vector2(906,3),Vector2(194,48)),"หาเสบียง [F%d]"%(i+1))
-		if g.order=="base": label_at(a+Vector2(695,16),label,13,gold)
-	label_at(p+Vector2(-540,308),"แตะแถวหรือกดเลขเพื่อเปลี่ยนงานในฐาน   •   แตะหาเสบียงเพื่อเลือกของและวิธีเดินทาง",17,pale)
+		if g.order=="follow": label = squad.TITLES[squad.stance]
+		if g.order in ["base","follow","wait"]: label_at(a+Vector2(695,16),label+" • %d นัด"%g.ammo,14,gold)
+	label_at(p+Vector2(-540,308),"คลังทีม   •   กระสุน %d   •   ยา %d   •   อาหาร %d   •   อะไหล่ %d"%[stored_ammo(),stash.get("Medkit",0),stash.get("Food",0),stash.get("Parts",0)],17,mint)
+	label_at(p+Vector2(106,308),"แตะแถวเพื่อเปลี่ยนงาน  •  แตะหาเสบียงเพื่อส่งทีม",16,pale)
 	if expedition.selected!=null: expedition.draw(self)
 
 # Reach, damage, cycle in seconds, stamina, sweep half-angle, display name, knockback.

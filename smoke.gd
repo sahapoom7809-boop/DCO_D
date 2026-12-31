@@ -450,7 +450,10 @@ func test():
 	ai.improve(6)
 	assert(ai.level(6)==1)
 	ai.production(90)
-	assert(ai.parts==41)
+	assert(ai.parts==36 and ai.stash.Parts==5 and ai.build_parts()==41)
+	assert(ai.stash.Food>0 and ai.stash.Medkit>0)
+	ai.take(-1)
+	assert(ai.parts==41 and ai.stash.is_empty())
 	finger.position = ai.fort_rect(9).get_center()
 	ai._input(finger)
 	assert(not ai.managing and ai.energy==ai.skills.max_energy(ai) and ai.energy>100)
@@ -514,9 +517,9 @@ func test():
 	assert(farmer.active and farmer.life.job==1 and farmer.p.distance_to(farmer.life.focus)<2.5)
 	assert(patient.active and patient.life.job==0 and patient.hp>56)
 	assert(tired.active and tired.life.job==6 and tired.life.energy>17)
-	var start_food = village.meals
+	var start_food = village.stash.get("Food",0)
 	for i in 375: village.defend(.05)
-	assert(village.meals>start_food and farmer.life.work>0)
+	assert(village.stash.get("Food",0)>start_food and farmer.life.work>0)
 	for k in [2,3,4,5,7,8]:
 		for member in village.guards:
 			village.end_shift(member)
@@ -927,13 +930,13 @@ func test():
 			trip.energy = 0
 			trip.xp[4] = 0
 			record[facility] = 0
-			var inventory = [trip.meals,trip.kits,trip.parts,trip.reserve[1],trip.energy]
+			var inventory = [trip.stash.get("Food",0),trip.stash.get("Medkit",0),trip.stash.get("Parts",0),trip.stash.get("Rifle rounds",0),trip.energy]
 			group.output_bonus(trip)
-			assert(inventory==[trip.meals,trip.kits,trip.parts,trip.reserve[1],trip.energy])
+			assert(inventory==[trip.stash.get("Food",0),trip.stash.get("Medkit",0),trip.stash.get("Parts",0),trip.stash.get("Rifle rounds",0),trip.energy])
 			record[facility] = 1
 			group.output_bonus(trip)
 			var item = ["Food","Medkit","Parts","Rifle rounds","Recovery"].find(option[2])
-			assert([trip.meals,trip.kits,trip.parts,trip.reserve[1],trip.energy][item]>inventory[item])
+			assert([trip.stash.get("Food",0),trip.stash.get("Medkit",0),trip.stash.get("Parts",0),trip.stash.get("Rifle rounds",0),trip.energy][item]>inventory[item])
 			record[facility] = previous
 	print("Mastery attacks and facility requirements of all twelve trade paths passed")
 	city_test(g)

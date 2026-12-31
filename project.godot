@@ -4,7 +4,7 @@ config/quit_on_go_back=false
 config/name="Last Frontier"
 config/description="Last Frontier • เอาชีวิตรอดรายวัน"
 config/icon="res://beacon.svg"
-config/version="0.24.0"
+config/version="0.25.0"
 run/main_scene="res://main.tscn"
 [display]
 window/size/viewport_width=1280

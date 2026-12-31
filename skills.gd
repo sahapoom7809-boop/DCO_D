@@ -120,11 +120,11 @@ func output_bonus(w,g=null):
 		if rank>=3:
 			var extra = 1+int(rank==7)
 			match job:
-				1: w.meals += extra
-				2: w.parts += extra
+				1: w.store_supply("Food",extra)
+				2: w.store_supply("Parts",extra)
 				3: w.make_ammo(extra)
-				4: w.parts += extra
-				0: w.kits += extra
+				4: w.store_supply("Parts",extra)
+				0: w.store_supply("Medkit",extra)
 				5: w.radio_delay = maxf(0.,w.radio_delay-6.*extra)
 	var id = paths_of(g)[4]
 	if id==0: return
@@ -132,10 +132,10 @@ func output_bonus(w,g=null):
 	if w.level(trade[1])==0: return
 	var amount = 1+int(strength(4,g)>=4)+int(strength(4,g)==8)
 	match trade[2]:
-		"Food": w.meals += amount
-		"Parts": w.parts += amount
-		"Medkit": w.kits += amount
-		"Rifle rounds": w.reserve[1] += 4*amount
+		"Food": w.store_supply("Food",amount)
+		"Parts": w.store_supply("Parts",amount)
+		"Medkit": w.store_supply("Medkit",amount)
+		"Rifle rounds": w.store_supply("Rifle rounds",4*amount)
 		"Recovery":
 			w.energy = minf(max_energy(w),w.energy+15*amount)
 			for person in w.members():

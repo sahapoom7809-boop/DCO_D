@@ -76,19 +76,20 @@ func test():
 		g.hp = 48
 		g.life.energy = 80.
 		w.give_order(g,"base")
-	w.kits = 0
+	w.kits = 2
+	w.stash.clear()
 	b.life.infected = true
 	assert(w.choose_job(b)!=0)
 	w.begin_shift(a,0)
-	w.kits = 1
-	assert(w.choose_job(b) not in [0,6] and w.kits==1)
+	w.store_supply("Medkit",1)
+	assert(w.choose_job(b) not in [0,6] and w.stash.Medkit==1)
 	w.improve(0)
 	assert(w.choose_job(b)==0 and w.level(0)==2)
 	w.begin_shift(b,0)
-	assert(w.kits==1 and not w.available_job(0))
+	assert(w.stash.Medkit==1 and not w.available_job(0))
 	b.p = b.life.target
 	w.routine(b,.05)
-	assert(b.active and w.kits==0 and b.life.dosed)
+	assert(b.active and w.kits==2 and not w.stash.has("Medkit") and b.life.dosed)
 	w.routine(b,14.)
 	assert(not b.life.infected and not b.life.dosed)
 	w.end_shift(a)
@@ -118,10 +119,10 @@ func test():
 	w.truck.rotation.y = 0.
 	w.truck.position = w.pos(w.car_pos)
 	w.refresh_vehicle()
-	var start = w.meals
-	var ammo = w.reserve[0]+w.reserve[1]+w.stock.counts.Shells
+	var start = w.stash.get("Food",0)
+	var ammo = w.stored_ammo()+w.stash.get("Shells",0)
 	var rounds = w.expedition.gather(w,{"kind":0,"car":null,"start":w.camp})
-	assert(rounds==12 and w.reserve[0]+w.reserve[1]+w.stock.counts.Shells==ammo+12)
+	assert(rounds==12 and w.stored_ammo()+w.stash.get("Shells",0)==ammo+12)
 	var touch = InputEventScreenTouch.new()
 	touch.pressed = true
 	w.team_open = true
@@ -167,9 +168,9 @@ func test():
 	assert(copy.survival.day==5 and copy.survival.raid_time>0 and copy.enemies.size()==w.enemies.size())
 	assert(copy.fort_save()==w.fort_save() and not copy.truck.visible)
 	copy.defend(25.)
-	assert(copy.truck.visible and not copy.guards[4].in_car and copy.meals==start+9)
+	assert(copy.truck.visible and not copy.guards[4].in_car and copy.stash.Food==start+9 and copy.meals==w.meals)
 	copy.defend(12.)
-	assert(copy.kits==1 and not copy.guards[5].in_car)
+	assert(copy.stash.Medkit==1 and copy.kits==2 and not copy.guards[5].in_car)
 	copy.survival.advance(copy,31.)
 	assert(copy.enemies.is_empty() and copy.survival.day==6)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(w.slot))

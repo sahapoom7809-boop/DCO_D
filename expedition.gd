@@ -72,11 +72,7 @@ func gather(w,trip):
 			if amount<=0: continue
 			box.items[key] -= amount
 			if box.items[key]<=0: box.items.erase(key)
-			match key:
-				"Food": w.meals += amount
-				"Medkit": w.kits += amount
-				"Shells": w.stock.counts.Shells += amount
-				_: w.reserve[int(key=="Rifle rounds")] += amount
+			w.store_supply(key,amount)
 			total += amount
 			remaining -= amount
 			if remaining==0: return total

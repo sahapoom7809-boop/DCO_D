@@ -55,6 +55,8 @@ func valid(s):
 		if not list(g,17) or not point(g[0]) or not point(g[7]) or not g[6] is Dictionary: return false
 		if not g[6].has_all(["energy","food","mood","job","branches","mastery","run","sense","fight","work","shots"]): return false
 		if not list(g[6].branches,5) or not list(g[6].mastery,5): return false
+		for flag in ["ration","bandage","fed"]:
+			if not g[6].get(flag,false) is bool: return false
 		if g[6].job not in range(-1,9) or g[6].get("bed",0) not in range(3): return false
 		if not g[6].get("infected",false) is bool or not g[6].get("dosed",false) is bool: return false
 		if g[6].has("trip")!=(g[9]=="expedition"): return false
@@ -144,6 +146,7 @@ func handle(w,e):
 
 func city_data(d,cars):
 	if not d is Dictionary or not d.has_all(["groups","portals"]) or not list(d.groups,4): return false
+	if d.get("stance",1) not in [0,1,2]: return false
 	if d.has("survival"):
 		var v = d.survival
 		if not v is Dictionary or not v.has_all(["day","last","raid","infected"]): return false
