@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>Last Frontier | Test Dashboard</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Noto Sans Thai",sans-serif;color:#e8edf5;background:#101827;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0}main{max-width:880px;margin:auto;padding:28px 18px 60px}
+small,.muted{color:#aab7cb}.eyebrow{letter-spacing:.12em;text-transform:uppercase;color:#8cbcff;font-weight:700}
+h1{font-size:clamp(2rem,6vw,3.2rem);margin:12px 0 8px}h2{font-size:1.15rem;margin:0 0 16px}
+.card{background:#1a2639;border:1px solid #34445c;border-radius:16px;padding:22px;margin-top:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.metric{background:#142033;border-radius:12px;padding:16px}.metric strong{display:block;font-size:1.1rem;margin-top:8px;overflow-wrap:anywhere}
+.pill{display:inline-block;padding:6px 11px;border-radius:99px;background:#34445c}
+.good{background:#194f3e;color:#9cf4c4}.bad{background:#5c2832;color:#ffb8c2}.wait{background:#55471e;color:#ffe5a3}
+a{color:#9dcaff}a.button{display:inline-block;text-decoration:none;border:1px solid #6386b3;border-radius:10px;padding:11px 14px;margin:8px 10px 0 0}
+ul{padding-left:20px}li{margin:12px 0;overflow-wrap:anywhere}
+footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
+</style>
+</head>
+<body><main>
+<div class="eyebrow">Godot · Android · GitHub Actions</div>
+<h1>Last Frontier</h1>
+<p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
+<div class="card">
+<h2>การทำงานล่าสุด</h2>
+<p><span id="status" class="pill">กำลังตรวจสอบ…</span></p>
+<div class="grid">
+<div class="metric"><small>Workflow</small><strong id="workflow">Android debug APK</strong></div>
+<div class="metric"><small>Branch</small><strong id="branch">—</strong></div>
+<div class="metric"><small>เริ่มทำงาน</small><strong id="started">—</strong></div>
+<div class="metric"><small>Commit</small><strong id="commit">—</strong></div>
+</div>
+<p id="detail" class="muted" aria-live="polite">กำลังดึงข้อมูลจาก GitHub…</p>
+<a class="button" id="runLink" href="https://github.com/sahapoom7809-boop/DCO_D/actions/workflows/android.yml" target="_blank" rel="noopener noreferrer">เปิดผลการทดสอบ</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/actions" target="_blank" rel="noopener noreferrer">ดู GitHub Actions ทั้งหมด</a>
+</div>
+<div class="card"><h2>ไฟล์ APK และภาพเกม</h2>
+<p class="muted">ไฟล์ Artifacts ดาวน์โหลดได้จากหน้าการทำงานของ GitHub Actions โดยอาจต้องเข้าสู่ระบบ GitHub และไฟล์อาจหมดอายุตามนโยบายการเก็บรักษา</p>
+<ul id="artifacts"><li>รอตรวจสอบผล Build ล่าสุด…</li></ul>
+</div>
+<div class="card"><h2>ขอบเขตการทดสอบ</h2>
+<p>Workflow ปัจจุบันรัน smoke test ด้วย Godot, ส่งออก Android debug APK, ตรวจสอบลายเซ็น APK และจับภาพหน้าจอเกม การผ่าน Workflow ไม่ได้ยืนยันว่าเกมทุกระบบผ่านการทดสอบบนโทรศัพท์จริง</p>
+<p class="muted">แดชบอร์ดนี้แสดงผลจาก GitHub โดยตรง ไม่ได้รันทดสอบเกมบน Render</p>
+</div>
+<footer>ข้อมูลจาก GitHub API · รีเฟรชหน้านี้เพื่อดูผลล่าสุด · Repository: sahapoom7809-boop/DCO_D</footer>
+</main>
+<script>
+(async function(){
+const repo='sahapoom7809-boop/DCO_D', base='https://api.github.com/repos/'+repo;
+const el=id=>document.getElementById(id);
+const get=async url=>{const res=await fetch(url,{headers:{Accept:'application/vnd.github+json'}});if(!res.ok)throw Error('GitHub API HTTP '+res.status);return res.json()};
+try{
+const data=await get(base+'/actions/workflows/android.yml/runs?per_page=10');
+const run=(data.workflow_runs||[]).find(r=>r.head_branch==='main')||(data.workflow_runs||[])[0];
+if(!run){el('status').textContent='ยังไม่มีประวัติการรัน';el('detail').textContent='เปิด GitHub Actions เพื่อเริ่มทดสอบ';el('artifacts').innerHTML='<li>ยังไม่มีไฟล์</li>';return}
+el('branch').textContent=run.head_branch||'—';
+el('started').textContent=run.created_at?new Date(run.created_at).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'}):'—';
+el('commit').textContent=(run.head_sha||'').slice(0,8)||'—';
+el('runLink').href=run.html_url;
+const done=run.status==='completed', ok=done&&run.conclusion==='success';
+el('status').textContent=!done?'กำลังทำงาน':ok?'ผ่าน':'ไม่ผ่าน / '+(run.conclusion||'ไม่ทราบผล');
+el('status').className='pill '+(!done?'wait':ok?'good':'bad');
+el('detail').textContent='Run #'+run.run_number+' · '+(run.event||'unknown')+' · '+(run.display_title||'');
+const artifacts=await get(base+'/actions/runs/'+run.id+'/artifacts?per_page=100');
+const list=(artifacts.artifacts||[]).filter(a=>!a.expired);
+el('artifacts').replaceChildren();
+if(!list.length){const li=document.createElement('li');li.textContent='ไม่มี Artifacts ที่ยังดาวน์โหลดได้สำหรับการรันนี้';el('artifacts').append(li)}
+for(const a of list){const li=document.createElement('li'),link=document.createElement('a');link.href=run.html_url+'#artifacts';link.target='_blank';link.rel='noopener noreferrer';link.textContent=a.name;li.append(link,document.createTextNode(' · '+(a.size_in_bytes/1048576).toFixed(1)+' MB'));el('artifacts').append(li)}
+}catch(err){el('status').textContent='โหลดข้อมูลไม่ได้';el('status').className='pill bad';el('detail').textContent='GitHub API อาจจำกัดคำขอชั่วคราว: '+err.message;el('artifacts').textContent='เปิด GitHub Actions ผ่านลิงก์ด้านบนเพื่อดูผลโดยตรง'}
+})();
+</script></body></html>
