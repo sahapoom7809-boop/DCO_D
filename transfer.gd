@@ -37,25 +37,45 @@ func valid(s):
 	if not s[12] is Array or not s[13] is Array or not s[19] is Dictionary: return false
 	if not s[14] is Array or s[14].size()>128: return false
 	for e in s[14]:
-		if not list(e,2) or not point(e[0]): return false
+		if not (list(e,2) or list(e,4)) or not point(e[0]): return false
+		if e.size()==4:
+			if not (list(e[2],0) or list(e[2],2)) or not e[3] is float: return false
+			for p in e[2]:
+				if not point(p): return false
 	var t = s[17]
 	if not list(t,10) or not list(t[0],2) or not list(t[1],2) or not point(t[2]): return false
 	if not list(t[9],3) or not t[9][0] in range(4) or not t[9][2] is Array or t[9][2].size()>80: return false
 	for car in t[9][2]:
 		if not list(car,4) or car[0] not in range(4) or not point(car[1]): return false
 	if not list(s[18],7): return false
+	var cars = []
+	var parked = t[9][2].map(func(row):return row[1])
+	if not t[3]: parked.append(t[2])
 	for g in s[18]:
 		if not list(g,17) or not point(g[0]) or not point(g[7]) or not g[6] is Dictionary: return false
 		if not g[6].has_all(["energy","food","mood","job","branches","mastery","run","sense","fight","work","shots"]): return false
 		if not list(g[6].branches,5) or not list(g[6].mastery,5): return false
+		if g[6].job not in range(-1,9) or g[6].get("bed",0) not in range(3): return false
+		if not g[6].get("infected",false) is bool or not g[6].get("dosed",false) is bool: return false
+		if g[6].has("trip")!=(g[9]=="expedition"): return false
+		if g[6].has("trip"):
+			var trip = g[6].trip
+			if not trip is Dictionary or not trip.has_all(["kind","time","start","car"]): return false
+			if not g[8] or not g[15] or trip.kind not in range(3) or not point(trip.start): return false
+			if not trip.time is float or not is_finite(trip.time) or trip.time<0. or trip.time>36.: return false
+			if trip.car!=null:
+				if not point(trip.car) or trip.car in cars or trip.car not in parked: return false
+				cars.append(trip.car)
 	if not s[22] is Dictionary or s[22].size()!=6: return false
 	if s[20]!=Vector2(0,10) and not s[22].has(s[20]): return false
 	var i = 0
 	for p in s[22]:
 		var f = s[22][p]
-		if not point(p) or not list(f,2) or not f[1] is Dictionary or f[1].size()>[3,4,6,6,3,4][i]: return false
+		if not point(p) or not list(f,2) or not f[1] is Dictionary: return false
+		var rooms = f[1].keys().filter(func(k):return k in range(6)).size()
+		if rooms>[3,4,6,6,3,4][i] or f[1].size()-rooms>[1,2,3,3,1,2][i]: return false
 		for k in f[1]:
-			if k not in range(6) or f[1][k] not in [1,2,3]: return false
+			if k not in range(9) or f[1][k] not in [1,2,3]: return false
 		i += 1
 	var bag = s[24]
 	if not (list(bag,23) or list(bag,24)) or not bag[0] is Dictionary or not bag[1] is Array or not list(bag[2],28) or not bag[3] is Dictionary: return false
@@ -124,6 +144,11 @@ func handle(w,e):
 
 func city_data(d,cars):
 	if not d is Dictionary or not d.has_all(["groups","portals"]) or not list(d.groups,4): return false
+	if d.has("survival"):
+		var v = d.survival
+		if not v is Dictionary or not v.has_all(["day","last","raid","infected"]): return false
+		if not v.day is int or v.day<1 or not v.last is int or v.last<0 or v.last>v.day: return false
+		if not v.infected is bool or not v.raid is float or not is_finite(v.raid) or v.raid<0. or v.raid>30.: return false
 	if not d.portals is Array or d.portals.size()>256: return false
 	for pt in d.portals:
 		if not point(pt): return false

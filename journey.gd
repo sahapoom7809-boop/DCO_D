@@ -163,7 +163,7 @@ func dossier(w):
 				w.tailor.cast.picture(ui,bio.face,Rect2(p+Vector2(-390,-125),Vector2(188,188)))
 				x = -169
 			text(w,p+Vector2(x,-62),name_tag,38)
-			text(w,p+Vector2(x,-9),"เวลา %02d:%02d   •   ชีวิต %d   •   สมาชิก %d คน"%[int(saved[9]/10),int(saved[9]*6)%60,int(saved[2]),1+saved[18].filter(func(g):return g.size()>8 and g[8]).size()],22,MINT)
+			text(w,p+Vector2(x,-9),"วันที่ %d • %02d:%02d • ชีวิต %d • ทีม %d คน"%[data[23].get("survival",{}).get("day",1) if data.size()>23 else 1,int(saved[9]/10),int(saved[9]*6)%60,int(saved[2]),1+saved[18].filter(func(g):return g.size()>8 and g[8]).size()],22,MINT)
 			text(w,p+Vector2(x,38),"ยังไม่มีฐานที่มั่น" if saved[20]==w.HOME else "ตั้งฐานที่มั่นแล้ว",20,SLATE)
 			action(w,0,"เล่นต่อ  [Enter]",true)
 			action(w,1,"เริ่มเกมใหม่  [N]",false)
@@ -171,7 +171,7 @@ func dossier(w):
 	var bio = candidates[0]
 	text(w,p+Vector2(-548,-280),"LAST FRONTIER     /     ผู้รอดชีวิต     %03d"%rolls,20,AMBER)
 	if replace_save: w.chip(back_rect(w),"กลับหน้าแรก")
-	text(w,p+Vector2(-548,-212),"ใครจะออกเดินทาง?",40)
+	text(w,p+Vector2(-548,-212),"เอาชีวิตรอด • วันที่ 1",40)
 	text(w,p+Vector2(0,-211),"เริ่มคนเดียว   •   มือเปล่า   •   สุ่มจุดเกิด",21,SLATE,548,HORIZONTAL_ALIGNMENT_RIGHT)
 	var a = p+Vector2(-548,-180)
 	ui.draw_rect(Rect2(a,Vector2(1096,361)),Color("102124"))
@@ -183,7 +183,7 @@ func dossier(w):
 	text(w,a+Vector2(0,51),VOCATIONS[bio.perk],21,AMBER,496,HORIZONTAL_ALIGNMENT_RIGHT)
 	text(w,a+Vector2(0,89),"%d ซม.   •   "%roundi(177*bio.height)+w.tailor.cast.FRAME[bio.face]+"   •   "+w.skills.disposition(bio),18,SLATE)
 	ui.draw_line(a+Vector2(0,109),a+Vector2(496,109),Color("405455"))
-	var lines = story(bio)
+	var lines = ["ค้นบ้านและตั้งฐาน • ของในบ้านเติมใหม่ทุกวัน","คืนแรกปลอดการบุก ฝูงซอมบี้จะแกร่งขึ้นทุกวัน","สร้างเตียงและส่งสมาชิกออกหาเสบียงที่เมนูชุมชน"]
 	for j in 3:
 		var size = 20
 		while size>15 and w.ui_font.get_string_size(lines[j],HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>501: size -= 1
@@ -347,6 +347,10 @@ func answer(w,i):
 		line = w.skills.profession(g.bio)+"   •   "+w.skills.disposition(g.bio)
 		topic = "ยิง %d   •   ไหวพริบ %d   •   อึด %d   •   ประชิด %d   •   งาน %d"%[w.rank_of(g.life.shots),w.rank_of(g.life.sense),w.rank_of(g.life.run),w.rank_of(g.life.fight),w.rank_of(g.life.work)]
 	elif g.joined:
+		if i==2 and w.camp!=w.HOME:
+			close(w)
+			w.expedition.open(w,g)
+			return
 		if i==3 and w.camp==w.HOME:
 			line = "เรายังไม่มีที่มั่น"
 			topic = "ซ่อมประตูแล้วไปยึดฐานที่ธงก่อน"

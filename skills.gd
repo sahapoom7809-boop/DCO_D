@@ -18,12 +18,12 @@ const PATHS = [
 # Each professional path needs a working facility. [name, facility, output]
 const TRADES = [
 	[["พืชอาหาร",1,"Food"],["สมุนไพร",1,"Medkit"]],
-	[["งานกลึง",4,"Parts"],["ช่างอาวุธ",2,"Rifle rounds"]],
+	[["งานกลึง",4,"Parts"],["ช่างอาวุธ",3,"Rifle rounds"]],
 	[["เวชปฏิบัติ",0,"Medkit"],["เวชฟื้นฟู",0,"Recovery"]],
 	[["เคมีดินปืน",3,"Rifle rounds"],["เภสัชกรรม",0,"Medkit"]],
 	[["ประสานเสบียง",5,"Food"],["เครือข่ายช่าง",5,"Parts"]],
 	[["ถนอมอาหาร",1,"Food"],["อาหารฟื้นกำลัง",1,"Recovery"]]]
-const FACILITIES = ["เต็นท์พยาบาล","แปลงผัก","โรงช่าง","คลังอาวุธ","ลานรีไซเคิล","เสาวิทยุ"]
+const FACILITIES = ["ห้องพยาบาล","แปลงผัก","โรงช่าง","โรงผลิตกระสุน","ลานรีไซเคิล","เสาวิทยุ"]
 const GOLD = Color("ffce83")
 const MINT = Color("93d7c4")
 const MUTED = Color("a9bdbe")
@@ -121,8 +121,8 @@ func output_bonus(w,g=null):
 			var extra = 1+int(rank==7)
 			match job:
 				1: w.meals += extra
-				2: w.reserve[0] += 3*extra
-				3: w.reserve[1] += 2*extra
+				2: w.parts += extra
+				3: w.make_ammo(extra)
 				4: w.parts += extra
 				0: w.kits += extra
 				5: w.radio_delay = maxf(0.,w.radio_delay-6.*extra)
@@ -316,7 +316,7 @@ func follow_through(w,g,primary,origin,ranged):
 		if ranged:
 			if delta.dot(dir)<=0 or delta.length()>3. or absf(delta.cross(dir))>.34: continue
 		elif delta.length()>1.6 or origin.distance_to(enemy.p)>2.4: continue
-		if not w.clear_line(primary.p,enemy.p) or not w.clear_line(origin,enemy.p): continue
+		if not w.clear_line(primary.p,enemy.p) or not (w.shot_line(origin,enemy.p) if ranged else w.clear_line(origin,enemy.p)): continue
 		enemy.stagger = maxf(enemy.get("stagger",0.),.75)
 		if ranged:
 			enemy.hp -= 1
