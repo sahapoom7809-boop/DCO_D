@@ -46,6 +46,7 @@ func pass_on(w):
 	w.skills.branches = next.life.branches.duplicate()
 	w.skills.mastery = next.life.mastery.duplicate()
 	w.hp = clampi(int(next.hp),1,w.skills.max_hp(w))
+	w.survival.infected = next.life.get("infected",false)
 	w.food = next.life.food
 	w.energy = next.life.energy
 	retire(w,next)

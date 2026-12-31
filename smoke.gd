@@ -125,7 +125,7 @@ func test():
 		assert(game.clear_at(room+Vector2(0,3)))
 		assert(not game.clear_at(room+Vector2(1,3)))
 		assert(not game.clear_line(room+Vector2(1,1),room+Vector2(1,4)))
-	for destination in game.CELL_ROOMS+[game.HOME]:
+	for destination in game.SUPPLY_ROOMS+[game.HOME]:
 		var goal = destination if destination==game.HOME else destination+Vector2(0,-1)
 		var route = game.nav.get_point_path(Vector2i(game.player.round()),Vector2i(goal))
 		game._input(finger)
@@ -136,7 +136,7 @@ func test():
 				game._physics_process(1.0/60)
 		if destination!=game.HOME:
 			assert(game.current_room==destination and not game.roofs[destination].visible)
-			assert(game.nearby_action()=="SEARCH POWER BANK")
+			assert(game.nearby_action()=="SEARCH DRAWERS")
 			game.fingers.clear()
 			game.interact()
 			game.advance_search(.5)
@@ -146,10 +146,10 @@ func test():
 			game.take(0)
 			assert(game.opened!=null and game.caches[game.opened].items.size()==1)
 			game.take(-1)
-			assert(not game.boxes.has(destination+Vector2(0,-2)))
+			assert(game.caches[destination+Vector2(0,-2)].items.is_empty())
 	for roof in game.roofs.values(): assert(roof.visible)
-	print(game.result," hp=",game.hp," remaining=",game.boxes.size())
-	assert(game.relay_online and game.result=="")
+	print(game.result," hp=",game.hp," day=",game.survival.day)
+	assert(game.survival.day==1 and game.result=="")
 	# Validate every generated home, including the new cupboards, against a simulated previous save.
 	assert(game.homes.layouts.values().size()==16)
 	var all_items = {}
@@ -396,6 +396,9 @@ func test():
 	# Isolate the road impact so the assertion only covers this collision.
 	for stray in ai.enemies: stray.body.queue_free()
 	ai.enemies.clear()
+	for guard in ai.guards:
+		guard.p = Vector2(0,19+guard.id)
+		guard.body.position = ai.pos(guard.p)
 	ai.spawn(Vector2(10,11))
 	assert(ai.enemies.size()==1 and ai.enemies[0].p==Vector2(10,11))
 	ai.driving = true
@@ -444,9 +447,14 @@ func test():
 	assert(ai.level(4)==1)
 	for k in [4,4,4,2,0,1,3]: ai.improve(k)
 	assert(ai.level(4)==3 and ai.level(3)==0 and ai.parts==38)
+	ai.improve(6)
+	assert(ai.level(6)==1)
 	ai.production(90)
-	assert(ai.parts==42)
-	finger.position = ai.fort_rect(6).get_center()
+	assert(ai.parts==36 and ai.stash.Parts==5 and ai.build_parts()==41)
+	assert(ai.stash.Food>0 and ai.stash.Medkit>0)
+	ai.take(-1)
+	assert(ai.parts==41 and ai.stash.is_empty())
+	finger.position = ai.fort_rect(9).get_center()
 	ai._input(finger)
 	assert(not ai.managing and ai.energy==ai.skills.max_energy(ai) and ai.energy>100)
 	assert(ai.ui_font.has_char(0x0e01))
@@ -462,9 +470,9 @@ func test():
 	finger.position = ai.bag_rect(16).get_center()
 	finger.pressed = false
 	ai._input(finger)
-	assert(ai.stash.Parts==42 and ai.parts==0)
+	assert(ai.stash.Parts==41 and ai.parts==0)
 	ai.drop_slot(16,10)
-	assert(ai.stash.is_empty() and ai.parts==42 and ai.pockets[10]=="Parts")
+	assert(ai.stash.is_empty() and ai.parts==41 and ai.pockets[10]=="Parts")
 	ai.deposit("Parts")
 	ai.toggle_pack()
 	ai.slot = "user://island-test.save"
@@ -475,7 +483,7 @@ func test():
 	reload_game.auto_save = false
 	assert(reload_game.camp==ai.camp and reload_game.flag.visible)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ai.slot))
-	assert(reload_game.protection()==3 and reload_game.stash.Parts==42 and reload_game.pockets[10]=="Parts")
+	assert(reload_game.protection()==3 and reload_game.stash.Parts==41 and reload_game.pockets[10]=="Parts")
 	assert(reload_game.level(4)==3 and reload_game.level(0)==1)
 	for p in ai.shelters: assert(reload_game.clear_at(ai.gate(p)))
 	print("All compounds, repairs, claims, production, touch UI and restore passed")
@@ -492,7 +500,7 @@ func test():
 	village.interact()
 	village.player = site
 	village.interact()
-	for building in [0,1,2,3,4,5]: village.improve(building)
+	for building in [0,1,2,3,4,5,6]: village.improve(building)
 	assert(village.guards.size()==7 and village.members().is_empty())
 	for i in 3:
 		var person = village.guards[4+i]
@@ -505,13 +513,13 @@ func test():
 	var farmer = village.guards[4]
 	var tired = village.guards[5]
 	var patient = village.guards[6]
-	for i in 120: village.defend(.05)
+	for i in 210: village.defend(.05)
 	assert(farmer.active and farmer.life.job==1 and farmer.p.distance_to(farmer.life.focus)<2.5)
 	assert(patient.active and patient.life.job==0 and patient.hp>56)
 	assert(tired.active and tired.life.job==6 and tired.life.energy>17)
-	var start_food = village.meals
+	var start_food = village.stash.get("Food",0)
 	for i in 375: village.defend(.05)
-	assert(village.meals>start_food and farmer.life.work>0)
+	assert(village.stash.get("Food",0)>start_food and farmer.life.work>0)
 	for k in [2,3,4,5,7,8]:
 		for member in village.guards:
 			village.end_shift(member)
@@ -525,7 +533,7 @@ func test():
 			village.defend(.05)
 			if farmer.active: break
 		assert(farmer.active and farmer.life.job==k)
-	village.spawn(farmer.p+Vector2.UP)
+	village.spawn(farmer.p+Vector2.UP,true)
 	village.defend(.05)
 	assert(not farmer.active and farmer.body.get_node("Gun").visible)
 	finger.pressed = true
@@ -922,13 +930,13 @@ func test():
 			trip.energy = 0
 			trip.xp[4] = 0
 			record[facility] = 0
-			var inventory = [trip.meals,trip.kits,trip.parts,trip.reserve[1],trip.energy]
+			var inventory = [trip.stash.get("Food",0),trip.stash.get("Medkit",0),trip.stash.get("Parts",0),trip.stash.get("Rifle rounds",0),trip.energy]
 			group.output_bonus(trip)
-			assert(inventory==[trip.meals,trip.kits,trip.parts,trip.reserve[1],trip.energy])
+			assert(inventory==[trip.stash.get("Food",0),trip.stash.get("Medkit",0),trip.stash.get("Parts",0),trip.stash.get("Rifle rounds",0),trip.energy])
 			record[facility] = 1
 			group.output_bonus(trip)
 			var item = ["Food","Medkit","Parts","Rifle rounds","Recovery"].find(option[2])
-			assert([trip.meals,trip.kits,trip.parts,trip.reserve[1],trip.energy][item]>inventory[item])
+			assert([trip.stash.get("Food",0),trip.stash.get("Medkit",0),trip.stash.get("Parts",0),trip.stash.get("Rifle rounds",0),trip.energy][item]>inventory[item])
 			record[facility] = previous
 	print("Mastery attacks and facility requirements of all twelve trade paths passed")
 	city_test(g)
@@ -1167,7 +1175,7 @@ func stability_21():
 			assert(w.level(i)==3 and w.save_status=="SAVED")
 		w.managing = false
 	w.managing = true
-	touch.position = w.fort_rect(8).get_center()
+	touch.position = w.fort_rect(11).get_center()
 	w._input(touch)
 	assert(not w.managing and w.radio_contact()!=null and w.radio_delay>0)
 	var copy = load("res://main.tscn").instantiate()

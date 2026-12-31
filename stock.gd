@@ -60,7 +60,7 @@ func use(w,k):
 	var max_power = w.skills.max_energy(w)
 	match k:
 		"Bandage":
-			if w.hp>=max_life: return
+			if w.survival.infected or w.hp>=max_life: return
 			w.hp = mini(w.hp+18,max_life)
 		"Water","Coffee":
 			if w.energy>=max_power: return
@@ -139,14 +139,16 @@ func icon(h,k,edge,gold):
 
 # Independent streams make a searched house stay searched across a reload.
 # Roll each cabinet once, then keep a few scarce tools somewhere on the island.
-func ration(w):
+func ration(w,day=1):
 	var sources = {}
 	var found = {}
 	var rng = RandomNumberGenerator.new()
 	for pt in w.caches:
 		var c = w.caches[pt]
-		if c.kind=="POWER BANK": continue
-		rng.seed = w.run_seed*8191+int(pt.x*13)*1709+int(pt.y*13)
+		if c.room in w.SUPPLY_ROOMS and pt==c.room+Vector2(0,-2):
+			c.items = {"Parts":1,"Pistol rounds":4}
+			continue
+		rng.seed = w.run_seed*8191+(day-1)*104729+int(pt.x*13)*1709+int(pt.y*13)
 		var original = c.items
 		for item in original:
 			if not sources.has(item): sources[item] = []
