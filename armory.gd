@@ -64,7 +64,7 @@ func tube(w,t,at,r,h,shade,rot=Vector3(PI/2,0,0)):
 	return obj
 
 func gun(w,t,k):
-	var long = k in ["Shotgun","Rifle"]
+	var long = k in ["Shotgun","Rifle","SMG","DMR"]
 	var wheel = k=="Revolver"
 	var grip = STOCK if wheel or k=="Shotgun" else BLACK
 	profile(t,[[-.047,.073],[.033,.065],[.021,.013],[-.008,-.083],[-.062,-.078],[-.068,-.065],[-.032,.022]],.045,grip)
@@ -77,7 +77,16 @@ func gun(w,t,k):
 		w.block(t,Vector3(0,.041-.041*sin(a),-.054+.045*cos(a)),Vector3(.016,.007,.021),BLUE).rotation.x = -a+PI/2
 	profile(t,[[.032,.052],[.046,.046],[.047,.026],[.058,.017],[.05,.014],[.038,.021]],.012,STEEL)
 	if long:
-		if k=="Rifle":
+		if k=="SMG":
+			w.block(t,Vector3(0,.085,-.09),Vector3(.08,.106,.36),BLUE)
+			w.block(t,Vector3(0,-.05,-.14),Vector3(.05,.23,.062),BLACK)
+			w.block(t,Vector3(0,.076,.175),Vector3(.047,.042,.2),STEEL)
+			w.block(t,Vector3(0,.027,.27),Vector3(.052,.14,.04),BLACK)
+			tube(w,t,Vector3(0,.082,-.322),.021,.175,BLACK)
+		elif k in ["Rifle","DMR"]:
+			if k=="DMR":
+				tube(w,t,Vector3(0,.082,-.713),.023,.21,BLACK)
+				tube(w,t,Vector3(0,.161,-.16),.046,.12,STEEL)
 			profile(t,[[-.068,.117],[.185,.119],[.207,.082],[.177,.037],[.108,.018],[.079,.042],[-.041,.048]],.067,BLUE)
 			profile(t,[[-.068,.1],[-.32,.11],[-.34,.083],[-.338,-.042],[-.268,-.026],[-.204,.034],[-.089,.055]],.061,STOCK)
 			profile(t,[[.092,.05],[.155,.048],[.15,-.042],[.179,-.138],[.114,-.151],[.09,-.059]],.044,BLACK)
@@ -208,7 +217,7 @@ func panel(w,at,key):
 	var i = w.stock.GUNS.find(key)
 	var lines
 	if i>=0:
-		lines = ["ระยะพื้นฐาน   %d ม."%[ [10,14,12,7][i] ],"ความจุ   %d นัด"%w.stock.CAP[i],w.thai(["Pistol rounds","Rifle rounds","Pistol rounds","Shells"][i])]
+		lines = ["ระยะพื้นฐาน   %d ม."%[ [10,14,12,7,9,21][i] ],"ความจุ   %d นัด"%w.stock.CAP[i],w.thai(["Pistol rounds","Rifle rounds","Pistol rounds","Shells","Pistol rounds","Rifle rounds"][i])]
 	else:
 		var s = w.CLOSE[key]
 		lines = ["ระยะ   %.2f ม."%s[0],"ความเสียหาย   %d"%s[1],"ใช้กำลัง   %d"%w.swing_cost(s)]

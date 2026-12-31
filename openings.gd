@@ -41,21 +41,28 @@ func pose(e):
 func prepare(w,save):
 	for p in w.roofs:
 		add(w,p+Vector2(0,3),false)
+		w.doors.register(w,p+Vector2(0,3))
 		for side in [-2,2]:
 			if w.floor_clear(p+Vector2(side,1.89)) and w.floor_clear(p+Vector2(side,4.11)):
 				add(w,p+Vector2(side,3),true)
 				break
-	for p in w.city.buildings: add(w,p+Vector2(0,w.city.buildings[p].z),false)
+	for p in w.city.buildings:
+		var pt=p+Vector2(0,w.city.buildings[p].z)
+		add(w,pt,false)
+		w.doors.register(w,pt)
 	for p in save:
 		if p in entries: flip(w,entries[p],true)
 
 func flip(w,e,instant=false):
 	var p = e.at
+	if e.get("plank",0)>0 or (e.open and e.get("wood",1)==0): return false
 	if not e.window and e.open:
+		if e.get("broken",false): return false
 		if w.inside_car(p,.84) or maxf(absf(w.player.x-p.x),absf(w.player.y-p.y))<.83: return false
 		for a in w.guards+w.enemies+w.townsfolk.people:
-			if a.hp>0 and not a.get("in_car",false) and maxf(absf(a.p.x-p.x),absf(a.p.y-p.y))<.83: return false
+			if a.hp>0 and not (a.get("tower",false) and a.active) and not a.get("in_car",false) and maxf(absf(a.p.x-p.x),absf(a.p.y-p.y))<.83: return false
 	e.open = not e.open
+	w.doors.toggled(e)
 	if p in changed: changed.erase(p)
 	else: changed[p] = true
 	if not e.window:
@@ -67,6 +74,7 @@ func flip(w,e,instant=false):
 		pose(e)
 	else:
 		moving[p] = e
+		w.mixer.play(w,"hinge" if e.open else "slam",p,-9.,12.,1.29 if e.window else 1.)
 		w.senses.noise(w,p,2. if e.window else 5.)
 	return true
 
@@ -91,6 +99,10 @@ func button(w,i):
 func draw(w):
 	var e = nearby(w)
 	if e==null: return
+	if w.doors.label(w,e): return
+	if e.get("broken",false):
+		w.chip(button(w,0),"ซ่อมที่โต๊ะจัดการฐาน")
+		return
 	w.chip(button(w,0),("ปิด" if e.open else "เปิด")+("หน้าต่าง" if e.window else "ประตู")+" [V]")
 	if e.open and e.window: w.chip(button(w,1),"ปีนข้าม [U]")
 
@@ -100,9 +112,12 @@ func use(w,event):
 	if not tap and key not in [KEY_V,KEY_U]: return false
 	var e = nearby(w)
 	if e==null: return false
+	if key==KEY_U or tap and button(w,1).has_point(event.position):
+		if w.doors.action(w,e,true): return true
 	if key==KEY_V or tap and button(w,0).has_point(event.position):
+		if w.doors.action(w,e,false): return true
 		if not flip(w,e):
-			w.notice = "ทางเข้ามีสิ่งกีดขวาง • ถอยอีกก้าว"
+			w.notice = "ซ่อมประตูที่โต๊ะจัดการฐานก่อน" if e.get("broken",false) else "ทางเข้ามีสิ่งกีดขวาง • ถอยอีกก้าว"
 			w.notice_time = 1.8
 		w.hud.queue_redraw()
 		return true
@@ -133,6 +148,7 @@ func tick(w,dt):
 		return
 	var t = vault.t
 	var up = sin(t*PI)
+	w.motion.reset_ankles(w.hero)
 	w.hero.position = w.pos(vault.from.lerp(vault.to,smoothstep(0.,1.,t)),1.03*up)
 	w.hero.rotation.y = PI if vault.to.y>vault.from.y else 0.
 	for i in 2:

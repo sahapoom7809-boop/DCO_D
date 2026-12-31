@@ -8,8 +8,10 @@ void fragment(){
 	vec3 p = local*170.;
 	float thread = sin(p.y*1.9+sin(p.x*.49))*cos((p.z+p.x)*1.7);
 	float wear = sin(p.x*.31+p.z*.25)*cos(p.y*.39+sin(p.z*.2));
+	float folds=sin(p.y*.94+1.2*sin(p.x*.18+p.z*.14)+.6*cos(p.y*.36));
+	float crease=pow(max(0.,folds),5.)*smoothstep(.1,.7,abs(wear));
 	float lightness = dot(COLOR.rgb,vec3(.3,.56,.14));
-	ALBEDO = mix(vec3(lightness),COLOR.rgb,.68)*(.78+thread*.016+wear*.059);
+	ALBEDO = mix(vec3(lightness),COLOR.rgb,.68)*(.78+thread*.029+wear*.093-.11*crease);
 	EMISSION = vec3(0.);
 	if (UV2.x > .001){
 		vec3 cloth = texture(faces,UV).rgb;
@@ -24,7 +26,9 @@ void fragment(){
 		float stain=1.-smoothstep(.0,.047,d+.018*wear+.028*grain-injury*.139);
 		ALBEDO=mix(ALBEDO,vec3(.235,.034,.023)*(.85+.37*grain),stain*.84*step(local.z,-.055));
 	}
-	SPECULAR = .18;
+	float rim=1.-clamp(dot(NORMAL,VIEW),0.,1.);
+	ALBEDO*=.97+.08*rim;
+	SPECULAR = .22;
 	ROUGHNESS = .92;
-	EMISSION += ALBEDO * (.18 + .24 * pow(1. - clamp(dot(NORMAL,VIEW),0.,1.),2.));
+	EMISSION += ALBEDO * (.13 + .16 * pow(1. - clamp(dot(NORMAL,VIEW),0.,1.),2.));
 }

@@ -4,6 +4,8 @@ uniform float rain;
 uniform float drops;
 uniform vec4 beam;
 uniform float headlights;
+uniform vec4 torch_cone;
+uniform float torch_power;
 float hash(vec2 p){
  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
  q+=dot(q,q.yzx+19.19);
@@ -45,6 +47,18 @@ void fragment(){
   ALBEDO+=vec3(.27,.34,.39)*drops*ring*water*step(.27,seed);
  }
  EMISSION = ALBEDO * vec3(.17,.22,.28);
+ if(torch_power>.01){
+  float size_m=max(.1,length(torch_cone.zw));
+  vec2 line=torch_cone.zw/size_m;
+  vec2 local=ground-torch_cone.xy;
+  float d=dot(local,line);
+  float cross_dist=abs(dot(local,vec2(line.y,-line.x)));
+  float spread=.32+.32*max(0.,d);
+  float edge=1.-smoothstep(.13,1.,cross_dist/spread);
+  float core=1.-smoothstep(0.,.58,cross_dist/spread);
+  float power=smoothstep(.05,1.,d)*(1.-smoothstep(.32*size_m,size_m,d));
+  EMISSION+=vec3(1.,.89,.69)*(.22+.72*ALBEDO)*power*(edge+.51*core)*torch_power;
+ }
  if(headlights>.01){
   float reach=max(.01,length(beam.zw));
   vec2 dir=beam.zw/reach;

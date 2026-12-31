@@ -56,7 +56,7 @@ func build(w,site):
 	wood = ["885736","674839","744e38","654431"][plan%4]
 	cloth = ["376563","843f3a","434f68","936d3f"][id%4]
 	paint = ["d0c6a7","869e94","bb9767","c7bda5"][id%4]
-	w.furnish(site,Vector2(0,-2),"DRAWERS")
+	w.furnish(site,Vector2(0,-2),"POWER BANK" if site in w.CELL_ROOMS else "DRAWERS")
 	for dir in [-1,1]:
 		side = dir
 		var bath = side==(1 if plan%2==0 else -1)
@@ -105,6 +105,7 @@ func build(w,site):
 					w.furnish(site,Vector2(side,z*2),"ENDTABLE")
 
 func bed(w,z):
+	for j in 3: put(w,2.1,.743,z*(.65+.082*j),Vector3(1.16,.03,.032),CHINA if j==1 else cloth)
 	put(w,2.1,.245,z*1.46,Vector3(1.23,.34,2.26),wood)
 	put(w,2.1,.55,z*2.56,Vector3(1.24,.99,.14),wood)
 	put(w,2.1,.51,z*1.44,Vector3(1.19,.23,2.12),CHINA)

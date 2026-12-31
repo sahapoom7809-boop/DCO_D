@@ -40,10 +40,10 @@ func mount(w,node,key):
 		w.block(node,Vector3(0,.015 if key=="Knife" else .062,-len*.5-.035),Vector3(.103,.092,len),"43352a")
 		w.block(node,Vector3(0,.026,-.053),Vector3(.108,.114,.058),"67472d")
 		return
-	var rifle = key in ["Rifle","Shotgun"]
-	var angle = -.67 if rifle else {"Bat":-.58,"Crowbar":-.38,"Spade":-.22,"Pipe":-.85,"Axe":-.54}[key]
+	var rifle = key in ["Rifle","Shotgun","SMG","DMR"]
+	var angle = -.592 if rifle else {"Bat":-.58,"Crowbar":-.38,"Spade":-.22,"Pipe":-.85,"Axe":-.54}[key]
 	node.basis = Basis(Vector3.BACK,angle)*Basis(Vector3.RIGHT,PI/2)
-	node.position = Vector3(-.073,1.09,.463) if rifle else Vector3(-.222,.843,.47)
+	node.position = Vector3(-.068,1.006,.463) if rifle else Vector3(-.222,.843,.47)
 	if key=="Axe":
 		node.position.x += .044
 		node.position.y -= .056
@@ -53,20 +53,40 @@ func mount(w,node,key):
 		w.block(node,local,Vector3(.114,.142,.055),"5a3d28")
 		w.block(node,local+Vector3(.0,.071,.0),Vector3(.077,.013,.033),"c39454")
 
+# Belt sheaths follow the pelvis. Shoulder straps, long tools and rifles
+# share the jacket transform, without accumulating a frame-to-frame offset.
+func carrier(body,rack):
+	if not rack.visible: return
+	if not rack.has_meta("mount"): rack.set_meta("mount",rack.transform)
+	var anchor = rack.get_meta("mount")
+	if anchor.origin.z>.31:
+		anchor.origin.z = .418
+		rack.transform = body.get_node("Coat").transform*anchor
+	else:
+		rack.transform = anchor
+		rack.rotation.z += .045*body.get_meta("moving",0.)*sin(body.get_meta("gait",0.))
+
 func hands(w,body):
 	var gun = body.get_node("Gun")
-	var rifle = gun.get_node("Rifle").visible or (body==w.hero and w.selected=="Shotgun")
+	var rifle = gun.get_node("Rifle").visible or (body==w.hero and w.selected in ["Shotgun","SMG","DMR"])
 	var recoil = gun.get_meta("kick")
-	var load_t = 0.0
+	var load_t = body.get_meta("guard_reload",0.)
 	if body==w.hero and w.loading>0: load_t = sin(PI*clampf(w.loading/w.reload_seconds(),0,1))
 	gun.position = Vector3(.142,1.326,-.389) if rifle else Vector3(.072,1.343,-.568)
 	gun.position += Vector3(.0,.021*recoil-.157*load_t,.061*recoil+.13*load_t)
 	gun.rotation = Vector3(.127*recoil-.405*load_t,0,.374*load_t)
+	var phase = body.get_meta("gait",0.)
+	var pace = body.get_meta("moving",0.)
+	gun.position += Vector3(.013*sin(phase),.014*cos(phase*2.),.013*sin(phase*2.))*pace
+	gun.position.y += .005*sin(w.breath*2.+body.get_meta("offset"))
 	var right = gun.position
 	var left = gun.transform*(Vector3(-.015,.018,-.313) if rifle else Vector3(-.063,-.012,-.045))
 	left = left.lerp(Vector3(-.156,.948,-.211),load_t)
 	grip(w,body,1,right)
 	grip(w,body,0,left)
+	var arms = body.get_meta("limbs")
+	arms[5].basis = gun.basis*Basis(Vector3.RIGHT,.17)
+	arms[2].basis = gun.basis*Basis(Vector3.FORWARD,lerpf(1.57,.6,load_t) if rifle else .48)
 
 func grip(w,body,side,wrist):
 	var s = side*2-1
@@ -100,8 +120,15 @@ func ready_pose(w):
 	var tool = w.hand_models[key]
 	var pose = GRIPS[key]
 	tool.visible = true
-	tool.position = pose[0]+Vector3(0,.018*sin(w.breath*3.1),0)
-	tool.rotation = pose[1]
+	var pace = w.hero.get_meta("moving",0.)
+	var phase = w.hero.get_meta("gait",0.)
+	var run = w.hero.get_meta("run",0.)
+	var two = pose[2]>0.
+	var sway = cos(phase+.5)*pace
+	var offset = Vector3(.016*sway,.009*sin(w.breath*3.1)+.029*pace*cos(phase*2.)+.073*run,-.055*sway)
+	var frame = w.hero.get_node("Coat").transform
+	tool.position = frame*(pose[0]+offset)
+	tool.basis = frame.basis*Basis.from_euler(pose[1]+Vector3(.075*sway+.14*run,.06*sway if two else .12*sway,0.))
 	grip(w,w.hero,1,tool.position)
-	if pose[2]>0.: grip(w,w.hero,0,tool.transform*Vector3(0,0,-pose[2]))
+	if two: grip(w,w.hero,0,tool.transform*Vector3(0,0,-pose[2]))
 	align_hands(w,key)

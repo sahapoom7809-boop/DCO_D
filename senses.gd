@@ -26,7 +26,7 @@ func sees(w,e,p,in_truck=false):
 	if p==w.player:
 		if in_truck: range_m += 3.
 		elif w.night() and w.lamp_on: range_m += 2.6
-		elif quiet: range_m *= .68
+		elif quiet: range_m *= .68-.06*w.people[0].get("stealth",0)
 	var distance = delta.length()
 	if distance>range_m: return false
 	if distance>1.2 and delta.normalized().dot(Vector2.UP.rotated(-e.body.rotation.y))<.42: return false
@@ -43,7 +43,7 @@ func perceive(w,e,dt):
 		focus = w.player
 		best = e.p.distance_squared_to(focus)
 	for g in w.guards+w.townsfolk.people:
-		if g.hp<=0 or g.in_car or not g.body.visible: continue
+		if g.hp<=0 or g.in_car or not g.body.visible or (g.active and g.get("tower",false)): continue
 		var d = e.p.distance_squared_to(g.p)
 		if d<best and sees(w,e,g.p):
 			focus = g.p

@@ -16,8 +16,9 @@ void fragment(){
 	float bruise=1.-smoothstep(.003,.024,length(q));
 	float wound=max(cut*(1.-smoothstep(.011,.024,abs(q.y))),.37*bruise);
 	skin=mix(skin,vec3(.35,.035,.026),wound*smoothstep(.23,.72,injury)*step(face.z,-.032));
-	ALBEDO = skin*.74;
-	EMISSION = skin*.31;
-	ROUGHNESS = .9;
-	SPECULAR = .08;
+	float wrap = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),3.);
+	ALBEDO = skin*.79+vec3(.04,.014,.009)*wrap*UV2.x;
+	EMISSION = skin*.256;
+	ROUGHNESS = mix(.87,.61,COLOR.a);
+	SPECULAR = .135;
 }

@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Last Frontier 0.53.0</title><style>body{background:#102329;color:#fff;font:18px system-ui;margin:8vw}a,h1{color:#ffbe60}input,a{display:block;padding:16px 0}</style><h1>Last Frontier 0.53.0</h1>เลือกไฟล์ .apk.001 ถึง .005 ทั้ง 5 ส่วนพร้อมกัน หรือเลือก 5 ส่วนของ ZIP<input type=file multiple id=pick><p id=msg></p><a id=save></a><script>
+pick.onchange=async()=>{
+save.removeAttribute('href');save.textContent='';
+try{
+let f=Array.from(pick.files).sort((a,b)=>a.name.localeCompare(b.name)),n=f[0].name.slice(0,-4);
+if(f.length!==5||f.some((x,i)=>x.name!==n+'.00'+(i+1)))throw Error('เลือก 5 ส่วนของไฟล์เดียวกันให้ครบ');
+msg.textContent='กำลังตรวจสอบ…';
+let b=new Blob(f,{type:'application/octet-stream'}),h=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
+if(h!==(n.endsWith('.apk')?'359e59558de91d1b447151d19a8d6eeff32b4967a5e54a724d9af8237877dde9':'7ff5279df3133481296a66f946c2ec57db1ccb7a8e536ab6cb59ff9aded58f2a'))throw Error('ไฟล์ไม่ตรงต้นฉบับ');
+msg.textContent='ตรวจสอบผ่าน';save.href=URL.createObjectURL(b);save.download=n;save.textContent='บันทึก '+n
+}catch(e){msg.textContent=e.message}}
+</script>

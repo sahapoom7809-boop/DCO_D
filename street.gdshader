@@ -5,6 +5,8 @@ uniform float rain;
 uniform float drops;
 uniform vec4 beam;
 uniform float headlights;
+uniform vec4 torch_cone;
+uniform float torch_power;
 void vertex(){ground=(MODEL_MATRIX*vec4(VERTEX,1.)).xz;}
 float hash(vec2 p){
  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
@@ -52,7 +54,8 @@ void fragment(){
  NORMAL=normalize(NORMAL+vec3(dFdx(grain),dFdy(grain),0.)*.13*(1.-pond));
  if(max(abs(p.x),abs(p.y))>22.0){
   float a=atan(p.y,p.x);
-  float coast=260.+13.*sin(a*3.+.7)+8.*sin(a*7.)+5.*cos(a*11.)-length(p);
+  float coast=301.+31.*cos(4.*a)+13.*sin(a*3.+.7)+8.*sin(a*7.)+5.*cos(a*11.)-length(p);
+  coast=max(coast,37.-length(vec2(abs(p.x)-158.,p.y+321.)));
   float climate=noise(p*.037)*.75+noise(p*.21)*.25;
   vec3 grass=mix(vec3(.047,.092,.059),vec3(.27,.249,.114),smoothstep(.19,.89,climate));
   grass*=.45+dirt*.71+grain*.19+noise(p*1.7)*.19;
@@ -105,6 +108,18 @@ void fragment(){
   ALBEDO+=vec3(.27,.34,.39)*drops*ring*water*step(.27,seed);
  }
  EMISSION = ALBEDO * vec3(.17,.22,.28);
+ if(torch_power>.01){
+  float size_m=max(.1,length(torch_cone.zw));
+  vec2 line=torch_cone.zw/size_m;
+  vec2 local=ground-torch_cone.xy;
+  float d=dot(local,line);
+  float cross_dist=abs(dot(local,vec2(line.y,-line.x)));
+  float spread=.32+.32*max(0.,d);
+  float edge=1.-smoothstep(.13,1.,cross_dist/spread);
+  float core=1.-smoothstep(0.,.58,cross_dist/spread);
+  float power=smoothstep(.05,1.,d)*(1.-smoothstep(.32*size_m,size_m,d));
+  EMISSION+=vec3(1.,.89,.69)*(.22+.72*ALBEDO)*power*(edge+.51*core)*torch_power;
+ }
  if(headlights>.01){
   float reach=max(.01,length(beam.zw));
   vec2 dir=beam.zw/reach;

@@ -1,0 +1,146 @@
+extends RefCounted
+
+var surveyed = []
+var threats = []
+var intruders = []
+var alarm = false
+var cooldown = 0.
+
+func inside(w,site,p):
+	return p.distance_squared_to(site)<529. and Geometry2D.is_point_in_polygon(p-site,w.forts[site].outline)
+
+func count(w,site):
+	var n = 0
+	for e in w.enemies:
+		if e.hp>0 and inside(w,site,e.p): n += 1
+	return n
+
+func approach_clear(w,site):
+	var door = w.gate(site)
+	for e in w.enemies:
+		if e.hp>0 and e.p.distance_to(door)<5.8 and not inside(w,site,e.p): return false
+	return true
+
+func at_table(w,site):
+	var q = w.player-site
+	return not w.driving and q.y>-.7 and q.y<1.46 and absf(q.x)<1.52 and w.clear_line(w.player,site)
+
+func prepare(w,site):
+	if site in surveyed or site==w.camp: return
+	var f = w.forts[site]
+	var need = f.slots-1-count(w,site)
+	# Keep the entrance clear, with one occupant in the house and others in the yard.
+	var points = [Vector2(1,0),Vector2(-3,2),Vector2(3,-2),Vector2(-3,-3),Vector2(4,3)]
+	for i in 42:
+		points.append(Vector2.from_angle(i*2.4)*(2.+float(i%5)*.87))
+	for v in points:
+		if need<=0: break
+		var p = (site+v).round()
+		if p.distance_to(w.player)<2.9 or p.distance_to(w.gate(site))<3. or not inside(w,site,p): continue
+		if not w.floor_clear(p) or w.occupied_by_actor(p,null): continue
+		if w.nav.get_point_path(Vector2i(site),Vector2i(p)).is_empty(): continue
+		var n = w.enemies.size()
+		w.spawn(p)
+		if w.enemies.size()>n: need -= 1
+	if need<=0: surveyed.append(site)
+
+func tick(w,dt):
+	for site in w.forts:
+		if w.player.distance_squared_to(site)<400. and site not in surveyed: prepare(w,site)
+	cooldown -= dt
+	if cooldown>0.: return
+	cooldown = .18
+	threats.clear()
+	intruders.clear()
+	alarm = false
+	if w.camp==w.HOME: return
+	var door = w.gate(w.camp)
+	for e in w.enemies:
+		if e.hp<=0: continue
+		if inside(w,w.camp,e.p): intruders.append(e)
+		elif e.p.distance_to(door)<7. or e in w.defense.horde: threats.append(e)
+	alarm = not intruders.is_empty() or not threats.is_empty() or w.defense.countdown>=0.
+
+func called(w,g):
+	if not alarm or not g.joined or w.camp==w.HOME or g.p.distance_to(w.camp)>24.: return false
+	return g.order=="base" or (g.order in ["follow","wait","scout"] and inside(w,w.camp,g.p))
+
+func respond(w,g,dt):
+	if g.life.job>=0: w.end_shift(g)
+	if g.ammo==0 and w.supply.automatic: w.supply.issue(w,g)
+	var target = null
+	var best = INF
+	for e in intruders:
+		if e.hp>0 and e.p.distance_squared_to(g.p)<best:
+			best = e.p.distance_squared_to(g.p)
+			target = e.p
+	var door = w.gate(w.camp)
+	if target==null:
+		var lane = [0.,-1.,1.][g.id%3]
+		target = door+Vector2(lane,-1.6-floorf(g.id/3.)*1.2)
+		if not w.floor_clear(target): target = door+Vector2.UP*2.
+	g.task = "สกัดในฐาน" if best<INF else "ตั้งรับที่ประตู"
+	w.combat_pose(g.body,g.ammo>0,dt)
+	if w.go_to(g,target,dt,4.45,.68):
+		g.body.rotation.y = PI
+	return true
+
+func house(w,i):
+	var site = w.SITES[i]
+	var f = w.forts[site]
+	var tone = w.rooms.ROOF[i]
+	var roof = Node3D.new()
+	w.add_child(roof)
+	roof.position = w.pos(site)
+	f.roof = roof
+	var width = f.width
+	var rise = [.68,.35,.22,.19,.87,.32][i]
+	for side in [-1,1]:
+		var slope = -side*atan2(rise,2.34)
+		var plate = w.block(roof,Vector3(0,2.21+rise*.5,side*1.17),Vector3(width*2+.67,.12,sqrt(2.34*2.34+rise*rise)),tone)
+		plate.rotation.x = -slope
+		for rib in range(-width*3,width*3+1):
+			w.block(plate,Vector3(rib*.33,.073,0),Vector3(.035,.034,2.37),"3e4540")
+		w.block(roof,Vector3(0,2.17,side*2.34),Vector3(width*2+.73,.19,.1),"373934")
+	w.block(roof,Vector3(0,2.24+rise,0),Vector3(width*2+.74,.12,.24),"484841")
+	w.block(roof,Vector3(-1.19,2.82,-.78),Vector3(.4,1.13,.49),"53544b")
+	w.block(roof,Vector3(-1.19,3.4,-.78),Vector3(.52,.12,.6),"333536")
+	for z in 15:
+		w.prop(w.pos(site+Vector2(0,(z-7)*.26),.058),Vector3(width*2.,.059,.252),"84694f" if z%3 else "806247")
+	# Wall fittings stay within the depth of the rear wall.
+	var board = w.block(w,w.pos(site+Vector2(.36,-1.86),1.53),Vector3(1.59,.91,.05),"533d2b")
+	w.block(board,Vector3(0,0,.04),Vector3(1.53,.83,.02),"33483e")
+	for j in 6:
+		var sheet = w.block(board,Vector3(-.599+j*.238,.11*sin(j*3.7),.065),Vector3(.205,.34+.09*sin(j),.012),"d7c593" if j%2 else "c7cdc4")
+		sheet.rotation.z=.12*sin(i+j*1.31)
+		w.block(sheet,Vector3(0,.11,.02),Vector3(.03,.03,.025),"bf5037")
+	for side in [-1,1]:
+		if width<3: continue
+		var cabinet = w.block(w,w.pos(site+Vector2((width-.58)*side,-1.76),.93),Vector3(.74,1.74,.39),tone)
+		for h in [-.39,.39]:
+			w.block(cabinet,Vector3(0,h,.21),Vector3(.68,.74,.04),"474e44" if i%2 else "5b635a")
+			w.block(cabinet,Vector3(.22*side,h,.255),Vector3(.04,.16,.045),"d0b275")
+			for n in 3:
+				w.block(cabinet,Vector3(0,h+.18+n*.055,.24),Vector3(.35,.018,.012),"252d2c")
+	var desk = Node3D.new()
+	w.add_child(desk)
+	desk.position = w.pos(site+Vector2.UP)
+	f.desk = desk
+	w.grid.set_point_solid(Vector2i(site+Vector2.UP))
+	w.block(desk,Vector3(0,.88,0),Vector3(1.32,.1,.79),"855231")
+	for x in [-.51,.51]:
+		w.block(desk,Vector3(x,.48,0),Vector3(.145,.79,.68),"38423e")
+		w.block(desk,Vector3(x,.83,0),Vector3(.23,.09,.83),"9c874d")
+	w.block(desk,Vector3(-.12,.94,.03),Vector3(.78,.02,.57),"e0d8ad").rotation.y=.12
+	for j in 4:
+		w.block(desk,Vector3(-.32+j*.13,.957,.08*sin(j)),Vector3(.03,.013,.34),"9e593f").rotation.y=j*.55
+	w.block(desk,Vector3(.48,1.035,0),Vector3(.34,.21,.34),"273835")
+	w.block(desk,Vector3(.49,1.065,.176),Vector3(.21,.065,.012),"89d8b2")
+	w.block(desk,Vector3(.59,1.36,-.1),Vector3(.013,.57,.013),"414943")
+	w.block(desk,Vector3(-.56,1.25,-.22),Vector3(.041,.65,.041),"655836")
+	w.drum(desk,Vector3(-.56,1.53,-.22),.18,.19,"dbab59",.1)
+
+	w.rooms.geometry(w,i)
+
+func roofs(w):
+	for site in w.forts: w.rooms.expose(w,site)

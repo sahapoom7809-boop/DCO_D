@@ -9,6 +9,7 @@ var candidates = []
 var choice = 0
 var choosing = false
 var talking = null
+var chat = preload("res://conversation.gd").new()
 var line = ""
 var topic = ""
 
@@ -34,7 +35,7 @@ func prepare(w):
 		bio.height = rng.randf_range(.94,1.07)
 		candidates.append(bio)
 
-	w.tailor.cast.assign(w.people+candidates.slice(1),w.run_seed)
+	w.tailor.cast.assign(w.people+candidates.slice(1),w.run_seed,w.legacy_cast)
 	candidates[0] = w.people[0].duplicate()
 
 var saved = []
@@ -67,7 +68,8 @@ const CREW = [
 	["ฉันกับลูกสาวเล่นเกมส่งรหัสผ่านวิทยุทุกคืน","หลังอพยพ ฉันได้ยินรหัสนั้นแค่สองตัวแรก","ทุกครั้งที่เจอเสาสัญญาณ ฉันจะส่งอีกครึ่งกลับไป"]]
 
 func story(bio,id=-1):
-	id = bio.get("origin_id",id)
+	if bio.has("mission"): return preload("res://rescue.gd").STORIES[bio.mission]
+	id = -1 if bio.get("founder",false) else bio.get("origin_id",id)
 	if id>=0: return CREW[id]
 	return ORIGINS[bio.perk][bio.get("memory",bio.roll%2)]
 
@@ -82,11 +84,37 @@ func start(w):
 	candidates = [candidates[0]]
 	show_person(w,candidates[0])
 
-func show_person(w,bio):
-	rolls += 1
+func styling_rect(w,j):
+	return Rect2(w.hud.size*.5+Vector2(-546+108*j,140),Vector2(104,55))
+
+func styling(w,j):
+	if j>=2 and w.fitting.views.is_empty(): w.fitting.prepare(w,candidates[0],0,true)
+	if j==4:
+		w.fitting.open_stage(w)
+		w.hud.queue_redraw()
+		return
+	var b = candidates[0]
+	if j==0:
+		var others = w.people.slice(1).map(func(g):return g.face)
+		for step in w.tailor.cast.SKIN.size():
+			b.face = (b.face+1)%w.tailor.cast.SKIN.size()
+			if b.face not in others: break
+		b.height = w.tailor.cast.SHAPE[b.face][0]
+	elif j==1:
+		b.look = (b.look+1)%4
+		b.coat = w.COATS[(w.COATS.find(b.coat)+1)%w.COATS.size()]
+	else:
+		w.fitting.turn_view(1 if j==2 else 0)
+		w.hud.queue_redraw()
+		return
+	show_person(w,b,false)
+
+func show_person(w,bio,new_roll=true):
+	if new_roll: rolls += 1
 	candidates[0] = bio
+	var preview=not w.fitting.views.is_empty()
 	w.fitting.clear()
-	w.fitting.prepare(w,bio,0,true)
+	if preview: w.fitting.prepare(w,bio,0,true)
 	w.hud.queue_redraw()
 
 func reroll(w):
@@ -119,8 +147,7 @@ func choose(w,i):
 	choosing = false
 	confirm = false
 	w.fitting.clear()
-	w.begin_world([])
-	if w.auto_save: w.checkpoint()
+	w.request_game([])
 	w.hud.queue_redraw()
 
 func rect(w,i):
@@ -163,31 +190,41 @@ func dossier(w):
 				w.tailor.cast.picture(ui,bio.face,Rect2(p+Vector2(-390,-125),Vector2(188,188)))
 				x = -169
 			text(w,p+Vector2(x,-62),name_tag,38)
-			text(w,p+Vector2(x,-9),"วันที่ %d • %02d:%02d • ชีวิต %d • ทีม %d คน"%[data[23].get("survival",{}).get("day",1) if data.size()>23 else 1,int(saved[9]/10),int(saved[9]*6)%60,int(saved[2]),1+saved[18].filter(func(g):return g.size()>8 and g[8]).size()],22,MINT)
+			text(w,p+Vector2(x,-9),"เวลา %02d:%02d   •   ชีวิต %d   •   สมาชิก %d คน"%[int(saved[9]/10),int(saved[9]*6)%60,int(saved[2]),1+saved[18].filter(func(g):return g.size()>8 and g[8]).size()],22,MINT)
 			text(w,p+Vector2(x,38),"ยังไม่มีฐานที่มั่น" if saved[20]==w.HOME else "ตั้งฐานที่มั่นแล้ว",20,SLATE)
 			action(w,0,"เล่นต่อ  [Enter]",true)
 			action(w,1,"เริ่มเกมใหม่  [N]",false)
 		return
 	var bio = candidates[0]
-	text(w,p+Vector2(-548,-280),"LAST FRONTIER     /     ผู้รอดชีวิต     %03d"%rolls,20,AMBER)
+	text(w,p+Vector2(-548,-280),"LAST FRONTIER  0.53.0   /   %03d"%rolls,20,AMBER)
 	if replace_save: w.chip(back_rect(w),"กลับหน้าแรก")
-	text(w,p+Vector2(-548,-212),"เอาชีวิตรอด • วันที่ 1",40)
+	text(w,p+Vector2(-548,-212),"ใครจะออกเดินทาง?",40)
 	text(w,p+Vector2(0,-211),"เริ่มคนเดียว   •   มือเปล่า   •   สุ่มจุดเกิด",21,SLATE,548,HORIZONTAL_ALIGNMENT_RIGHT)
 	var a = p+Vector2(-548,-180)
 	ui.draw_rect(Rect2(a,Vector2(1096,361)),Color("102124"))
 	w.tailor.cast.picture(ui,bio.face,Rect2(a,Vector2(360,360)))
-	w.fitting.paint(w,bio,Rect2(a+Vector2(360,0),Vector2(180,360)))
+	if w.fitting.views.is_empty():
+		var origin=a+Vector2(362,4)
+		ui.draw_rect(Rect2(origin,Vector2(175,310)),Color("192f32"))
+		text(w,origin+Vector2(0,54),"สีเสื้อ",19,SLATE,175,HORIZONTAL_ALIGNMENT_CENTER)
+		var coat=Color(bio.coat)
+		ui.draw_colored_polygon(PackedVector2Array([origin+Vector2(15,107),origin+Vector2(58,81),origin+Vector2(87,102),origin+Vector2(117,81),origin+Vector2(160,107),origin+Vector2(143,144),origin+Vector2(129,135),origin+Vector2(129,216),origin+Vector2(46,216),origin+Vector2(46,135),origin+Vector2(32,144)]),coat)
+		ui.draw_line(origin+Vector2(87,102),origin+Vector2(87,215),coat.lightened(.32),2.)
+		text(w,origin+Vector2(0,268),"แตะดู 3D",20,MINT,175,HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		w.fitting.paint(w,bio,Rect2(a+Vector2(360,0),Vector2(180,318)))
+	ui.draw_rect(Rect2(a,Vector2(360,37)),Color("0d191bdf"))
+	text(w,a+Vector2(12,26),"ทรงผม  •  "+w.tailor.cast.STYLE[bio.face],18,MINT,339)
+	for j in 5:
+		w.chip(styling_rect(w,j),["หน้า F","ชุด D","หมุน T","ซูม Z","ลอง X"][j])
 	ui.draw_rect(Rect2(a+Vector2(540,0),Vector2(3,361)),AMBER)
 	a.x += 572
 	text(w,a+Vector2(0,52),bio.name,35)
 	text(w,a+Vector2(0,51),VOCATIONS[bio.perk],21,AMBER,496,HORIZONTAL_ALIGNMENT_RIGHT)
-	text(w,a+Vector2(0,89),"%d ซม.   •   "%roundi(177*bio.height)+w.tailor.cast.FRAME[bio.face]+"   •   "+w.skills.disposition(bio),18,SLATE)
+	text(w,a+Vector2(0,89),"%d ซม.   •   "%roundi(177*bio.height)+w.tailor.cast.FRAME[bio.face]+"   •   "+w.instincts.name_of(bio)+"  •  "+w.skills.disposition(bio),17,SLATE)
 	ui.draw_line(a+Vector2(0,109),a+Vector2(496,109),Color("405455"))
-	var lines = ["ค้นบ้านและตั้งฐาน • ของในบ้านเติมใหม่ทุกวัน","คืนแรกปลอดการบุก ฝูงซอมบี้จะแกร่งขึ้นทุกวัน","สร้างเตียงและส่งสมาชิกออกหาเสบียงที่เมนูชุมชน"]
-	for j in 3:
-		var size = 20
-		while size>15 and w.ui_font.get_string_size(lines[j],HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>501: size -= 1
-		text(w,a+Vector2(0,150+j*34),lines[j],size,Color("f1eee4"),505)
+	var lines = ["ช่องบันทึก %02d    •    เอาชีวิตรอดอิสระ"%(w.slot_id+1),"เลือกที่ตั้งฐาน สำรวจ และขยายชุมชนได้ตามใจ","สองวันแรกจะพบเฉพาะซอมบี้ธรรมดา"]
+	for j in 3: text(w,a+Vector2(0,150+j*34),lines[j],19,Color("f1eee4"),505)
 	ui.draw_line(a+Vector2(0,250),a+Vector2(496,250),Color("405455"))
 	text(w,a+Vector2(0,292),"   •   ".join(w.HERO_TALENTS[bio.perk]),21,MINT)
 	var lead = [2,1,3,4,0,2][bio.perk]
@@ -196,7 +233,7 @@ func dossier(w):
 	action(w,1,"ออกเดินทางกับ "+bio.name+"  [Enter]",true)
 
 func button(w,i):
-	return Rect2(Vector2(w.hud.size.x-446,w.hud.size.y*.5-168+i*72),Vector2(400,63))
+	return Rect2(Vector2(w.hud.size.x-446,w.hud.size.y*.5-180+i*72),Vector2(400,63))
 
 func text(w,p,s,size,color=Color.WHITE,width=640,align=HORIZONTAL_ALIGNMENT_LEFT):
 	w.hud.draw_string(w.ui_font,p,s,align,width,size,color)
@@ -221,23 +258,15 @@ func draw(w):
 	canvas.draw_rect(Rect2(0,canvas.size.y-18,canvas.size.x,18),Color("080e10"))
 	var status = "คนในชุมชน" if g.joined else "ผู้รอดชีวิตอิสระ"
 	if g.has("faction"): status = w.townsfolk.groups[g.faction].name
-	var role = ("คนขับรถ" if g.driver else "หัวหน้าค่าย") if g.has("faction") else w.ROLES[g.id]
+	var role = (["หัวหน้าค่าย","คนขับรถ","สายตรวจ","ยาม"][g.id]) if g.has("faction") else w.recovery_team.role(w,g.bio,g.id)
 	text(w,column+Vector2(0,-96),status+"   /   "+role,20,MINT)
 	text(w,column+Vector2(0,-53),g.title,34,Color.WHITE)
-	text(w,column+Vector2(0,-19),"ชีวิต %d   •   "%int(g.hp*(25 if g.has("faction") else 1))+w.skills.profession(g.bio)+"   •   "+w.TRAITS[g.bio.perk],17,SLATE,399)
+	text(w,column+Vector2(0,-19),"ชีวิต %d   •   "%int(g.hp)+w.skills.profession(g.bio)+"   •   "+w.instincts.name_of(g.bio),17,SLATE,399)
 	canvas.draw_rect(Rect2(left+Vector2(0,14),Vector2(4,111)),AMBER)
 	text(w,left+Vector2(20,36),g.title,22,AMBER)
-	text(w,left+Vector2(20,81),line,24,Color.WHITE,column.x-95)
-	text(w,left+Vector2(20,122),topic,19,MINT,column.x-95)
-	var labels = actions(w,g)
-	for i in 6:
-		var r = button(w,i)
-		var accent = AMBER if i==0 else SLATE if i==5 else MINT
-		canvas.draw_rect(r,Color("493927") if i==0 else Color("152528"))
-		canvas.draw_rect(Rect2(r.position,Vector2(3,63)),accent)
-		text(w,r.position+Vector2(20,40),str(i+1),19,accent)
-		text(w,r.position+Vector2(56,40),labels[i],21,Color.WHITE,338)
-	text(w,column+Vector2(0,477),"แตะเพื่อเลือก   •   1–6   •   Esc ออก",17,SLATE)
+	chat.fit(w,left+Vector2(20,81),line,column.x-95,24,Color.WHITE)
+	chat.fit(w,left+Vector2(20,122),topic,column.x-95,19,MINT)
+	chat.draw(w,g,column)
 
 var saved_camera = []
 var speaker_pose
@@ -245,7 +274,7 @@ var clock = 0.
 var key_light
 
 func frame(w,g):
-	saved_camera = [w.camera.transform,w.camera.size,w.hero.rotation]
+	saved_camera = [w.camera.transform,w.camera.size,w.hero.rotation,w.camera.projection]
 	speaker_pose = g.body.rotation
 	var dir = g.p.direction_to(w.player)
 	if dir.is_zero_approx(): dir = Vector2.DOWN
@@ -262,6 +291,7 @@ func frame(w,g):
 	var height = g.body.get_node("Head").global_position.y
 	var focus = w.pos(g.p,height-.26)
 	var cam = w.camera
+	cam.projection=Camera3D.PROJECTION_ORTHOGONAL
 	cam.size = 1.74
 	cam.position = focus+w.pos(back*distance,distance*.135)
 	cam.look_at(focus)
@@ -282,6 +312,7 @@ func animate(dt):
 
 func restore_camera(w):
 	if saved_camera.is_empty(): return
+	w.camera.projection=saved_camera[3]
 	w.camera.transform = saved_camera[0]
 	w.camera.size = saved_camera[1]
 	w.hero.rotation = saved_camera[2]
@@ -291,29 +322,36 @@ func restore_camera(w):
 	saved_camera.clear()
 
 func actions(w,g):
-	if g.has("faction"): return w.townsfolk.options(w.townsfolk.groups[g.faction])
+	if w.relief.deployed(g):
+		return ["คุมฝั่งตะวันตก","คุมหน้าประตู","คุมฝั่งตะวันออก","รักษา • ใช้ชุดยา 1 ชุด","คุยกับคนถัดไป" if w.near_people().size()>1 else "รายงานสถานะ","จบบทสนทนา"]
+	if g.has("faction"): return w.townsfolk.options(w,w.townsfolk.groups[g.faction])
+	if w.rescue.special(g): return w.rescue.actions(w,g)
 	if not g.joined:
-		return ["ชวนเข้าทีม","ถามเรื่องที่เกิดขึ้น","ให้ยา 1 ชุด" if g.need=="med" else "แบ่งอาหาร 1 มื้อ" if g.need=="food" else "ถามเรื่องความปลอดภัย","ถามเส้นทาง","คุยกับคนถัดไป" if w.near_people().size()>1 else "ถามเรื่องทักษะ","แยกย้าย"]
-	return ["ตามฉันมา","รอที่นี่","ออกหาเสบียง","กลับฐานและทำงาน","คุยกับคนถัดไป" if w.near_people().size()>1 else "ถามเรื่องทักษะ","จบบทสนทนา"]
+		return ["ชวนเข้าทีม","ถามเรื่องที่เกิดขึ้น","ให้ยา 1 ชุด" if g.need=="med" else "แบ่งอาหาร 1 มื้อ" if g.need=="food" else "ถามเรื่องความปลอดภัย","ช่วยปักหมุดที่มั่นใกล้สุด","ทำความรู้จักกัน","แยกย้าย"]
+	return ["แยกกันตรงนี้ • กลับฐาน" if g.order=="follow" and w.camp!=w.HOME else "ไปกับฉันต่อ" if g.order=="follow" else "ออกเดินทางไปด้วยกันไหม?","รอฉันอยู่ตรงนี้","ช่วยออกหาเสบียงหน่อย","กลับไปเข้าเวรยามที่ฐาน" if g.order=="follow" and w.camp!=w.HOME else "กลับไปทำงานที่ฐาน","ดูแลเพื่อนและถามประวัติ","ไว้คุยกันใหม่"]
 
 func open(w,g):
 	if g==null: return
 	restore_camera(w)
 	talking = g
+	chat.reset()
 	frame(w,g)
 	w.shooting = false
 	w.fingers.clear()
 	w.aim_time = 0
 	w.combat_pose(w.hero,false,0)
 	if g.has("faction"):
-		w.townsfolk.greeting(w,g)
+		if w.relief.deployed(g): w.relief.greet(w,g)
+		else: w.townsfolk.greeting(w,g)
+		w.hud.queue_redraw()
+		return
+	if w.rescue.special(g):
+		w.rescue.greet(w,g)
 		w.hud.queue_redraw()
 		return
 	line = "จะให้ฉันไปไหนต่อ?" if g.joined else ["หยุดก่อน คุณมาคนเดียวเหรอ?","เบาเสียงหน่อย แถวนี้มีพวกมันอยู่","ฉันไม่ได้กินอะไรมาตั้งแต่เมื่อวาน","คุณพอจะรู้ทางไปคลินิกไหม?","ฉันเก็บของที่น่าจะมีประโยชน์มาได้","ระหว่างทางฉันโดนเล่นงานเข้า","เดี๋ยวก่อน คุณได้ยินเสียงวิทยุนั่นไหม?"][g.id]
-	if g.joined and g.hp<45: line = "ฉันเจ็บหนัก ถ้ากลับฐานได้ก็คงดี"
-	elif g.joined and g.active: line = "ขอพักมือก่อน มีอะไรหรือเปล่า?"
-	elif g.joined and g.ammo==0: line = "กระสุนหมดแล้ว ต้องสู้ระยะประชิดเอา"
 	topic = request(g)
+	chat.greeting(w,g)
 	w.hud.queue_redraw()
 
 func request(g):
@@ -330,31 +368,48 @@ func close(w):
 	w.shooting = false
 	w.hud.queue_redraw()
 
+func directions(w):
+	var site=w.closest_shelter()
+	line="ที่มั่นใกล้สุดอยู่ที่ "+w.shelters[site]+"  ราว %d ม."%roundi(site.distance_to(w.player))
+	w.tenure.focus=site
+	w.city.target=null
+	topic="ปักหมุดให้แล้ว • ตามลูกศรไปที่มั่นหรือเปิดแผนที่ [M]"
+
 func answer(w,i):
 	clock = 0.
 	var g = talking
+	if chat.details:
+		chat.reply(w,g,i)
+		return
 	if g.has("faction"):
-		w.townsfolk.answer(w,g,i)
+		if w.relief.deployed(g): w.relief.answer(w,g,i)
+		else: w.townsfolk.answer(w,g,i)
 		return
 	if i==5:
 		close(w)
 		return
 	if i==4:
-		var others = w.near_people()
-		if others.size()>1:
-			open(w,others[(others.find(g)+1)%others.size()])
-			return
-		line = w.skills.profession(g.bio)+"   •   "+w.skills.disposition(g.bio)
-		topic = "ยิง %d   •   ไหวพริบ %d   •   อึด %d   •   ประชิด %d   •   งาน %d"%[w.rank_of(g.life.shots),w.rank_of(g.life.sense),w.rank_of(g.life.run),w.rank_of(g.life.fight),w.rank_of(g.life.work)]
-	elif g.joined:
-		if i==2 and w.camp!=w.HOME:
-			close(w)
-			w.expedition.open(w,g)
-			return
-		if i==3 and w.camp==w.HOME:
-			line = "เรายังไม่มีที่มั่น"
-			topic = "ซ่อมประตูแล้วไปยึดฐานที่ธงก่อน"
+		if not w.rescue.special(g):
+			chat.details=true
+			chat.focus=0
+			chat.stats(w,g)
 		else:
+			var others=w.near_people()
+			if others.size()>1: open(w,others[(others.find(g)+1)%others.size()])
+			else: chat.stats(w,g)
+	elif w.rescue.special(g) and i!=1:
+		w.rescue.answer(w,g,i)
+		return
+	elif g.joined:
+		if w.recovery_team.infected(g.bio) and i!=3 and (w.camp!=w.HOME or i!=1):
+			line="ฉันยังติดเชื้ออยู่ ต้องพักรักษาก่อน"
+			topic="สั่งกลับฐาน หรือให้รอในที่ปลอดภัยถ้ายังไม่มีฐาน"
+		elif i==3 and w.camp==w.HOME:
+			line = "เรายังไม่มีที่มั่น"
+			topic = "ตรวจพื้นที่ กำจัดซอมบี้ แล้วยึดฐานที่โต๊ะแผนที่ก่อน"
+		else:
+			if i==3 and g.order=="follow": g.life.preference=8
+			if i==0 and g.order=="follow" and w.camp!=w.HOME: i=3
 			w.give_order(g,["follow","wait","scout","base"][i])
 			close(w)
 	elif i==0:
@@ -366,12 +421,11 @@ func answer(w,i):
 			line = "ตกลง ฉันจะไปด้วย"
 			topic = "เข้าทีมแล้ว  •  ปิดหน้าต่างเพื่อเดินทางต่อ"
 	elif i==1:
-		line = CREW[g.id][0]
-		topic = CREW[g.id][1]+"  •  "+CREW[g.id][2]
+		var tale = story(g.bio,g.id)
+		line = tale[0]
+		topic = tale[1]+"  •  "+tale[2]
 	elif i==2 and g.need=="":
-		var seen = w.enemies.filter(func(e):return e.p.distance_to(g.p)<10. and w.clear_line(g.p,e.p))
-		line = "ฉันเห็นพวกมันอยู่แถวนี้ %d ตัว"%seen.size() if not seen.is_empty() else "ตอนนี้ฉันยังไม่เห็นพวกมัน"
-		topic = "ค่อย ๆ ดันคันบังคับหรือกด Shift ค้างเพื่อย่อง"
+		chat.scan(w,g)
 	elif i==2:
 		var medical = g.need=="med"
 		if (w.kits if medical else w.meals)<1:
@@ -390,10 +444,7 @@ func answer(w,i):
 			topic = "เลือกชวนเข้าทีมได้แล้ว"
 			if w.auto_save: w.checkpoint()
 	elif i==3:
-		var site = w.closest_shelter()
-		var dir = site-w.player
-		line = "ที่มั่นใกล้สุดอยู่ที่ "+w.shelters[site]+"  ราว %d ม."%roundi(dir.length())
-		topic = "เปิดแผนที่แล้วมองหาเส้นรอบฐานสีเหลือง"
+		directions(w)
 	w.hud.queue_redraw()
 
 func input(w,e):
@@ -416,6 +467,11 @@ func input(w,e):
 		elif replace_save and (key==KEY_ESCAPE or tap and back_rect(w).has_point(e.position)):
 			w.get_tree().reload_current_scene()
 			return true
+		elif key==KEY_X or tap and Rect2(w.hud.size*.5+Vector2(-188,-180),Vector2(180,318)).has_point(e.position): styling(w,4)
+		elif key in [KEY_F,KEY_D,KEY_T,KEY_Z]: styling(w,[KEY_F,KEY_D,KEY_T,KEY_Z].find(key))
+		elif tap and styling_rect(w,0).merge(styling_rect(w,4)).has_point(e.position):
+			for j in 5:
+				if styling_rect(w,j).has_point(e.position): styling(w,j)
 		elif first or key==KEY_R: reroll(w)
 		elif second or enter:
 			if replace_save: confirm = true
@@ -423,11 +479,6 @@ func input(w,e):
 		w.hud.queue_redraw()
 		return true
 	if talking!=null:
-		if key==KEY_ESCAPE: close(w)
-		else:
-			for i in 6:
-				if key==KEY_1+i or (tap and button(w,i).has_point(e.position)):
-					answer(w,i)
-					break
+		chat.handle(w,e,key,tap)
 		return true
 	return false

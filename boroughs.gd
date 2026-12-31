@@ -2,11 +2,11 @@ extends RefCounted
 
 const HUBS = [Vector2(0,-196),Vector2(196,0),Vector2(0,196),Vector2(-196,0)]
 const NAMES = ["นอร์ธพอยต์","อีสต์เกต","เซาท์แบงก์","เวสต์เอนด์"]
-const KINDS = ["บ้านสวน","บ้านสองชั้น","บ้านหลังใหญ่","สถานีตำรวจ","สถานีดับเพลิง","โรงพยาบาล","ซูเปอร์มาร์เก็ต","อพาร์ตเมนต์","ร้านอาหาร","โรงเรียน","ปั๊มน้ำมัน","ห้างสรรพสินค้า","ค่ายผู้รอดชีวิต"]
-const PAINT = ["967653","b69978","84938a","455a6b","983b2a","acb9ad","b57b36","856459","b8b59d","a45d40","c49e70","889497","625b4c"]
-const TRIM = ["435b4e","435962","705044","233d62","b3382e","28655e","536934","373f48","81382c","553931","a04128","2e5860","354745"]
+const KINDS = ["บ้านสวน","บ้านสองชั้น","บ้านหลังใหญ่","สถานีตำรวจ","สถานีดับเพลิง","โรงพยาบาล","ซูเปอร์มาร์เก็ต","อพาร์ตเมนต์","ร้านอาหาร","โรงเรียน","ปั๊มน้ำมัน","ห้างสรรพสินค้า","ค่ายผู้รอดชีวิต","โรงกลึงโลหะ","โกดังขนส่ง"]
+const PAINT = ["967653","b69978","84938a","455a6b","983b2a","acb9ad","b57b36","856459","b8b59d","a45d40","c49e70","889497","625b4c","8c7460","788681"]
+const TRIM = ["435b4e","435962","705044","233d62","b3382e","28655e","536934","373f48","81382c","553931","a04128","2e5860","354745","743c2c","344757"]
 # Half-width, half-depth and storeys.
-const FORM = [[4,4,1],[5,4,2],[6,5,1],[6,5,2],[6,5,1],[7,6,3],[7,5,1],[6,5,3],[6,5,1],[6,5,1],[5,4,1],[7,6,1],[5,4,1]]
+const FORM = [[4,4,1],[5,4,2],[6,5,1],[6,5,2],[6,5,1],[7,6,3],[7,5,1],[6,5,3],[6,5,1],[6,5,1],[5,4,1],[7,6,1],[5,4,1],[7,6,1],[7,5,1]]
 const PLAN = [1,4,7,0,3,2,6,1,1,5,2,1]
 var avenues = preload("res://avenues.gd").new()
 var buildings = {}
@@ -15,6 +15,50 @@ var levels = {}
 var cells = {}
 var stairways = {}
 var upper_serial = 0
+var regional = true
+var skyline = preload("res://skyline.gd").new()
+const THEMES = ["ใจกลางมหานคร","นิคมอุตสาหกรรม","หมู่บ้านเกษตร","เมืองท่าการค้า"]
+# Each lot is [east, south, use, optional storeys]. Free parcels are
+# dedicated to market courts, loading aprons or working fields.
+const LOTS = [
+	[[-30,-20,1],[-10,-20,7,5],[10,-20,7],[30,-20,5],[50,-20,1],[70,-20,2],
+	[-30,0,6],[-10,0,7],[10,0,7,5],[30,0,3],[50,0,7],[70,0,4],
+	[-30,20,2],[-10,20,1],[10,20,0],[30,20,1],[50,20,6],[70,20,0]],
+	[[-30,-20,14],[-10,-20,13],[30,-20,13],[-30,0,4],[-10,0,14],[10,0,13],[30,0,14],[-30,20,1],[-10,20,7],[10,20,6]],
+	[[-27,-18,0],[11,-20,2],[-9,1,1],[29,0,0],[-28,20,2],[9,19,0]],
+	[[-30,-20,14],[-10,-20,14],[10,-20,4],[30,-20,7],[-30,0,7],[-10,0,6],[10,0,3],[30,0,5],[-30,20,1],[-10,20,7],[10,20,1],[30,20,2]]]
+
+func within(p,n):
+	var d = p-HUBS[n]
+	if not regional: return absf(d.x)<62 and absf(d.y)<35
+	return d.x>[-63,-65,-37,-43][n] and d.x<[84,44,63,64][n] and d.y>[-34,-34,-31,-44][n] and d.y<34
+
+func protected_area(p):
+	if not regional: return HUBS.any(func(h):return absf(p.x-h.x)<45 and absf(p.y-h.y)<35)
+	for n in 4:
+		if within(p,n): return true
+	return false
+
+func district(w,n,hub):
+	if n==2:
+		# A winding county road branches into short farm lanes.
+		w.make_road([hub+Vector2(0,-30),hub+Vector2(-1,-10),hub+Vector2(1,11),hub+Vector2(0,30)],false)
+		for path in [[[-37,-10],[-21,-9],[0,-10],[20,-11],[40,-10]], [[-19,11],[0,11],[22,10],[40,10]], [[-35,30],[-18,29],[0,30],[22,30],[40,30]], [[-19,-9],[-18,9],[-19,29]]]:
+			w.make_road(path.map(func(v):return hub+Vector2(v[0],v[1])),false)
+	else:
+		var east = 80 if n==0 else 40
+		for x in range(-40,east+1,20):
+			if n==1 and x==20: continue
+			w.make_road([hub+Vector2(x,-30),hub+Vector2(x,30)],false)
+		for z in [-30,-10,10,30]:
+			w.make_road([hub+Vector2(-40,z),hub+Vector2(east,z)],false)
+	for j in LOTS[n].size():
+		var lot = LOTS[n][j]
+		var site = hub+Vector2(lot[0],lot[1])
+		build(w,site,lot[2],n,false,lot[3] if lot.size()==4 else 0)
+		if n!=2 and lot[2]<13: street(w,site,j+n)
+	skyline.neighborhood(w,hub,n)
+
 var visited = {}
 var target = null
 
@@ -35,8 +79,12 @@ func plan_city(w):
 	var links = [Vector2(32,-116),Vector2(105,-38),Vector2(-41,111),Vector2(-119,28)]
 	for n in 4:
 		var hub = HUBS[n]
+		w.places.crossing(w,hub,n)
 		var entry = hub-hub.normalized()*(30 if n%2==0 else 40)
 		w.make_road([links[n],entry],false)
+		if regional:
+			district(w,n,hub)
+			continue
 		for x in [-40,-20,0,20,40]:
 			w.make_road([hub+Vector2(x,-30),hub+Vector2(x,30)],false)
 		for z in [-30,-10,10,30]:
@@ -84,9 +132,9 @@ func street(w,site,j):
 	w.prop(w.pos(lamp+Vector2(0,1.13),3.65),Vector3(.39,.15,.64),"f6d9a0")
 	for i in 5: w.prop(w.pos(curb+Vector2(0,1.1+i*.54),.079),Vector3(1.7,.018,.28),"dbd2b3")
 
-func build(w,site,kind,n,annex=false):
+func build(w,site,kind,n,annex=false,storeys=0):
 	var form = FORM[kind]
-	var high = form[2] if not annex else 1
+	var high = storeys if storeys>0 else form[2] if not annex else 1
 	var x = form[0]
 	var z = form[1]
 	var cover = Node3D.new()
@@ -100,6 +148,7 @@ func build(w,site,kind,n,annex=false):
 	for i in range(1,high):
 		# Each upper floor is a sealed simulation space in the unreachable
 		# corners beyond the coastline. Its address remains stable on reload.
+		assert(upper_serial<36)
 		var corner = int(upper_serial/9)
 		var pt = Vector2((225+upper_serial%3*31)*(1 if corner%2 else -1),(225+int(upper_serial/3)%3*31)*(1 if corner<2 else -1))
 		upper_serial += 1
@@ -117,6 +166,15 @@ func build(w,site,kind,n,annex=false):
 						cells[k] = p
 					else: w.grid.set_point_solid(k)
 				else: cells[k] = p
+		if i>0:
+			var ceiling=Node3D.new()
+			w.add_child(ceiling)
+			ceiling.position=w.pos(p)
+			ceiling.visible=false
+			w.upper_cover.append(ceiling)
+			w.block(ceiling,Vector3(0,2.85,0),Vector3(x*2+.32,.18,z*2+.32),"8a8172")
+			w.block(ceiling,Vector3(0,1.61,z),Vector3(x*2,2.56,.32),PAINT[kind])
+			w.block(ceiling,Vector3(x,1.61,0),Vector3(.32,2.56,z*2),PAINT[kind])
 		if i>0: w.prop(w.pos(p,.008),Vector3(30.9,.014,30.9),"171c1e")
 		for row in range(-z,z):
 			var boards = ["956d4c","896145"] if kind<3 or kind==7 else ["969586","8c8e84"]
@@ -135,7 +193,9 @@ func build(w,site,kind,n,annex=false):
 		if i<high-1: flight(w,p,x,z,1,data.floors[i+1])
 		if i>0: flight(w,p,x,z,-1,data.floors[i-1])
 		decorate(w,p,kind,x,z,i,n)
+		w.places.interior(w,p,kind,x,z,i,n)
 	facade(w,cover,kind,x,z,high,n)
+	skyline.exterior(w,cover,kind,x,z,high,n)
 
 func flight(w,p,x,z,dir,dest):
 	var at = p+Vector2(dir*(x-1),z-2)
@@ -170,7 +230,6 @@ func climb(w,flight_data):
 	w.player = landing
 	w.hero.position = w.pos(landing)
 	w.hero.rotation.y = PI/2 if flight_data.dir==1 else -PI/2
-	w.fingers.clear()
 	w.shooting = false
 	w.aim_time = 0.
 	for g in w.members():
@@ -196,8 +255,12 @@ func title(site):
 	return KINDS[d.kind]+("  •  ชั้น %d/%d"%[d.storey+1,d.height] if d.height>1 else "")
 
 func facade(w,root,kind,x,z,count,n):
-	var accent = TRIM[kind]
-	var paint = PAINT[kind]
+	var accent = skyline.ROOF[skyline.variety(Vector2(root.position.x,root.position.z),n)] if kind<3 else TRIM[kind]
+	var paint = skyline.SIDING[skyline.variety(Vector2(root.position.x,root.position.z),n)] if kind<3 else PAINT[kind]
+	if kind==7:
+		var style = skyline.variety(Vector2(root.position.x,root.position.z),n)
+		paint = ["856459","8d8373","6b766d","977969","9a9086"][style]
+		accent = ["343f42","385661","4b4640","5a4b41","415151"][style]
 	var public_site = kind>=3 and kind<=6
 	var site = Vector2(root.position.x,root.position.z)
 	var sash = false
@@ -249,6 +312,7 @@ func facade(w,root,kind,x,z,count,n):
 			var ac = w.block(root,Vector3(-x+1.81+j*2.25,top+.49,-1.44),Vector3(1.94,.85,1.6),"828781")
 			w.oval(ac,Vector3(0,.45,0),Vector3(1.27,.05,1.27),"293336")
 			for k in 6: w.block(ac,Vector3(0,.48,k*.19-.48),Vector3(1.14,.043,.06),"9fa49a")
+	if kind>=13: return
 	if kind>=8:
 		avenues.facade(w,root,kind,x,z,top,n)
 	elif public_site or kind==7:
@@ -271,7 +335,7 @@ func extension(w,p,root,x,z,kind):
 	var span = wings[p]
 	var edge = x+span
 	var depth = z if z==4 else z-1
-	var paint = PAINT[kind]
+	var paint = skyline.SIDING[skyline.variety(Vector2(root.position.x,root.position.z),buildings[p].district)] if kind<3 else PAINT[kind]
 	var trim = TRIM[kind]
 	for a in range(x,edge+1):
 		for b in range(depth+1):
@@ -354,6 +418,9 @@ func decorate(w,p,kind,x,z,storey,n):
 	light.light_color = Color("ffda99" if kind<3 else "d1e9f5")
 	light.omni_range = 6.8
 	light.light_energy = 1.34
+	if kind>=13:
+		skyline.workshop(w,p,kind,z)
+		return
 	if kind>=8:
 		avenues.interior(w,p,kind,x,z)
 		return
@@ -413,20 +480,15 @@ func decorate(w,p,kind,x,z,storey,n):
 		for a in [-4,0,4]: fixture(w,p,a,back,"FRIDGE",{"Food":2,"Water":1})
 		for a in [-2,2]: desk(w,p+Vector2(a,3),true)
 		return
+	if kind==3:
+		police(w,p,storey)
+		return
 	# A counter separates the public entrance and the staff area.
 	for a in range(left,right+1):
 		if abs(a) in [0,3]: continue
 		if abs(a)<3: desk(w,p+Vector2(a,1),abs(a)==2)
 		else: divide(w,p,a,1,true)
 	match kind:
-		3:
-			for a in [left,left+1,right-1,right]:
-				fixture(w,p,a,-1 if a==right else back,"GUN LOCKER",{"Pistol":1,"Pistol rounds":12} if a<0 else {"Shotgun":1,"Shells":6} if storey==0 else {"Rifle":1,"Rifle rounds":12})
-			fixture(w,p,0,back,"AMMO",{"Vest":1,"Helmet":1,"Pistol rounds":12})
-			for a in [-3,3]:
-				desk(w,p+Vector2(a,-1),true)
-				desk(w,p+Vector2(a,-2),false)
-			for k in 12: w.prop(w.pos(p+Vector2(left+.135*k,1),1.55),Vector3(.045,2.65,.05),"2b3b40")
 		4:
 			for a in [left,-2,2,right]:
 				fixture(w,p,a,-1 if abs(a)==right else back,"TOOLBOX",{"Axe":1,"Parts":3} if a<0 else {"Crowbar":1,"Medkit":1})
@@ -449,20 +511,21 @@ func decorate(w,p,kind,x,z,storey,n):
 func draw(w,rect,origin,scale_px):
 	for p in buildings:
 		var b = buildings[p]
+		if w.map_open and (not w.frontier.known(w,p) or b.kind not in [3,5]): continue
 		var q = origin+p*scale_px
 		if not rect.grow(-9).has_point(q): continue
 		var half = Vector2(b.x,b.z)*scale_px
-		var tint = ["b9ac8e","c3b190","e2c59f","70bdff","ff795c","94ffcc","ffda67","c2b2da","f69764","c3b0ff","85d6ea","e8ca83","68f3d8"][b.kind]
+		var tint = ["b9ac8e","c3b190","e2c59f","70bdff","ff795c","94ffcc","ffda67","c2b2da","f69764","c3b0ff","85d6ea","e8ca83","68f3d8","d98754","97adc2"][b.kind]
 		w.hud.draw_rect(Rect2(q-half,half*2).intersection(rect),Color(tint))
 		if b.kind in [3,4,5,6] and (w.map_open or rect.grow(-24).has_point(q)):
 			w.label_at(q+Vector2(-5,5),["P","F","H","S"][b.kind-3],14,Color.WHITE)
 	if w.map_open:
 		for n in 4:
-			var offset = Vector2(-47,55 if n==2 else -44)
-			w.label_at(origin+HUBS[n]*scale_px+offset,NAMES[n],16,Color("ffe8c3"))
+			if not w.frontier.known(w,HUBS[n]): continue
+			var offset = Vector2(-47,35 if n==2 else -32)
+			w.label_at(origin+HUBS[n]*scale_px+offset,NAMES[n]+(" • "+["มหานคร","โรงงาน","ชนบท","เมืองท่า"][n] if regional else ""),16,Color("ffe8c3"))
 		var mid = w.hud.size/2
-		for i in 4:
-			w.label_at(mid+Vector2(-602,113+26*i),["P   สถานีตำรวจ","F   สถานีดับเพลิง","H   โรงพยาบาล","S   ซูเปอร์มาร์เก็ต"][i],17,Color(["70bdff","ff795c","94ffcc","ffda67"][i]))
+		w.label_at(mid+Vector2(359,0),"P  ตำรวจ    H  โรงพยาบาล",17,Color("a6ddc5"))
 		
 	if target!=null:
 		var pin_pos = origin+target*scale_px
@@ -470,10 +533,19 @@ func draw(w,rect,origin,scale_px):
 			w.hud.draw_arc(pin_pos,11,0,TAU,30,Color("fdf6ac"),2.2,true)
 
 func mark(w,point):
-	var goal = (point-w.hud.size/2)/1.10
+	var goal = (point-w.hud.size/2)/w.frontier.SCALE
 	var best = null
 	var distance = 12.
+	for i in 2:
+		var center=w.crossings.ISLES[i]
+		if goal.distance_to(center)<10. and w.frontier.known(w,center):
+			var dest=w.crossings.rooms[4*i]
+			target=null if target==dest else dest
+			w.notice="ยกเลิกหมุด" if target==null else w.crossings.NAMES[i]+" • ใช้สะพานทางใต้ของเกาะ"
+			w.notice_time=3.
+			return
 	for site in buildings:
+		if not w.frontier.known(w,site): continue
 		var d = goal.distance_to(site)
 		if d<distance:
 			best = site
@@ -482,3 +554,47 @@ func mark(w,point):
 		target = null if target==best else best
 		w.notice = "ยกเลิกหมุด" if target==null else "ปักหมุด  •  "+KINDS[buildings[target].kind]
 		w.notice_time = 2.2
+
+func police(w,p,storey):
+	# Keep the central corridor and both stair approaches clear.
+	for side in [-1,1]:
+		var jail = side<0 and storey==0
+		for j in range(-4,0): divide(w,p,2*side,j,false)
+		for x in [2,4,5]:
+			var tile = p+Vector2(side*x,0)
+			if jail:
+				w.grid.set_point_solid(Vector2i(tile))
+				for i in 6: w.prop(w.pos(tile+Vector2(i/6.-.42,0),1.23),Vector3(.048,2.31,.063),"313f45")
+				for h in [.2,1.2,2.33]: w.prop(w.pos(tile,h),Vector3(1.,.067,.075),"536262")
+			else: divide(w,p,side*x,0,true)
+		var gate = p+Vector2(side*3,0)
+		w.openings.add(w,gate,false)
+		w.prop(w.pos(gate,2.39),Vector3(1.81,.38,.14),"273837")
+		w.district_art.sign_text(w,w,("ห้องขัง" if jail else "ห้องสอบสวน" if side<0 else "คลังอาวุธ" if storey==0 else "ของกลาง"),w.pos(gate+Vector2(0,.08),2.39),.0037)
+		for x in [1,2]: desk(w,p+Vector2(side*x,1),x==1)
+	for x in [-5,-4]: fixture(w,p,x,-4,"DRAWERS",{"Water":1,"Snack":1} if storey==0 else {"Bandage":2,"Alarm":1})
+	fixture(w,p,0,-4,"AMMO",{"Vest":1,"Helmet":1,"Pistol rounds":12})
+	fixture(w,p,4,-4,"GUN LOCKER",{"Pistol":1,"Pistol rounds":12})
+	fixture(w,p,5,-1,"GUN LOCKER",{"Shotgun":1,"Shells":6} if storey==0 else {"Rifle":1,"Rifle rounds":12})
+	for z in [-3,-2]:
+		var q = p+Vector2(5,z)
+		w.grid.set_point_solid(Vector2i(q))
+		w.prop(w.pos(q,1.),Vector3(.16,1.9,1.),"475458")
+		for k in 3:
+			var a = q+Vector2(-.18,k*.29-.28)
+			w.prop(w.pos(a,1.23),Vector3(.06,1.2,.065),"1c2225")
+			w.prop(w.pos(a,.72),Vector3(.13,.57,.15),"784831")
+			w.prop(w.pos(a,1.04),Vector3(.09,.13,.32),"24272b")
+	if storey:
+		desk(w,p+Vector2(-4,-2),true)
+		desk(w,p+Vector2(-4,-1),false)
+	else:
+		for z in [-2,-1]:
+			var q = p+Vector2(-5,z)
+			w.grid.set_point_solid(Vector2i(q))
+			w.prop(w.pos(q,.36),Vector3(.85,.49,.99),"626966")
+			w.prop(w.pos(q,.64),Vector3(.82,.1,.99),"9a916b")
+		var wc = p+Vector2(-3,-4)
+		w.grid.set_point_solid(Vector2i(wc))
+		w.prop(w.pos(wc,.35),Vector3(.52,.48,.7),"dddacf",Vector3.ZERO,true)
+		w.prop(w.pos(wc+Vector2(0,-.28),.64),Vector3(.56,.6,.21),"ebe8dc")

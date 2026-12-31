@@ -37,31 +37,78 @@ func capture():
 	for e in scene.enemies: e.body.queue_free()
 	scene.enemies.clear()
 	var a = scene.city.avenues
-	var diner = a.stops[0]
-	var station = a.stops[1]
+	var school = scene.rescue.site(scene,0)
+	var diner = scene.rescue.site(scene,2)
 	var camp = a.camps[0]
-	for row in [[diner,"FRAME",14.2],[station,"PUMPS",14.5],[camp,"CAMP",17.4]]:
-		var site = row[0]
-		place(scene,site+Vector2(1.29,8.75),141.,-.75,row[2])
-		scene.camera.rotation = Vector3(-.57,.37,0.)
-		scene.camera.position = scene.pos(site+Vector2(0,3.),1.4)+scene.camera.basis.z*28.
-		await frame(row[1])
-	place(scene,diner+Vector2(1.43,1.04),128.,1.23,10.8)
-	scene.camera.rotation = Vector3(-.89,.38,0.)
-	scene.camera.position = scene.pos(diner,.34)+scene.camera.basis.z*28.
-	await frame("INSIDE")
 	place(scene,camp+Vector2(-.31,7.43),137.,.14,11.)
-	scene.camera.rotation = Vector3(deg_to_rad(-46),.51,0.)
-	scene.follow()
 	scene.townsfolk.tick(scene,.04)
-	scene.hud.visible = true
+	scene.kits = 1
 	scene.journey.open(scene,scene.townsfolk.people[0])
-	await frame("MEET")
+	scene.journey.answer(scene,0)
+	scene.journey.answer(scene,4)
 	scene.journey.close(scene)
+	var g = scene.rescue.survivor(scene)
+	assert(g.title=="เคซีย์")
+	place(scene,school+Vector2(1.29,8.75),139.,-.75,14.4)
+	scene.camera.rotation = Vector3(-.57,.37,0.)
+	scene.camera.position = scene.pos(school+Vector2(0,3.),1.4)+scene.camera.basis.z*28.
+	await frame("SCHOOL")
+	for row in [[diner,"DINER"],[school,"FRAME"]]:
+		var site = row[0]
+		place(scene,site+Vector2(.05,2.22),130.,-2.6,10.2)
+		scene.camera.rotation = Vector3(-.92,.41,0.)
+		scene.camera.position = scene.pos(site,.52)+scene.camera.basis.z*28.
+		g.body.rotation.y = 2.46
+		await frame(row[1])
+	scene.hud.visible = true
+	scene.notice_time = 0.
+	scene.journey.open(scene,g)
+	await frame("MEET")
+	scene.journey.answer(scene,0)
 	scene.toggle_map()
 	await frame("MAP")
 	scene.toggle_map()
-	scene.slot = "user://preview23.save"
+	place(scene,scene.rescue.gate(scene,0)+Vector2(1.52,1.4),123.,.6,10.)
+	g.p = scene.rescue.gate(scene,0)+Vector2(.51,.32)
+	g.body.position = scene.pos(g.p)
+	scene.journey.open(scene,g)
+	await frame("RETURN")
+	scene.journey.answer(scene,0)
+	scene.journey.close(scene)
+	assert(g.joined)
+	var base = scene.SITES[0]
+	scene.repair(base,true)
+	place(scene,base,130.,PI,12.)
+	scene.homestead.prepare(scene,base)
+	for foe in scene.enemies.duplicate():
+		if scene.homestead.inside(scene,base,foe.p):
+			foe.body.queue_free()
+			scene.enemies.erase(foe)
+	scene.establish(base)
+	scene.parts = 10
+	scene.construction.start(scene,6,base,scene.gate(base),3,240)
+	var guard = scene.guards[5]
+	guard.p = scene.gate(base)+Vector2(-1,-2)
+	guard.life.energy = 90.
+	guard.hp = 100
+	scene.give_order(guard,"base")
+	for i in 80:
+		scene.defend(.04)
+		if guard.active: break
+	scene.construction.tick(scene,9.)
+	scene.notice_time = 0.
+	scene.camera.rotation = Vector3(-.52,.49,0.)
+	scene.camera.position = scene.pos(scene.gate(base),1.7)+scene.camera.basis.z*28.
+	scene.hud.queue_redraw()
+	await frame("WORK")
+	scene.construction.tick(scene,360.)
+	for i in 200:
+		scene.defend(.04)
+		if guard.active and guard.get("tower",false): break
+	scene.hud.visible = false
+	scene.camera.size = 9.5
+	await frame("TOWER")
+	scene.slot = "user://preview25.save"
 	scene.checkpoint()
 	scene.waiting = true
 	var key = InputEventKey.new()

@@ -156,6 +156,7 @@ func interior(w,p,kind,x,z):
 	match kind:
 		8:
 			# Vinyl booths, tiled floor, service counter and kitchen pass.
+			kitchen(w,p)
 			for i in range(1-x,x):
 				for j in range(back,z):
 					w.prop(w.pos(p+Vector2(i,j),.101),Vector3(.997,.014,.997),"c8b99c" if (i+j)%2 else "455150")
@@ -176,6 +177,7 @@ func interior(w,p,kind,x,z):
 			for i in [-4,4]: c.fixture(w,p,i,back,"FRIDGE",{"Food":3,"Water":2})
 			c.fixture(w,p,-1,back,"PANTRY",{"Coffee":2,"Snack":3})
 		9:
+			emergency_room(w,p,z)
 			for i in [-5,-3,2,4]:
 				for j in [-1,2]:
 					c.desk(w,p+Vector2(i,j),false)
@@ -204,9 +206,79 @@ func interior(w,p,kind,x,z):
 			for j in range(-3,4):
 				w.prop(w.pos(p+Vector2(0,j),.11),Vector3(3.9,.018,.99),"56817e")
 		12:
+			for i in [-1,0,1]:
+				var q = p+Vector2(i,back)
+				w.grid.set_point_solid(Vector2i(q))
+				w.prop(w.pos(q,.55),Vector3(.99,.9,.81),"71563e")
+				w.prop(w.pos(q,1.04),Vector3(.99,.083,.86),"c2b798")
+				w.prop(w.pos(q+Vector2(0,.42),.83),Vector3(.35,.043,.045),"dbcca9")
+				if i==0:
+					w.prop(w.pos(q,1.09),Vector3(.71,.04,.57),"425e63")
+					w.prop(w.pos(q+Vector2(0,-.29),1.24),Vector3(.052,.34,.054),"a9b3ae")
+				else:
+					for j in 3: w.prop(w.pos(q+Vector2(.23*j-.22,0),1.21),Vector3(.17,.25,.17),"ae623c" if i>0 else "7c9476")
+			w.prop(w.pos(p+Vector2(0,-1),.113),Vector3(2.66,.018,1.57),"78543e")
 			for i in [-4,3]:
 				c.bed(w,p+Vector2(i,back),false)
 				c.desk(w,p+Vector2(i,2),true)
 				c.fixture(w,p,i,0,"TOOLBOX",{"Parts":2,"Bandage":1})
 			for i in [-2,2]:
 				for j in range(back,1): c.divide(w,p,i,j,false)
+
+# Small details use the existing batched geometry and sit on furniture or walls.
+# Nothing added on the floor narrows the escape route through the classroom.
+func emergency_room(w,p,z):
+	var slate = "264942"
+	var chalk = "dfd3b6"
+	for side in [-1,1]:
+		for i in 8:
+			var q = p+Vector2(side*3-1.32+(i%4)*.74,-z+.322)
+			w.prop(w.pos(q,1.79-int(i/4)*.28),Vector3(.35+.09*(i%3),.022,.02),chalk,Vector3(0,0,.11*sin(i)))
+		w.prop(w.pos(p+Vector2(5.73*side,0),1.42),Vector3(.121,1.72,3.65),"896344")
+		for i in 7:
+			var card = p+Vector2(5.648*side,-1.42+i*.47)
+			w.prop(w.pos(card,1.68 if i%2 else 1.21),Vector3(.022,.56,.406),["dfd3b6","bebe9c","b8986a"][i%3],Vector3(.12*sin(i*3),0,0))
+	for x in [-5,-3,2,4]:
+		for y in [-1,2]:
+			var xy = p+Vector2(x,y)
+			if x==2 and y==-1: continue
+			for i in range(1,posmod(x+y,3)+2):
+				w.prop(w.pos(xy+Vector2(.26,-.13),.9+.069*i),Vector3(.34,.065,.43),[slate,"8b3427","b89b60"][i%3],Vector3(0,.16*i,0))
+			w.prop(w.pos(xy+Vector2(-.36,-.14),.946),Vector3(.235,.03,.026),"d9a54b",Vector3(0,.39*x,0))
+	# Battery radio, whip antenna, speaker grille and a map under the receiver.
+	var a = w.pos(p+Vector2(2,-1),.92)
+	w.prop(a+Vector3(0,.177,0),Vector3(.81,.353,.42),"243334")
+	for i in 7: w.prop(a+Vector3(-.338+i*.047,.18,.219),Vector3(.022,.24,.025),"79888a")
+	w.prop(a+Vector3(.18,.215,.224),Vector3(.3,.11,.016),"edbe6a")
+	w.prop(a+Vector3(-.28,.847,0),Vector3(.023,1.07,.024),"a6aba5",Vector3(0,0,-.13))
+	for x in [.08,.24]:
+		w.prop(a+Vector3(x,.083,.24),Vector3(.094,.094,.078),"c5c3a2",Vector3.ZERO,true)
+	for i in 24:
+		var spot = p+Vector2(cos(i*2.4)*(1.+i*.11),sin(i*2.4)*(1.1+i*.08))
+		w.prop(w.pos(spot,.123),Vector3(.237,.012,.33),chalk if i%4 else "b8986a",Vector3(0,i*1.39,0))
+
+func kitchen(w,p):
+	for x in [-4,4]:
+		for z in [-1,2]:
+			var table = w.pos(p+Vector2(x,z),.92)
+			for i in 2:
+				var at = table+Vector3(.12+.18*i,0,-.24)
+				w.prop(at+Vector3(0,.107,0),Vector3(.11,.214,.11),"cb9c3c" if i else "a3422b")
+				w.prop(at+Vector3(0,.238,0),Vector3(.067,.06,.068),"eae0c4")
+			for s in [-1,1]:
+				var bench = table+Vector3(0,0,s)
+				w.prop(bench+Vector3(0,-.167,s*.245),Vector3(1.83,.082,.248),"e9bc90")
+				w.prop(bench+Vector3(0,-.168,-s*.1),Vector3(1.84,.082,.52),"b44b38")
+				for i in 6:
+					w.prop(bench+Vector3(-.75+.3*i,-.015,s*.194),Vector3(.03,.61,.034),"9d3931")
+	var stove = w.pos(p+Vector2(2,-2),1.2)
+	w.prop(stove+Vector3(0,.058,0),Vector3(1.76,.112,.67),"354448")
+	for i in 4:
+		w.prop(stove+Vector3(-.66+i*.44,.123,0),Vector3(.354,.04,.4),"1c2526",Vector3.ZERO,true)
+	for i in 2:
+		var cup = w.pos(p+Vector2(-2+i*.37,-2),1.26)
+		w.prop(cup,Vector3(.24,.27,.24),"eae0c4",Vector3.ZERO,true)
+		w.prop(cup+Vector3(0,.1,0),Vector3(.18,.02,.18),"443530",Vector3.ZERO,true)
+	for s in [-1,1]:
+		w.prop(w.pos(p+Vector2(s*5.8,.16),1.65),Vector3(.13,.98,6.88),"354448")
+		for i in 6: w.prop(w.pos(p+Vector2(s*5.7,-3.21+i*1.32),1.65),Vector3(.058,1.04,.077),"b8986a")

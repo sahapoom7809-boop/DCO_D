@@ -2,7 +2,7 @@ extends RefCounted
 
 # Each outpost has a keeper and a courier. The car stays in the ordinary
 # fleet for collision, visibility and save/load even when its driver gets out.
-const NAMES = [["เรน","ฟลินน์"],["บรูก","รอย"],["ซาชา","ไมกา"],["เจส","ไวแอตต์"]]
+const NAMES = [["เรน","ฟลินน์","โซล","นีล"],["บรูก","รอย","เดล","ลินน์"],["ซาชา","ไมกา","รีด","ฟิน"],["เจส","ไวแอตต์","เจย์","ริน"]]
 const VOICES = ["ไฟที่สถานีดับไปสามคืนแล้ว เราคอยฟังเสียงคนเคาะรั้ว","เราเคยดูแลถนนสายนี้ ก่อนขบวนอพยพจะทิ้งเราไว้","เราปลูกอาหารได้ แต่คนดูแลแปลงผักกำลังป่วย","รถส่งของหายไปสองคัน เราไม่ไว้ใจรถที่ผ่านมาง่าย ๆ"]
 const ROUTE = ["พักที่ค่าย","เดินไปขึ้นรถ","ขับไปหาเสบียง","ค้นร้าน","ขนของกลับรถ","ขับกลับค่าย","ส่งของที่ค่าย"]
 var people = []
@@ -18,10 +18,13 @@ func save():
 		data.append([f.state,f.goods,f.car,f.event,f.rest,members])
 	return data
 
-func setup(w,data):
+var portraits = []
+
+func setup(w,data,stored=[],modern=false):
 	var a = w.city.avenues
-	var excluded = w.people.map(func(b):return b.face)
-	var spare = range(12).filter(func(i):return i not in excluded)
+	var excluded = w.people.slice(0,8).map(func(b):return b.face)
+	var spare = range(12 if w.legacy_cast else 24).filter(func(i):return i not in excluded)
+	if not w.legacy_cast: portraits = spare.slice(0,16) if stored.is_empty() else stored
 	for n in 4:
 		var site = a.camps[n]
 		var start = site+Vector2(10 if n<2 else -10,10)
@@ -41,19 +44,24 @@ func setup(w,data):
 				w.fleet.park(w,[0,3,1,0][n],at,PI,w.fleet.HP[[0,3,1,0][n]])
 				break
 		if f.car>=0: w.fleet.parked[f.car].owner = f.name
-		for j in 2:
+		for j in (2 if f.state=="fallen" else 4):
 			var bio = w.people[1+n+j].duplicate()
 			bio.name = NAMES[n][j]
 			bio.face = spare[n%spare.size()] if j==0 else w.people[1+(n+3)%7].face
 			bio.coat = ["437165","90442c","998050","425d72"][n] if j==0 else ["595741","694436","534729","3f4856"][n]
 			bio.look = (n+j)%4
-			var at = site+Vector2(-1.3 if j==0 else 1.3,6.)
+			if j>=2:
+				bio.face = (bio.face+j*3+n)%12
+				bio.coat = "91744d" if j==2 else "446959"
+			if not w.legacy_cast: bio.face = portraits[n*4+j]
+			bio.height = w.tailor.cast.SHAPE[bio.face][0]
+			var at = site+[Vector2(-1.3,6),Vector2(1.3,6),Vector2(-3,6),Vector2(3,6)][j]
 			var body = w.actor(at,true,8+n*2+j,bio)
-			var g = {"p":at,"home":at,"next":at,"repath":0.,"hp":4,"title":bio.name,"bio":bio,"body":body,"faction":n,"driver":j==1,"in_car":false,"stage":0,"timer":1.5+n,"cargo":0,"loot":null,"task":"เฝ้าประตู","hit":0.,"fire":0.,"joined":false,"active":false,"stagger":0.,"delay":0.,"life":{"run":10,"branches":[0,0,0,0,0],"mastery":[0,0,0,0,0]},"id":j}
-			if not data.is_empty():
+			var g = {"p":at,"home":at,"next":at,"repath":0.,"hp":100,"title":bio.name,"bio":bio,"body":body,"faction":n,"driver":j==1,"in_car":false,"stage":0,"timer":1.5+n,"cargo":0,"loot":null,"task":"เฝ้าประตู","hit":0.,"fire":0.,"joined":false,"active":false,"stagger":0.,"delay":0.,"life":{"job":-1,"run":10,"branches":[0,0,0,0,0],"mastery":[0,0,0,0,0]},"id":j}
+			if not data.is_empty() and j<data[n][5].size():
 				var v = data[n][5][j]
 				g.p = v[0]
-				g.hp = v[1]
+				g.hp = clampi(v[1]*(1 if modern else 25),0,100)
 				g.stage = v[2]
 				g.timer = v[3]
 				g.cargo = v[4]
@@ -66,14 +74,23 @@ func setup(w,data):
 			g.body.visible = not g.in_car and g.hp>0
 			people.append(g)
 			f.members.append(g)
-		if f.state=="fight": arm(f)
+		if f.state=="fight": stand_down(f)
+
+const GRACE=8.
+func stand_down(f):
+	f.alert=-1.
+	for g in f.members: hostile.erase(g)
 
 func arm(f):
 	f.state = "fight"
+	stand_down(f)
+
+func engage(f):
 	for g in f.members:
 		if g.hp>0 and g not in hostile: hostile.append(g)
 
 func down(w,g):
+	if not g.in_car: w.aftermath.fallen(w,g)
 	g.body.visible = false
 	hostile.erase(g)
 	var f = groups[g.faction]
@@ -89,8 +106,43 @@ func announce(w,f,line):
 	w.notice = f.name+" • "+line
 	w.notice_time = 4.1
 
+func warning(w):
+	for f in groups:
+		if f.state!="fight" or f.get("alert",-1.)<=0.: continue
+		var rect=Rect2(w.hud.size*.5+Vector2(-237,-169),Vector2(474,53))
+		w.hud.draw_rect(rect,Color("321d15ed"))
+		w.hud.draw_rect(Rect2(rect.position,Vector2(474.*minf(1.,f.alert/GRACE),4)),Color("f4a654"))
+		w.journey.chat.fit(w,rect.position+Vector2(13,35),f.name+" • ถอยหรือเจรจา ก่อนเปิดยิงใน %d วิ."%ceili(f.alert),448,19,Color("ffe3ad"))
+		return
+
+func watch(w,f,dt):
+	var close=false
+	var seen=false
+	for g in f.members:
+		if g.hp<=0 or g.in_car: continue
+		var d=g.p.distance_to(w.player)
+		if d>13.: continue
+		var edge=w.player-g.p.direction_to(w.player)*1.95 if w.driving else w.player
+		if not w.clear_line(g.p,edge): continue
+		seen=true
+		if d<=9.: close=true
+	if not seen or (not close and f.get("alert",-1.)!=0.):
+		stand_down(f)
+		return
+	if f.get("alert",-1.)<0.:
+		f.alert=GRACE+(4. if w.ops.plan.lead==3 else 0.)
+		announce(w,f,"หยุดก่อน! ถอยออกไปหรือเข้ามาเจรจา")
+	elif f.alert>0.:
+		f.alert=maxf(0.,f.alert-dt)
+		if f.alert==0.:
+			engage(f)
+			announce(w,f,"หมดเวลาเตือน • หลบออกจากแนวยิง!")
+
 func incident(w,f,dt):
 	f.rest = maxf(0.,f.rest-dt)
+	if f.state=="fight":
+		watch(w,f,dt)
+		return
 	if f.state=="demand":
 		if w.player.distance_to(f.base)>23:
 			f.state = "quiet"
@@ -98,7 +150,7 @@ func incident(w,f,dt):
 		elif w.player.distance_to(f.base+Vector2(0,6))<6.5:
 			if f.rest<=0.:
 				arm(f)
-				announce(w,f,"พวกเขาเปิดฉากยิงแล้ว!")
+				watch(w,f,0.)
 		return
 	if f.state!="quiet" or f.rest>0 or w.player.distance_to(f.base+Vector2(0,7))>14: return
 	if f.members[0].hp<=0 and f.members[1].in_car: return
@@ -107,8 +159,8 @@ func incident(w,f,dt):
 	if f.id in [1,3]:
 		if die==1 or die==3:
 			arm(f)
-			f.rest = 2.5
-			announce(w,f,"ซุ่มโจมตี! หาที่กำบัง")
+			f.rest = 0.
+			watch(w,f,0.)
 		else:
 			f.state = "demand"
 			f.rest = 16.
@@ -124,15 +176,19 @@ func incident(w,f,dt):
 				w.senses.noise(w,f.base+Vector2(0,7),12.)
 
 func tick(w,dt):
+	for g in people: w.fieldwork.stow(g)
+	w.relief.tick(w,dt)
 	var sync = false
 	for f in groups:
 		if f.state=="fallen": continue
 		if w.player.distance_squared_to(f.base)>8100.:
+			if f.state=="fight": stand_down(f)
 			if f.state=="demand": f.state = "quiet"
 			continue
 		incident(w,f,dt)
 		for g in f.members:
 			if w.result!="": return
+			if w.relief.assigned(g): continue
 			if g.hp<=0:
 				if g in hostile: down(w,g)
 				continue
@@ -143,11 +199,17 @@ func tick(w,dt):
 				sync = drive(w,f,g,dt) or sync
 				continue
 			w.reset_gun(g.body,dt)
-			w.motion.soil(g.body,g.hp,4)
+			w.motion.soil(g.body,g.hp,100)
 			w.stride(g.body,0.,0.)
 			w.combat_pose(g.body,false,0.)
 			if g.stagger>0.: continue
 			if defend(w,f,g,dt): continue
+			if f.state=="fight" and f.get("alert",-1.)>0 and g.p.distance_to(w.player)<10.:
+				g.body.rotation.y=atan2(g.p.x-w.player.x,g.p.y-w.player.y)
+				g.task="เตือนให้ถอย • คุยได้"
+				continue
+			if f.state!="fight" and w.make_way(g,dt): continue
+			if w.pause_yield(g,dt): continue
 			if w.player.distance_to(g.p)<2.18 and w.clear_line(g.p,w.player):
 				g.task = "คุยได้" if f.state!="sos" else "ต้องการชุดยา"
 				g.body.rotation.y = atan2(g.p.x-w.player.x,g.p.y-w.player.y)
@@ -157,9 +219,8 @@ func tick(w,dt):
 				continue
 			if g.driver and f.car>=0:
 				courier(w,f,g,dt)
-			else:
-				g.task = "ต้องการชุดยา" if f.state=="sos" else "เฝ้าประตู"
-				if walk(w,g,g.home,dt,2.6,.28): g.body.rotation.y = PI+.49*sin(w.breath*.87)
+				if g.cargo>0 and not g.in_car: w.fieldwork.carry(w,g)
+			else: w.fieldwork.post(w,f,g,dt)
 	if sync:
 		w.parked_stamp = -1
 		w.refresh_vehicle()
@@ -172,28 +233,45 @@ func defend(w,f,g,dt):
 		if d<closest and w.clear_line(g.p,e.p):
 			closest = d
 			enemy = e
-	var aiming = f.state=="fight" and f.rest<=0 and g.p.distance_to(w.player)<closest
-	if aiming:
-		var edge = w.player if not w.driving else w.player+w.TRUCK_HALF.y*g.p.direction_to(w.player)*-1.2
-		aiming = w.clear_line(g.p,edge)
+	var aiming=false
+	var ally=null
+	if g in hostile and f.get("alert",-1.)==0.:
+		var edge=w.player-g.p.direction_to(w.player)*1.95 if w.driving else w.player
+		if g.p.distance_to(w.player)<closest and w.clear_line(g.p,edge):
+			closest=g.p.distance_to(w.player)
+			aiming=true
+		for peer in w.guards:
+			if not peer.joined or peer.hp<=0 or peer.in_car or not peer.body.visible: continue
+			var d=g.p.distance_to(peer.p)
+			if d<closest and w.clear_line(g.p,peer.p):
+				closest=d
+				ally=peer
+				aiming=true
 	if not aiming and enemy==null: return false
-	var target = w.player if aiming else enemy.p
+	var target=ally.p if ally!=null else w.player if aiming else enemy.p
+	if closest<w.instincts.resolve(g.bio) and not g.driver and not w.relief.assigned(g):
+		w.instincts.retreat(w,g,target,dt)
+		if not w.clear_line(g.p,target): return true
 	var axis = g.p.direction_to(target)
 	g.task = "ซุ่มโจมตี" if aiming else "ป้องกันค่าย"
 	g.body.rotation.y = atan2(-axis.x,-axis.y)
 	w.combat_pose(g.body,true,dt)
 	if g.fire>0: return true
-	g.fire = 1.95 if aiming else 1.38
+	g.fire = (1.95 if aiming else 1.38)*w.instincts.cadence(g.bio)
 	w.blast(g.body,target,true,true)
 	if aiming:
-		if w.driving: w.fleet.damage(w,7)
+		var shot=w.instincts.shot(w,1,closest,g,true)
+		if ally!=null: w.harm_survivor(ally,maxi(1,shot-10+w.instincts.bite(w,ally)))
+		elif w.driving: w.fleet.damage(w,7)
 		elif w.grace<=0.:
 			w.searching = null
-			w.hp -= maxi(2,9-w.protection()-w.skills.block_hit())
+			var damage=maxi(1,shot-10+w.instincts.bite(w))
+			w.hp -= damage
+			w.recovery_team.wound(w,null,damage)
 			w.grace = .72
 			if w.hp<=0 and not w.succession.pass_on(w): w.result = "SIGNAL LOST"
 	else:
-		enemy.hp -= 1
+		enemy.hp -= w.instincts.shot(w,1,closest,g)
 		enemy.stagger = .17
 		if enemy.hp<=0:
 			w.collapse(enemy.body,axis)
@@ -249,8 +327,10 @@ func courier(w,f,g,dt):
 				g.p = car.p
 				g.repath = 0.
 		3:
+			if g.loot in w.journal.points: g.loot = null
 			if g.loot==null:
 				for pt in w.cache_rooms.get(f.shop,[]):
+					if pt in w.journal.points: continue
 					if not w.caches.has(pt) or w.caches[pt].items.is_empty() or w.caches[pt].seen: continue
 					var dest = approach(w,pt)
 					if dest==null: continue
@@ -293,12 +373,15 @@ func approach(w,p):
 		if w.floor_clear(q) and w.room_at(q)==w.room_at(p): return q
 	return null
 
-func options(f):
-	return ["ส่งชุดยา 1 ชุด" if f.state=="sos" else "จ่ายอาหาร 2 มื้อ" if f.state=="demand" else "เสนออาหาร 1 มื้อ","ขอฟังเรื่องของค่าย","แลก 1 อะไหล่เป็นอาหาร","ชี้ทางไปร้านในพื้นที่","ปฏิเสธคำขู่" if f.state=="demand" else "ถามเรื่องเสบียง","ออกจากบทสนทนา"]
+func options(w,f):
+	var info = "คุยกับคนถัดไป" if w.near_people().size()>1 else "ขอฟังเรื่องของค่าย"
+	var rescue = w.rescue.from_camp(w,f)
+	var trade = "แลก 1 อะไหล่เป็นอาหาร" if not w.rescue.post(f) else "แลก 1 อะไหล่ • สูงสุด 2 มื้อ"
+	return ["ส่งชุดยา 1 ชุด" if f.state=="sos" else "จ่ายอาหาร 2 มื้อ" if f.state in ["demand","fight"] else "เสนออาหาร 1 มื้อ",info,trade,"ชี้ทางไปร้านในพื้นที่","ปฏิเสธคำขู่" if f.state=="demand" else rescue if rescue!="" else "ถามเรื่องเสบียง","ออกจากบทสนทนา"]
 
 func greeting(w,g):
 	var f = groups[g.faction]
-	w.journey.line = {"demand":"ทิ้งอาหารไว้สองมื้อ แล้วเราจะเปิดทางให้","sos":"คนของเราถูกกัด มีชุดยาติดตัวบ้างไหม?","ally":"ดีใจที่เห็นคุณกลับมา ยังต้องการอะไรอีกไหม?"}.get(f.state,VOICES[g.faction])
+	w.journey.line = {"fight":"วางอาหารสองมื้อไว้แล้วเราจะหยุดยิง หรือถอยกลับไป","demand":"ทิ้งอาหารไว้สองมื้อ แล้วเราจะเปิดทางให้","sos":"คนของเราถูกกัด มีชุดยาติดตัวบ้างไหม?","ally":"ดีใจที่เห็นคุณกลับมา ยังต้องการอะไรอีกไหม?"}.get(f.state,VOICES[g.faction])
 	w.journey.topic = f.name+"  •  เสบียงในค่าย %d หน่วย"%f.goods
 
 func answer(w,g,i):
@@ -307,7 +390,7 @@ func answer(w,g,i):
 	if i==5: j.close(w)
 	elif i==0:
 		var aid = f.state=="sos"
-		var cost = 2 if f.state=="demand" else 1
+		var cost = 2 if f.state in ["demand","fight"] else 1
 		if (w.kits if aid else w.meals)<cost:
 			j.line = "ดูเหมือนคุณจะมีของไม่พอ"
 			j.topic = "ลองค้นตู้ในอาคารแล้วกลับมาใหม่"
@@ -320,10 +403,16 @@ func answer(w,g,i):
 			else:
 				w.meals -= cost
 				f.goods += cost
+				stand_down(f)
 				f.state = "ally" if cost==1 else "truce"
 				j.line = "ตกลง เราจะให้คุณผ่าน"
+			w.ops.plan.reputation[f.id]=mini(100,w.ops.plan.reputation[f.id]+(30 if aid else 15))
 			j.topic = "เปิดการแลกเปลี่ยนกับ "+f.name
 	elif i==1:
+		var nearby = w.near_people()
+		if nearby.size()>1:
+			j.open(w,nearby[(nearby.find(g)+1)%nearby.size()])
+			return
 		j.line = VOICES[g.faction]
 		j.topic = "รถของเราใช้ถนนหน้าค่ายขนของจากร้านกลับมาทุกวัน"
 	elif i==2:
@@ -331,21 +420,24 @@ func answer(w,g,i):
 		elif w.parts<1 or f.goods<1: j.line = "อะไหล่ของคุณหรือเสบียงของเราหมดแล้ว"
 		else:
 			w.parts -= 1
-			w.meals += 1
-			f.goods -= 1
-			j.line = "รับไปเลย อาหารหนึ่งมื้อ"
+			var amount = mini(2,f.goods) if w.rescue.post(f) or w.ops.plan.lead==4 else 1
+			w.meals += amount
+			f.goods -= amount
+			w.ops.plan.reputation[f.id]=mini(100,w.ops.plan.reputation[f.id]+10)
+			j.line = "รับไปเลย อาหาร %d มื้อ"%amount
 		j.topic = "อะไหล่ %d  •  อาหาร %d  •  เสบียงค่าย %d"%[w.parts,w.meals,f.goods]
 	elif i==3:
 		w.city.target = f.shop
 		j.line = "ฉันทำเครื่องหมายให้แล้ว ตามลูกศรไปได้เลย"
 		j.topic = w.city.title(f.shop)
 	elif i==4:
-		if f.state=="demand":
+		if w.rescue.from_camp(w,f)!="":
+			w.rescue.reply(w,f)
+		elif f.state=="demand":
 			arm(f)
-			f.rest = 2.5
+			f.rest=0.
 			j.close(w)
-			w.notice = "หาที่กำบัง • พวกเขากำลังชักปืน"
-			w.notice_time = 2.5
+			watch(w,f,0.)
 		else:
 			j.line = f.members[1].task if f.members[1].hp>0 else "คนขับของเราไม่กลับมาแล้ว"
 			j.topic = "เสบียงคงเหลือ %d หน่วย"%f.goods
@@ -365,12 +457,14 @@ func map_panel(w,mid):
 	for f in groups:
 		var r = place_button(w,5+f.id)
 		var tag = {"quiet":"ยังไม่รู้จัก","ally":"พันธมิตร","truce":"พักรบ","demand":"เรียกค่าผ่านทาง","sos":"ขอชุดยา","fight":"ศัตรู","fallen":"ร้าง"}[f.state]
+		if w.rescue.available(f): tag = "มีภารกิจ"
+		elif w.rescue.post(f): tag = "พันธมิตร • แลกอาหาร"
 		w.hud.draw_rect(r,Color("19323b"))
 		var tint = Color("ff806e") if f.state in ["fight","demand"] else Color(w.city.avenues.COLORS[f.id])
 		w.hud.draw_rect(Rect2(r.position,Vector2(4,49)),tint)
 		w.label_at(r.position+Vector2(14,21),str(f.id+1)+"   "+f.name,18,Color.WHITE)
 		w.label_at(r.position+Vector2(14,42),tag+"  •  %d ม."%roundi(w.city.surface(w.player).distance_to(f.base)),15,tint)
-		var at = mid+f.base*1.1
+		var at = mid+f.base*w.frontier.SCALE
 		w.hud.draw_arc(at,9.,0.,TAU,24,tint,2.,true)
 		w.label_at(at+Vector2(-4,5),str(f.id+1),14,Color.WHITE)
 	w.label_at(mid+Vector2(365,274),"แตะหมุดซ้ำเพื่อเปลี่ยนสาขา",16,Color("b4dbcd"))
@@ -396,7 +490,7 @@ func select_marker(w,pt):
 # Cutting the corner of a one metre doorway leaves no room for shoulders.
 func walk(w,g,goal,dt,speed,stop):
 	if g.p.distance_to(goal)<stop: return true
-	if g.p.distance_to(goal)>1. and g.get("stuck",0.)>1.:
+	if not w.relief.assigned(g) and g.p.distance_to(goal)>1. and g.get("stuck",0.)>1.:
 		for offset in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
 			var cell = g.p.round()+offset
 			var door = w.openings.entries.get(cell)

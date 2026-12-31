@@ -83,9 +83,11 @@ func save():
 	return [kind,hp,parked.map(func(c):return [c.kind,c.p,c.yaw,c.hp])]
 
 func swap(w,index):
-	if index<0 or w.driving or parked[index].has("owner") or not parked[index].node.visible: return
+	if index<0 or w.driving or parked[index].has("owner"): return
 	var next = parked[index]
-	parked[index] = {"p":w.car_pos,"yaw":w.truck.rotation.y,"node":w.truck,"kind":kind,"hp":hp}
+	var old=w.ops.car
+	w.ops.car=next.get("cargo",[70.,false,false,0,0,0])
+	parked[index] = {"cargo":old,"p":w.car_pos,"yaw":w.truck.rotation.y,"node":w.truck,"kind":kind,"hp":hp}
 	w.truck = next.node
 	w.car_pos = next.p
 	kind = next.kind
@@ -94,12 +96,12 @@ func swap(w,index):
 
 func obstacle(w,p,pad):
 	for c in parked:
-		if c.node.visible and p.distance_squared_to(c.p)<(2.+pad)*(2.+pad) and w.vehicle_gap(p,c.p,c.yaw)<pad: return true
+		if p.distance_squared_to(c.p)<(2.+pad)*(2.+pad) and w.vehicle_gap(p,c.p,c.yaw)<pad: return true
 	return false
 
 func collides(w,at,angle,skip=-1):
 	for i in range(-1 if skip>=0 else 0,parked.size()):
-		if i==skip or not (w.truck.visible if i<0 else parked[i].node.visible): continue
+		if i==skip: continue
 		var c = parked[i] if i>=0 else {"p":w.car_pos,"yaw":w.truck.rotation.y}
 		var d = c.p-at
 		if d.length_squared()>15.: continue
@@ -120,7 +122,6 @@ func nearest(w):
 	var distance = .91
 	for j in range(-1,parked.size()):
 		if j>=0 and parked[j].has("owner"): continue
-		if not (w.truck.visible if j<0 else parked[j].node.visible): continue
 		var p = w.car_pos if j<0 else parked[j].p
 		if p.distance_squared_to(w.player)>9: continue
 		var yaw = w.truck.rotation.y if j<0 else parked[j].yaw
@@ -135,7 +136,7 @@ func nearest(w):
 
 func damage(w,n):
 	if hp<=0: return
-	hp = maxi(0,hp-n)
+	hp = maxi(0,hp-(maxi(1,roundi(.7*n)) if w.ops.car[2] else n))
 	if hp==0:
 		w.velocity = Vector2.ZERO
 		w.notice = "รถเสีย • ลงรถหรือใช้อะไหล่ซ่อม"
@@ -155,6 +156,7 @@ func repair(w):
 
 func draw(w):
 	var pt = w.reload_rect().position
+	w.label_at(pt+Vector2(12,-71),"น้ำมัน %d%%  "%ceili(w.ops.car[0])+("ยางแตก" if w.ops.car[1] else "เกราะ" if w.ops.car[2] else ""),17,Color("ffcd86"))
 	var tint = Color("ffb068") if hp>HP[kind]*.28 else Color("ff7565")
 	w.hud.draw_rect(w.weapon_button(),Color("101d22ec"))
 	w.label_at(pt+Vector2(12,-44),NAMES[kind]+"  %d / %d"%[hp,HP[kind]],19,tint)
