@@ -268,7 +268,7 @@ func siege(w,e,dt):
 	w.infected.advance(w,e,dt,0.,true)
 	e.bash=e.get("bash",.35)-dt
 	if e.bash<=0.:
-		e.bash=.55 if e.get("variant",0)==5 else 1.12
+		e.bash=.55 if e.get("variant",0) in [5,7] else 1.12
 		w.mixer.play(w,"pound",target,-4.,16.,.78,2)
 		if target==gate: w.defense.damage(w,9.)
 		else:

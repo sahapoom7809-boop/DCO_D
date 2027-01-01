@@ -125,7 +125,7 @@ func valid(s):
 			for stats in pack[6]:
 				if not stats is Array: return false
 				if stats.is_empty(): continue
-				if stats.size()!=3 or stats[0] not in range(3) or stats[1] not in range(6): return false
+				if stats.size()!=3 or stats[0] not in range(3) or stats[1] not in range(8): return false
 				if not (stats[2] is int or stats[2] is float) or not (stats[2]>0 and stats[2]<=30): return false
 			for id in pack[5]:
 				if not id is int or id not in range(s[14].size()) or tagged.has(id): return false
@@ -163,7 +163,7 @@ func valid(s):
 	if bag.size()==24 and bag[23].has("variants"):
 		if not list(bag[23].variants,s[14].size()): return false
 		for k in bag[23].variants:
-			if not k is int or k not in range(6): return false
+			if not k is int or k not in range(8): return false
 	if bag.size()==24 and bag[23].has("strains"):
 		if not list(bag[23].strains,s[14].size()): return false
 		for k in bag[23].strains:

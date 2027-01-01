@@ -54,6 +54,9 @@ func raid(w):
 		var at=w.gate(w.camp)+Vector2((j%3-1)*2,6+int(j/4)*2) if lane.is_empty() else lane[0]+dir*3.
 		var before=w.enemies.size()
 		var mutation=randi_range(1,mini(5,day-1)) if day>=3 and j%4==0 else 0
+		if day>=5 and j<4 and dir==Vector2.DOWN:
+			at.x=w.gate(w.camp).x
+			mutation=7
 		var stats=group.reserve.back() if j>=regular else []
 		if stats.is_empty(): w.spawn(at,-1,mutation,true)
 		else: w.spawn(at,stats[0],stats[1],true)

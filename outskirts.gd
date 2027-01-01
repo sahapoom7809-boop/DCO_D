@@ -120,8 +120,11 @@ func spread(w,initial=false):
 	rng.seed=int(w.run_seed)*7919+day*313
 	var count=4 if initial else mini(1+int(day/5),4)
 	var added=0
+	var sources=active.duplicate()
 	while not pool.is_empty() and added<count and active.size()<18:
-		var p=pool.pop_at(rng.randi_range(0,pool.size()-1))
+		var p=null if initial else w.climate.neighbour(pool,sources)
+		if p==null: p=pool[rng.randi_range(0,pool.size()-1)]
+		pool.erase(p)
 		if infect(w,p): added+=1
 	if not initial and added>0:
 		w.bonds.news(w,"วันที่ %d • พบการติดเชื้อใหม่ %d หลัง • รวม %d หลัง"%[day,added,active.size()])

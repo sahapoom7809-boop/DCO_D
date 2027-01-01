@@ -80,7 +80,7 @@ func step(w,g,dt):
 		if g.members.is_empty(): return
 		g.p=Vector2.ZERO
 		for e in g.members: g.p+=e.p
-		g.p/=g.count
+		g.p/=g.members.size()
 		if g.members.all(func(e):return e.p.distance_to(w.player)>52.):
 			for e in g.members:
 				g.reserve.append([e.strain,e.variant,e.hp])
@@ -99,7 +99,7 @@ func step(w,g,dt):
 			dir=(tangent*signf(tangent.dot(dir)+.001)+offset.normalized()*.35).normalized()
 			goal=g.p+dir*10.
 	if g.members.is_empty():
-		g.p+=dir*minf(g.p.distance_to(goal),dt*(1.55 if w.night() else 1.1))
+		g.p+=dir*minf(g.p.distance_to(goal),dt*(1.55 if w.night() else 1.1)*(1.22 if g.time>0. else 1.))
 	if not g.reserve.is_empty() and not w.city.upstairs(w.player) and not w.daily.buffer(w,w.player) and g.p.distance_to(w.player)<38.: deploy(w,g)
 	for e in g.members:
 		if e.get("mode","idle") in ["chase","listen"] or e.has("heard"): continue
@@ -144,4 +144,9 @@ func draw(w,rect,origin,scale_px):
 		w.hud.draw_line(at,at+dir*11.,color,3.)
 		w.hud.draw_circle(at,7,Color("241d20"))
 		for d in [Vector2(-3,2),Vector2(3,2),Vector2(0,-3)]: w.hud.draw_circle(at+d,2.2,color)
-		if w.map_open: w.label_at(at+Vector2(-10,-11),str(g.count),16,color)
+		if w.map_open:
+			var goal=origin+destination(w,g)*scale_px
+			if g.time>0 and rect.grow(-8).has_point(goal):
+				w.hud.draw_dashed_line(at,goal,color,1.5,5.)
+				w.hud.draw_arc(goal,6.,0.,TAU,16,color,2.)
+			w.label_at(at+Vector2(-10,-11),str(g.count)+(" • ตามเสียง" if g.time>0 else ""),16,color)

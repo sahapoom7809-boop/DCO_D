@@ -1177,7 +1177,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.75.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.76.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1272,7 +1272,10 @@ func draw_hud():
 	hud.draw_rect(Rect2(42,73,226,10),Color("354448"))
 	hud.draw_rect(Rect2(42,73,226.*maxf(0,hp)/skills.max_hp(self),10),mint if grace<.5 else Color.SALMON)
 	hud.draw_rect(Rect2(hud.size.x-302,22,278,64),ink)
-	label_at(Vector2(hud.size.x-289,61),"วันที่ %d  •  %s"%[defense.day,["ทั่วไป","เสี่ยง","เสี่ยงสูง"][outbreak.risk(self,player)]],20,tint)
+	label_at(Vector2(hud.size.x-289,48),"วันที่ %d  •  %s"%[defense.day,["ทั่วไป","เสี่ยง","เสี่ยงสูง"][outbreak.risk(self,player)]],19,tint)
+	var sky=climate.title+(" • กลางคืน" if night() else "")
+	if climate.storm>.35: sky+=" • เสียงเบาลง"
+	journey.chat.fit(self,Vector2(hud.size.x-289,74),sky,252,17,Color("b5dbea"))
 	for left in [true,false]:
 		if driving and not left: continue
 		var anchor = Vector2(146 if left else hud.size.x-146,hud.size.y-145)
@@ -1934,7 +1937,7 @@ func travel(axis,dt):
 			skills.travel_extra(self,0,player.distance_to(car_before))
 			senses.engine -= dt
 			if senses.engine<=0:
-				senses.noise(self,player,16.-people[0].get("driver",0)*2.)
+				senses.noise(self,player,climate.engine(self))
 				senses.engine = .42
 		car_pos = player
 		refresh_vehicle()
@@ -5432,6 +5435,7 @@ var torch = SpotLight3D.new()
 var lamp_on = true
 var quality = 1 if OS.has_feature("android") else 2
 var options_delay = 0.
+var climate=preload("res://climate76.gd").new()
 var rain = 0.0
 const DETAIL = ["ประหยัดพลังงาน","กลาง","สูง","สูงสุด"]
 const OPTIONS = "user://visual.cfg"
@@ -5503,10 +5507,11 @@ func toggle_lamp():
 
 func update_weather(daylight):
 	if not torch.is_inside_tree(): return
-	var phase = fposmod(clock+float(run_seed%240),240.)
-	rain = smoothstep(0.,10.,phase)*(1.-smoothstep(38.,54.,phase))
-	var fog = maxf(rain*.26,.37*(1.-smoothstep(3.,23.,absf(clock-61.))))
-	var flash = rain*maxf(0,1.-absf(phase-24.)*5.)
+	climate.sample(self)
+	var phase=climate.phase
+	var fog=climate.fog
+	var flash=climate.flash
+	camera.environment.fog_density=.014+fog*.029
 	sun.shadow_opacity *= 1.-rain*.48
 	camera.environment.ambient_light_energy += .035*rain+.14*flash
 	sun.light_energy *= 1.-rain*.63
@@ -5526,7 +5531,7 @@ func update_weather(daylight):
 	var cone = Vector4(player.x,player.y,axis.x*reach,axis.y*reach)
 	torch.spot_range = clampf(reach+1.6,3.,15.)
 	lamp.light_energy += strength*.76*(1.-daylight)
-	var water = smoothstep(1.,13.,phase)*(1.-smoothstep(40.,80.,phase))
+	var water = climate.wet
 	var wet = water if quality>0 else 0.
 	fleet.illuminate(self,maxf(1.-daylight,.53*rain),wet)
 	var drops = rain if quality>=2 else 0.
@@ -5544,9 +5549,9 @@ func update_weather(daylight):
 	asphalt.set_shader_parameter("drops",drops)
 	asphalt.set_shader_parameter("rain",wet)
 	grade.set_shader_parameter("rain",rain*[0.,.35,.75,1.][quality])
-	grade.set_shader_parameter("wind",sin(phase*.29)*.14+.13)
+	grade.set_shader_parameter("wind",sin(phase*.29)*.14+.13+climate.storm*.39)
 	grade.set_shader_parameter("flash",flash)
-	grade.set_shader_parameter("mist",fog*[0.,0.,.64,1.][quality])
+	grade.set_shader_parameter("mist",fog*[0.,.42,.72,1.][quality])
 	grade.set_shader_parameter("shelter",1. if room_at(player)!=null else 0.)
 	grade.set_shader_parameter("wound",1.-smoothstep(12.,40.,hp))
 	grade.set_shader_parameter("dusk",1.-smoothstep(3.,26.,absf(clock-175.)))

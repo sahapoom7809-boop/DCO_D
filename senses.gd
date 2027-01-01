@@ -7,6 +7,7 @@ var engine = 0.
 var quiet = false
 
 func noise(w,source,radius):
+	if w.room_at(source)==null: radius=w.climate.sound(radius)
 	if radius>=14. and w.outbreak!=null: w.outbreak.roaming.hear(w,source,radius)
 	for e in w.enemies:
 		var d = source.distance_to(e.p)
@@ -24,6 +25,8 @@ func source_check(e,source,d,radius):
 func sees(w,e,p,in_truck=false):
 	var delta = p-e.p
 	var range_m = (6.5 if w.night() else 10.5)
+	if w.room_at(e.p)==null: range_m*=w.climate.sight()
+	if e.get("variant",0)==6 and w.night(): range_m*=1.7
 	if p==w.player:
 		if in_truck: range_m += 3.
 		elif w.night() and w.lamp_on: range_m += 2.6

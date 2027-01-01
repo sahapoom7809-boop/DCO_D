@@ -209,7 +209,7 @@ func attack(w,e,contact,dt):
 		e.body.rotation.y=atan2(-axis.x,-axis.y)
 		w.infected.advance(w,e,dt,prev.distance_to(e.p),false)
 		return true
-	var cycle=.84 if e.hp>1 else 1.04
+	var cycle=.48 if e.get("variant",0)==7 else .84 if e.hp>1 else 1.04
 	e.knock=e.get("knock",0.)+dt
 	e.body.rotation.y=0. if side>0 else PI
 	w.infected.advance(w,e,dt,0.,true)

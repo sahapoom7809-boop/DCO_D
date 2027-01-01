@@ -1,7 +1,7 @@
 extends RefCounted
 
-const TYPES=["","นักวิ่ง","เกราะเหล็ก","ปากหวีด","ถุงพิษ","ยักษ์"]
-const COLORS=["","ff832f","627995","ffcc46","b1db54","b43f34"]
+const TYPES=["","นักวิ่ง","เกราะเหล็ก","ปากหวีด","ถุงพิษ","ยักษ์","นักล่าราตรี","ตัวทุบ"]
+const COLORS=["","ff832f","627995","ffcc46","b1db54","b43f34","8cc6e7","e3a25e"]
 var countdown=105.
 var elapsed=0.
 var pulse=0.
@@ -23,7 +23,10 @@ func roll(w,p):
 	var danger=risk(w,p)
 	var age=day-3+danger*2
 	var chance=minf(.48,.04+.018*age+.036*danger)
+	if w.night(): chance=minf(.56,chance+.06)
 	if randf()>=chance: return 0
+	if day>=4 and w.night() and randf()<.28: return 6
+	if day>=5 and randf()<.2: return 7
 	var limit=1 if age<2 else 2 if age<4 else 3 if age<6 else 4 if age<9 else 5
 	return randi_range(1,limit)
 
@@ -32,7 +35,7 @@ func assign(w,e,k):
 	e.body.set_meta("variant",k)
 	e.alarm=0.
 	if k==0: return
-	e.hp=[2,2,6,3,3,10][k]
+	e.hp=[2,2,6,3,3,10,3,7][k]
 	var coat=e.body.get_node("Coat")
 	var head=e.body.get_node("Head")
 	var c=COLORS[k]
@@ -45,14 +48,35 @@ func assign(w,e,k):
 		w.oval(head,Vector3(0,-.11,-.16),Vector3(.32,.25,.21),c)
 	elif k==4:
 		for i in 5: w.oval(coat,Vector3(.22*cos(i*1.26),1.28+.19*sin(i*1.26),.19),Vector3(.36,.37,.34),c)
+	elif k==6:
+		for side in [-1,1]:
+			w.oval(head,Vector3(.049*side,.01,-.115),Vector3(.057,.028,.039),c)
+			w.block(coat,Vector3(.12*side,1.31,.165),Vector3(.041,.26,.044),c)
+	elif k==7:
+		for side in [-1,1]:
+			w.oval(coat,Vector3(.25*side,1.315,-.04),Vector3(.27,.34,.36),"655346")
+			w.oval(coat,Vector3(.25*side,1.35,-.045),Vector3(.277,.21,.369),c)
+			for j in 3:
+				w.oval(coat,Vector3(.25*side,1.30+.045*j,-.223),Vector3(.034,.034,.028),"282e31")
+		w.oval(head,Vector3(0,.09,0),Vector3(.38,.23,.39),"635446")
+		w.oval(head,Vector3(0,.057,-.035),Vector3(.39,.046,.454),c)
 	else:
 		e.body.scale*=1.29
 		for side in [-1,1]: w.oval(coat,Vector3(.29*side,1.36,0),Vector3(.42,.39,.44),c)
 
 func speed(w,e):
-	return [1.,1.64,.75,.94,.85,.83][e.get("variant",0)]*(1.1 if w.night() else 1.)*(1.+minf(.55,(w.defense.day-1)*.028))
+	if e.get("variant",0)==6 and w.night() and e.get("burst76",0.)>0.: return 2.35
+	return [1.,1.64,.75,.94,.85,.83,.91,.81][e.get("variant",0)]*(1.1 if w.night() else 1.)*(1.+minf(.55,(w.defense.day-1)*.028))
 
 func react(w,e,contact,dt):
+	if e.get("variant",0)==6:
+		e.alarm=maxf(0.,e.alarm-dt)
+		e.burst76=maxf(0.,e.get("burst76",0.)-dt)
+		if w.night() and contact!=null and contact[2] and e.alarm<=0. and e.p.distance_to(contact[0])>1.5:
+			e.alarm=5.
+			e.burst76=1.35
+			w.mixer.play(w,"snarl1",e.p,-3.,18.,1.25,3)
+		return
 	if e.get("variant",0)!=3: return
 	e.alarm=maxf(0.,e.alarm-dt)
 	if contact==null or not contact[2] or e.alarm>0: return

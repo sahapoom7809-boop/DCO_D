@@ -245,7 +245,7 @@ func attack(w,e,dt):
 	if not w.floor_clear(dst) or w.occupied_by_actor(dst,e.body):
 		e.erase("cross")
 		return false
-	e.climbing=e.get("climbing",0.)+dt
+	e.climbing=e.get("climbing",0.)+dt*(1.4 if e.get("variant",0) in [1,6] else 1.)
 	var phase=clampf((e.climbing-1.7)/1.5,0.,1.)
 	e.body.position=w.pos(e.p.lerp(dst,phase),2.42*sin(PI*phase))
 	e.body.rotation.y=atan2(e.p.x-dst.x,e.p.y-dst.y)

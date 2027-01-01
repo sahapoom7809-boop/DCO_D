@@ -104,8 +104,8 @@ jobs:
       - name: Rehearse 0.72.0 packaging on the release branch
         if: github.ref == 'refs/heads/release/coastal-search-072'
         run: python .github/publish72.py
-  publish75:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish 0.75.0]')
+  publish76:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish 0.76.0]')
     needs: apk
     runs-on: ubuntu-24.04
     permissions:
@@ -122,16 +122,16 @@ jobs:
           sdk=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$sdk/apksigner" verify --verbose build/Last-Frontier.apk
           "$sdk/aapt" dump badging build/Last-Frontier.apk > "$RUNNER_TEMP/badging"
-          grep -F "name='com.sahapoom.lastfrontier.v75' versionCode='79' versionName='0.75.0'" "$RUNNER_TEMP/badging"
+          grep -F "name='com.sahapoom.lastfrontier.v76' versionCode='80' versionName='0.76.0'" "$RUNNER_TEMP/badging"
       - name: Package the tested commit and publish downloads
         run: |
           set -euo pipefail
-          python .github/publish75.py
-          git add downloads/Last-Frontier-0.75.0.* downloads/Last-Frontier-0.75.0-source.zip test-report/index.html
+          python .github/publish76.py
+          git add downloads/Last-Frontier-0.76.0.* downloads/Last-Frontier-0.76.0-source.zip test-report/index.html
           git diff --cached --check
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish verified Last Frontier 0.75.0 APK, sources and Render dashboard'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish verified Last Frontier 0.76.0 APK, sources and Render dashboard'
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
           git push origin HEAD:refs/heads/main
           echo "RELEASE commit $(git rev-parse HEAD)"
       - name: Confirm public downloads and Render separately
-        run: python .github/publish75.py check
+        run: python .github/publish76.py check
