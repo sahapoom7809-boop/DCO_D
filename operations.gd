@@ -144,6 +144,7 @@ func tab(w,i):
 
 func rect(w,i):
 	var p=w.hud.size*.5
+	if yard and i>=16: return Rect2(p+Vector2(-536,-235+58*(i-16)),Vector2(315,52))
 	if i>=16: return Rect2(p+Vector2(-536,-215+80*(i-16)),Vector2(320,63))
 	if i==-3: return Rect2(p+Vector2(-287,-309),Vector2(158,56))
 	if i==-1: return w.hub.tab(w,1)
@@ -228,6 +229,10 @@ func act(w,i):
 	return ""
 
 var yard=false
+var removing=-1
+
+func remove_button(w,i):
+	return Rect2(w.hud.size*.5+Vector2(325,-235+58*i),Vector2(211,52))
 
 func input(w,e,tap):
 	if not shown and (w.skills.shown or w.supply.shown or w.recovery_team.shown or w.bonds.shown): return false
@@ -251,16 +256,28 @@ func input(w,e,tap):
 			reply="ตั้งฐานก่อนสร้างในลาน"
 			w.hud.queue_redraw()
 			return true
+		removing=-1
 		yard=not yard
 		reply=""
 		w.hud.queue_redraw()
 		return true
 	if yard:
 		if tap:
+			var previous=removing
+			removing=-1
+			reply=""
 			for i in w.daily.EXTRA.size():
 				if rect(w,i+16).has_point(e.position):
 					reply=w.daily.build(w,i)
-					if w.auto_save: w.checkpoint()
+				elif i in w.daily.addons(w) and remove_button(w,i).has_point(e.position):
+					if previous!=i:
+						removing=i
+						reply="แตะยืนยันเพื่อรื้อ"+w.daily.EXTRA[i]+" • แตะที่ว่างเพื่อยกเลิก"
+						break
+					reply=w.daily.salvage(w,i)
+				else: continue
+				if w.auto_save: w.checkpoint()
+				break
 			w.hud.queue_redraw()
 		return true
 	if tap:
@@ -288,9 +305,11 @@ func draw(w):
 		w.journey.chat.fit(w,p+Vector2(-115,-272),"ลานฐาน • "+w.daily.summary(w)+"   อะไหล่ในคลัง %d"%w.stash.get("Parts",0),495,22,gold)
 		for i in w.daily.EXTRA.size():
 			w.chip(rect(w,16+i),w.daily.EXTRA[i]+(" • สร้างแล้ว" if i in w.daily.addons(w) else " • %d ชิ้น"%w.daily.COST[i]))
-			w.label_at(p+Vector2(-182,-175+80*i),w.daily.DESC[i],21,mint)
-		w.label_at(p+Vector2(-530,252),reply,21,Color.WHITE)
-		w.label_at(p+Vector2(-530,298),"แปลงผักและลานรีไซเคิลใช้พื้นที่ลานร่วมกัน • จัดห้องที่โต๊ะแผนที่ในฐาน",19,mint)
+			w.journey.chat.fit(w,p+Vector2(-199,-201+58*i),w.daily.DESC[i],510,20,mint)
+			if i in w.daily.addons(w):
+				w.chip(remove_button(w,i),"ยืนยันรื้อ" if removing==i else "รื้อ • คืน %d ชิ้น"%floori(w.daily.COST[i]*.5))
+		w.journey.chat.fit(w,p+Vector2(-530,258),reply,1060,21,Color.WHITE)
+		w.journey.chat.fit(w,p+Vector2(-530,301),"นอน %d/%d • รักษา %d/%d • แปลงผักและลานรีไซเคิลใช้พื้นที่ลานร่วมกัน"%[w.daily.sleeping(w),w.daily.beds(w),w.recovery_team.occupied(w),w.recovery_team.capacity(w)],1060,19,mint)
 		return
 	if choosing:
 		w.label_at(p+Vector2(-274,-275),"เลือกแนวผู้นำ • ครั้งแรกฟรี เปลี่ยนครั้งละ 25 อิทธิพล",22,gold)

@@ -324,8 +324,8 @@ func details(w):
 				now="มอบหมายให้ "+member.title
 				break
 	var output="รัศมี %d ม."%w.scan_radius() if k==5 else NAMES[RECIPES[k][2]]+" +%d ต่อรอบ"%w.output(k)
-	if k==0: output="เตียงรักษา %d/%d"%[w.recovery_team.used(w),n]
-	if k==2: output="เตียงนอน %d/%d"%[w.daily.sleeping(w),n]
+	if k==0: output="เตียงรักษา %d/%d"%[w.recovery_team.occupied(w),w.recovery_team.capacity(w)]
+	if k==2: output="เตียงนอน %d/%d"%[w.daily.sleeping(w),w.daily.beds(w)]
 	if k==3: output="ปืนพก +%d • ลูกซอง +%d"%[8+4*n,2+n]
 	title(w,33,-88,output+"    /    "+now,18,MINT)
 	if k==2:
@@ -384,6 +384,6 @@ func draw(w):
 	if note!="": title(w,-564,246,note,17,GOLD,555)
 	else: title(w,-291,204,w.daily.summary(w),17,GREY,250)
 	chip(w,"build","ก่อสร้างและป้องกัน [B]")
-	chip(w,"sleep","นอนพัก %d/%d [R]"%[w.daily.sleeping(w),w.level(2)])
+	chip(w,"sleep","นอนพัก %d/%d [R]"%[w.daily.sleeping(w),w.daily.beds(w)])
 	chip(w,"stock","เปิดคลังฐาน [Tab]")
 	chip(w,"close","ปิดผัง [E]")

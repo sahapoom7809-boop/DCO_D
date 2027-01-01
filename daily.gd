@@ -6,9 +6,11 @@ var limit_radius=0.
 var last_camp
 var home_addons={}
 var yard_nodes=[]
-const EXTRA=["ครัวสนาม","แปลงสมุนไพร","จุดสังเกตการณ์","โรงเลื่อย","หอเก็บน้ำ","โรงเย็บผ้า"]
-const DESC=["อาหาร +2 ต่อรอบ","ยาแก้เชื้อ +1 ต่อรอบ","ระยะยิงยาม +4 ม.","อะไหล่ +3 ต่อรอบ","น้ำ +4 ต่อรอบ","ผ้าพันแผล +2 ต่อรอบ"]
-const COST=[3,4,5,5,3,4]
+const EXTRA=["ครัวสนาม","แปลงสมุนไพร","จุดสังเกตการณ์","โรงเลื่อย","หอเก็บน้ำ","โรงเย็บผ้า","เต็นท์นอน","เต็นท์พยาบาล"]
+const DESC=["อาหาร +2 ต่อรอบ","ยาแก้เชื้อ +1 ต่อรอบ","ระยะยิงยาม +4 ม.","อะไหล่ +3 ต่อรอบ","น้ำ +4 ต่อรอบ","ผ้าพันแผล +2 ต่อรอบ","เตียงนอน +2 • ต้องมีห้องนอน","เตียงรักษา +1 • ต้องมีห้องพยาบาล"]
+const COST=[3,4,5,5,3,4,4,6]
+const BUNK=6
+const MEDICAL=7
 
 func snapshot(w):
 	w.relay_online=true
@@ -98,10 +100,27 @@ func summary(w):
 func addons(w):
 	return home_addons.get(w.camp,[])
 
+func beds(w):
+	return w.level(2)+(2 if w.level(2)>0 and BUNK in addons(w) else 0)
+
+func salvage(w,k):
+	if w.camp==w.HOME or not w.homestead.inside(w,w.camp,w.player): return "กลับเข้าฐานก่อน"
+	if w.homestead.alarm: return "รอให้ฐานปลอดภัย"
+	if k not in addons(w): return "ยังไม่ได้สร้าง"
+	if k==BUNK and sleeping(w)>w.level(2): return "เตียงนอนในห้องไม่พอ • รอสมาชิกตื่นก่อน"
+	if k==MEDICAL and w.recovery_team.occupied(w)>w.level(0): return "เตียงรักษาในห้องไม่พอ • รอผู้ป่วยหายก่อน"
+	home_addons[w.camp].erase(k)
+	var refund=floori(COST[k]*.5)
+	w.supply.store(w,"Parts",refund)
+	decorate(w)
+	return "รื้อ"+EXTRA[k]+"แล้ว • คืนพื้นที่ 1 ช่องและอะไหล่ %d ชิ้น"%refund
+
 func build(w,k):
 	if w.camp==w.HOME or not w.homestead.inside(w,w.camp,w.player): return "กลับเข้าฐานก่อน"
 	if w.homestead.alarm: return "รอให้ฐานปลอดภัย"
 	if k in addons(w): return "สร้างแล้ว"
+	if k==BUNK and w.level(2)==0: return "สร้างห้องนอนก่อนตั้งเต็นท์นอน"
+	if k==MEDICAL and w.level(0)==0: return "สร้างห้องพยาบาลก่อนตั้งเต็นท์พยาบาล"
 	if full(w,1): return "ลานเต็ม • "+summary(w)
 	if w.stash.get("Parts",0)<COST[k]: return "ฝากอะไหล่ในคลังก่อน"
 	w.supply.withdraw(w,"Parts",COST[k])
@@ -136,6 +155,9 @@ func decorate(w):
 					pt=q
 					best=dist
 		t.position=w.pos(pt,.08)
+		if k in [BUNK,MEDICAL]:
+			tent(w,t,k==MEDICAL)
+			continue
 		w.block(t,Vector3(0,.2,0),Vector3(1.24,.4,.68),"564438")
 		if k==0:
 			w.block(t,Vector3(0,.51,0),Vector3(1.36,.16,.76),"949e99")
@@ -154,8 +176,23 @@ func decorate(w):
 			w.block(t,Vector3(0,1.6,0),Vector3(.14,3.,.14),"6f827f")
 			for j in [-1,1]: w.block(t,Vector3(.24*j,2.9,0),Vector3(.43,.27,.24),"f3d38b")
 
+func tent(w,t,medical):
+	var canvas="cbded8" if medical else "627d52"
+	for side in [-1,1]:
+		w.block(t,Vector3(side*.85,.57,0),Vector3(.06,1.14,2.25),canvas)
+		w.block(t,Vector3(side*.45,1.4,0),Vector3(1.15,.08,2.45),canvas).rotation.z=-side*.55
+		w.block(t,Vector3(side*.85,.6,1.1),Vector3(.09,1.2,.09),"453c35")
+	w.block(t,Vector3(0,.58,-1.1),Vector3(1.7,1.16,.06),canvas)
+	for x in ([0.] if medical else [-.4,.4]):
+		w.block(t,Vector3(x,.17,0),Vector3(.65,.27,1.82),"42616a")
+		w.block(t,Vector3(x,.36,-.65),Vector3(.54,.12,.37),"efe4c9")
+	if medical:
+		w.block(t,Vector3(0,1.32,1.14),Vector3(.61,.61,.05),"ffffff")
+		for size in [Vector3(.43,.12,.03),Vector3(.12,.43,.03)]:
+			w.block(t,Vector3(0,1.32,1.18),size,"168476")
+
 func rest(w):
-	if w.homestead.alarm or w.level(2)<=sleeping(w):
+	if w.homestead.alarm or beds(w)<=sleeping(w):
 		w.notice="ต้องสร้างห้องนอนก่อน" if w.level(2)==0 else "เตียงเต็มหรือฐานยังไม่ปลอดภัย"
 		w.notice_time=3.
 		return
@@ -168,7 +205,7 @@ func sleeping(w):
 	return w.guards.filter(func(g):return g.joined and g.life.job==6).size()
 
 func can_sleep(w):
-	return sleeping(w)<w.level(2)
+	return sleeping(w)<beds(w)
 
 # For side and rear attacks, find walkable cells across the same fence.
 func crossing(w,dir,offset):

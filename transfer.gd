@@ -110,9 +110,11 @@ func valid(s):
 			if not idx is int or idx not in range(s[14].size()) or not list(lane,2) or not point(lane[0]) or not point(lane[1]) or lane[0].distance_to(lane[1])>4.1: return false
 		for site in more.get("yards53",{}):
 			var ids=more.yards53[site]
-			if not s[22].has(site) or not ids is Array or ids.size()>6: return false
+			if not s[22].has(site) or not ids is Array or ids.size()>8: return false
 			for k in ids:
-				if not k is int or k not in range(6) or ids.count(k)>1: return false
+				if not k is int or k not in range(8) or ids.count(k)>1: return false
+				if k==6 and not s[22][site][1].has(2): return false
+				if k==7 and not s[22][site][1].has(0): return false
 		var plans=bag[23].get("layouts",{})
 		if not plans is Dictionary or plans.size()>6: return false
 		for site in plans:

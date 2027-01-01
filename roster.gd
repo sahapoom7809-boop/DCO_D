@@ -379,7 +379,7 @@ func draw(w,p):
 	w.label_at(p+Vector2(188,-178),g.title+"  •  "+w.skills.profession(g.bio),24,GOLD)
 	w.label_at(p+Vector2(188,-135),"ชีวิต %d/%d    กำลัง %d    อิ่ม %d"%[g.hp,w.skills.max_hp(w,g),g.life.energy,g.life.food],18,MINT)
 	w.label_at(p+Vector2(46,-52),status(w,g.bio)+"    /    รับเชื้อ %d%%"%g.bio.get("exposure",0),19,TEXT_COLOR)
-	var info="คลินิกสถานี" if w.camp==w.HOME else "ห้องพยาบาลระดับ %d"%w.level(0)
+	var info="คลินิกสถานี" if w.camp==w.HOME else "ห้องพยาบาลระดับ %d • เตียง %d/%d"%[w.level(0),occupied(w),capacity(w)]
 	if not has_ward(w): info="ยังไม่มีห้องพยาบาล • ใช้ชุดยาปฐมพยาบาลได้"
 	if coma(g): info="โคม่า • "+("ฟื้นใน %d วินาทีเมื่อปลอดภัย"%ceili(g.down/speed(w)) if has_ward(w) else "ต้องสร้างห้องพยาบาลหรือใช้ชุดยาที่เตียง")
 	w.journey.chat.fit(w,p+Vector2(46,-9),info,484,17,GREY)
@@ -415,8 +415,15 @@ func used(w,except=null):
 		if a.life.job==0 and (remaining(a.bio)>0 or a.hp<84) or a.get("admitted",false): n+=1
 	return n
 
+func occupied(w):
+	return used(w)+int(w.activities.active==6)
+
+func capacity(w):
+	if w.camp==w.HOME: return int(w.clinic)
+	return w.level(0)+int(w.level(0)>0 and w.daily.MEDICAL in w.daily.addons(w))
+
 func can_admit(w,g):
 	if not has_ward(w): return false
 	var b=w.people[0] if g==null else g.bio
 	if needs_dose(b) and not medicine(w,g==null): return false
-	return used(w,g)<(1 if w.camp==w.HOME else w.level(0))
+	return used(w,g)<capacity(w)
