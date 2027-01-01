@@ -24,10 +24,17 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.71.0 · Android ARM64</h2>
-<p>จอดรถในช่อง P แล้วเลือกรถและปลายทาง ทีมต้องมีน้ำมันอย่างน้อย 50% และพอไปกลับ ระบบแจ้งว่าต้องเติมถึงกี่เปอร์เซ็นต์ หักน้ำมันตามระยะเดินทางและรุ่นรถ ตรวจน้ำมันคงเหลือที่ข้างรถ ติดตั้งแยกและย้ายเซฟผ่านเมนูนาฬิกา</p>
+<h2>Last Frontier 0.72.0 · Android ARM64</h2>
+<p>สั่งทีมค้นอาคารที่สำรวจแล้ว ติดตามเส้นทางบนแผนที่ และฟังวิทยุเมื่อทีมต้องการความช่วยเหลือ</p>
+<details><summary>วิธีค้นเป็นรายอาคารและจัดน้ำหนัก</summary>
+<ul>
+<li>เปิดชุมชน → ทีมสำรวจ → เลือกสมาชิก → เลือกค้นเป็นรายอาคาร แล้วเลือกชั้นล่างของอาคารที่ต้องการ</li>
+<li>เลือกเดินหรือใช้รถ เลือกกระสุน ยา หรืออาหาร ของที่หยิบจะหายจากตู้จริง หากต้องการสำรวจต่อเนื่องให้เลือกทั้งเขต</li>
+<li>เมื่อวิทยุแจ้ง SOS ให้ไปยังจุดสีส้มภายใน 45 นาทีในเกม หรือส่งทีมที่มีกระสุนในเขตเดียวกันช่วย</li>
+<li>เดินไปด้านหลังรถเพื่อเปิดท้ายรถ ดูน้ำหนักที่หน้าเป้ เกิน 12 กก. จะวิ่งช้าลงและใช้แรงเพิ่ม</li>
+</ul></details>
 <a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.5 MiB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.71.0-source.zip">ซอร์สโค้ด ZIP</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.72.0-source.zip">ซอร์สโค้ด ZIP</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
@@ -181,7 +188,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.71.0.apk';
+ const name='Last-Frontier-0.72.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -192,7 +199,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='34d8b896e1ea8c18354c66a4dfa9d7a61403886c3b773de80c778f1c29e5bbde')throw Error();
+  if(hash!=='56ee0da76521076ad57b6f8a3aba374e8b03c51cd7ffd1f5c2551dc06b0f59fa')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';
