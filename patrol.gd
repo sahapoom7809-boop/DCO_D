@@ -133,7 +133,7 @@ func launch(w,ids,k,car,z,equip,slot=-1):
 		w.truck.hide()
 		w.refresh_vehicle()
 	var leg=duration(w,z,car)
-	var time=300. if car else 360.
+	var time=time_limit(car)
 	var danger=z>=0 and w.defense.day>=3 and (w.defense.day+z+ids[0])%3==0
 	for g in team:
 		if equip: w.supply.issue(w,g)
@@ -186,13 +186,63 @@ func status(t):
 	if t.get("out",0.)>0: return "เดินทาง"
 	return "หา"+GOODS[t.kind]
 
+func time_limit(car):
+	return 300. if car else 360.
+
+func bag_limit(car):
+	return 10 if car else 5
+
+func pace(w,g,car,z,kind):
+	var step=(32. if car else 76.)*(1.-.04*w.rank_of(g.life.sense))
+	step*=1.-.04*w.skills.effect(1,0,g)
+	if z>=0: step*=.73 if z%3==kind else .87
+	return step
+
+# Assume uninterrupted travel. A rescue or early recall changes the outcome.
+func forecast(w,ids,car,z,kind):
+	var travel=2.*duration(w,z,car)
+	var window=maxf(0.,time_limit(car)-travel)
+	var slots=0
+	var longest=0.
+	for id in ids:
+		var step=pace(w,w.guards[id],car,z,kind)
+		slots+=mini(bag_limit(car),floori(window/step))
+		longest=maxf(longest,step*bag_limit(car))
+	return [slots,travel+minf(window,longest)]
+
+func arrival(w,minutes):
+	var at=ceili(w.clock*w.MINUTES_PER_TICK+minutes)
+	return "วันที่ %d เวลา %02d:%02d"%[w.defense.day+at/1440,(at/60)%24,at%60]
+
+func cargo(w,team,kind):
+	var result={}
+	for g in team:
+		var n=g.life.trip.load
+		if n<=0: continue
+		var bonus=w.skills.supplies([1,3,2][kind],g)
+		var key=["Parts","Medkit","Food"][kind]
+		if bonus: result[key]=result.get(key,0)+bonus
+		match kind:
+			0:
+				result["Rifle rounds"]=result.get("Rifle rounds",0)+ceili(n*2.4)
+				result["Pistol rounds"]=result.get("Pistol rounds",0)+floori(n*1.6)
+			1:
+				result.Medkit=result.get("Medkit",0)+ceili(n*.4)
+				result.Cure=result.get("Cure",0)+ceili(n*.2)
+			2: result.Food=result.get("Food",0)+n
+	return result
+
+func manifest(items):
+	var names={"Parts":"อะไหล่","Medkit":"ชุดยา","Food":"อาหาร","Cure":"ยาแก้เชื้อ","Rifle rounds":"ไรเฟิล","Pistol rounds":"ปืนพก"}
+	var lines=[]
+	for key in items: lines.append(names[key]+" +"+str(items[key]))
+	return " • ".join(lines) if lines.size() else "ยังไม่มีของ"
+
 func collect(w,g,mins):
 	var t=g.life.trip
-	var step=(32. if t.car else 76.)*(1.-.04*w.rank_of(g.life.sense))
-	step*=1.-.04*w.skills.effect(1,0,g)
-	if t.get("zone",-1)>=0: step*=.73 if t.zone%3==t.kind else .87
+	var step=pace(w,g,t.car,t.get("zone",-1),t.kind)
 	t.progress+=mins
-	while t.progress>=step and t.load<(10 if t.car else 5):
+	while t.progress>=step and t.load<bag_limit(t.car):
 		t.progress-=step
 		t.load+=1
 
@@ -212,7 +262,7 @@ func tick(w,g,dt):
 	if not t.has("lead"):
 		collect(w,g,mins)
 		t.time-=mins
-		if t.time<=0 or t.load>=(10 if t.car else 5): deliver(w,team)
+		if t.time<=0 or t.load>=bag_limit(t.car): deliver(w,team)
 		return
 	var used=mins
 	while mins>0.00001:
@@ -253,7 +303,7 @@ func tick(w,g,dt):
 		for member in team: collect(w,member,part)
 		t.time-=part
 		mins-=part
-		if t.time<=t.leg+.00001 or team.all(func(a):return a.life.trip.load>=(10 if t.car else 5)): recall(w,t)
+		if t.time<=t.leg+.00001 or team.all(func(a):return a.life.trip.load>=bag_limit(t.car)): recall(w,t)
 	for member in team:
 		member.life.trip.time=t.time
 		member.life.energy=maxf(0.,member.life.energy-used*.08)
@@ -264,22 +314,13 @@ func tick(w,g,dt):
 func deliver(w,team):
 	var spot=w.free_place(w.camp+Vector2(0,2),team[0].body)
 	if spot==null: return
-	var count=0
-	var t=team[0].life.trip
+	var first=team[0]
+	var leader=w.guards[first.life.trip.get("lead",first.id)]
+	var t=leader.life.trip
+	var items=cargo(w,team,t.kind)
+	for key in items: w.supply.store(w,key,items[key])
 	for g in team:
 		var n=g.life.trip.load
-		count+=n
-		if n>0:
-			var bonus=w.skills.supplies([1,3,2][t.kind],g)
-			if bonus>0: w.supply.store(w,["Parts","Medkit","Food"][t.kind],bonus)
-		match t.kind:
-			0:
-				w.supply.store(w,"Rifle rounds",ceili(n*2.4))
-				w.supply.store(w,"Pistol rounds",floori(n*1.6))
-			1:
-				w.supply.store(w,"Medkit",ceili(n*.4))
-				w.supply.store(w,"Cure",ceili(n*.2))
-			2: w.supply.store(w,"Food",n)
 		var q=w.free_place(spot,g.body)
 		g.p=spot if q==null else q
 		g.body.position=w.pos(g.p)
@@ -296,8 +337,8 @@ func deliver(w,team):
 		car_away=false
 		w.truck.show()
 		w.refresh_vehicle()
-	if viewing==team[0].id: viewing=-1
-	w.bonds.news(w,"ทีม "+team[0].title+" กลับฐาน • "+GOODS[t.kind]+" %d ช่อง"%count)
+	if viewing==leader.id: viewing=-1
+	w.bonds.news(w,"ทีม "+leader.title+" กลับจาก"+title(w,t.get("zone",-1))+" • "+manifest(items))
 	persist(w)
 
 func rect(w,i):
@@ -422,7 +463,11 @@ func draw(w):
 		for g in team_out: total+=g.life.trip.load
 		line(w,46,-206,"ทีม "+w.guards[viewing].title+" • "+title(w,t.get("zone",-1)),490,24,"ffcb81")
 		line(w,46,-149,status(t)+"   /   "+("รถ" if t.car else "เดินเท้า")+"   /   %d คน"%team_out.size())
-		line(w,46,-94,"บรรทุก %d/%d ช่อง    •    ไม่เกิน %d นาที"%[total,team_out.size()*(10 if t.car else 5),ceili(t.time)])
+		var limit=team_out.size()*bag_limit(t.car)
+		line(w,46,-101,"%d/%d ช่อง • ถึงฐานไม่เกิน "%[total,limit]+arrival(w,t.time),498,19)
+		h.draw_rect(Rect2(p+Vector2(46,-83),Vector2(495,7)),Color("324c59"))
+		h.draw_rect(Rect2(p+Vector2(46,-83),Vector2(495.*total/limit,7)),Color("77dcc1"))
+		line(w,46,186,manifest(cargo(w,team_out,t.kind)),498,20,"ffce8f")
 		if t.get("sos",0)>0:
 			line(w,46,-34,"ไปที่จุดสีส้มในแผนที่ภายใน %d นาที"%ceili(t.sos),490,22,"ff9975")
 			line(w,46,17,"หากไม่มีคนช่วย ทีมจะถอนตัวพร้อมของที่เก็บได้")
@@ -439,7 +484,16 @@ func draw(w):
 		if zone==z: h.draw_rect(r,Color("ffca7b"),false,2.)
 		h.draw_string(w.ui_font,r.position+Vector2(0,24),title(w,z),HORIZONTAL_ALIGNMENT_CENTER,138,18,Color.WHITE)
 		h.draw_string(w.ui_font,r.position+Vector2(0,46),"ทุกชนิด" if z<0 else GOODS[z%3]+" +",HORIZONTAL_ALIGNMENT_CENTER,138,15,Color("ffce8f"))
-	line(w,45,124,"ไปขาเดียว %d นาที • รวมไม่เกิน %d ชม. • %d ช่อง/คน"%[duration(w,zone,vehicle),5 if vehicle else 6,10 if vehicle else 5],499,18)
+	var travel=2*int(duration(w,zone,vehicle))
+	line(w,45,115,"ไปกลับ %d นาที • ค้นได้ %d นาที • จุ %d ช่อง"%[travel,int(time_limit(vehicle))-travel,chosen.size()*bag_limit(vehicle)],499,18)
+	if not chosen.is_empty():
+		var latest=0.
+		for k in 3: latest=maxf(latest,forecast(w,chosen,vehicle,zone,k)[1])
+		line(w,46,-164,"คาดว่ากลับไม่เกิน "+arrival(w,latest)+" หากไม่มีเหตุฉุกเฉิน",495,18,"97e3c8")
+		line(w,46,222,"ตัวเลขบนปุ่มคือจำนวนช่องที่คาดว่าจะหาได้",495,16)
 	w.chip(rect(w,-2),ride(w))
 	w.chip(rect(w,-3),"เติมกระสุนจากคลัง" if armed else "กระสุนที่มีอยู่")
-	for k in 3: w.chip(rect(w,k),"หา"+GOODS[k])
+	for k in 3:
+		var label="หา"+GOODS[k]
+		if not chosen.is_empty(): label+=" ~%d"%forecast(w,chosen,vehicle,zone,k)[0]
+		w.chip(rect(w,k),label)
