@@ -44,18 +44,18 @@ func walk(w,body,dt,speed):
 		body.set_meta("travel_origin",now)
 	var distance = actual.length()
 	if distance>maxf(.6,dt*8.) or dt<=0.: distance = 0.
-	var moving = speed>.01
+	var moving = speed>.01 and (distance>.0001 or dt<=0.)
 	var mps = distance/dt if dt>0. and distance>.0001 else speed*3.65
 	if not moving: mps = 0.
 	var pace = clampf(mps/1.82,0.,1.)
 	var run = 0. if stealth else smoothstep(1.92,4.45,mps)*(1.-.56*fatigue)
 	var phase = body.get_meta("gait",0.)
-	var stride_length = lerpf(1.09,2.29,run)*(1.-.18*hurt)*(.78 if stealth else 1.)
-	var ground = lerpf(.53,.289,run)
+	var stride_length = lerpf(1.38,2.84,run)*(1.-.18*hurt)*(.78 if stealth else 1.)
+	var ground = lerpf(.45,.226,run)
 	if moving:
 		var travelled = distance if distance>0. else mps*dt
-		phase = fposmod(phase+TAU*travelled/(scale_y*stride_length),TAU)
-	var dir = Vector2.UP
+		phase = fposmod(phase+TAU*minf(1.93*dt,travelled/(scale_y*stride_length)),TAU)
+	var dir = body.get_meta("walk_dir",Vector2.UP)
 	if distance>.0001: dir = actual.rotated(body.rotation.y).normalized()
 	elif moving: dir = body.get_meta("walk_dir",Vector2.UP)
 	body.set_meta("walk_dir",dir)
@@ -64,13 +64,13 @@ func walk(w,body,dt,speed):
 	body.set_meta("run",run)
 	var low = .245 if stealth else .0
 	var limp = maxf(0.,sin(phase))*hurt*pace
-	var beat = cos(phase*2.)
-	var drop = low+(.062+.029*beat)*pace+.059*limp+.027*fatigue
+	var beat = cos(phase*2.-ground*TAU)
+	var drop = low+(.058+.021*beat)*pace+.059*limp+.027*fatigue
 	var floor_h = .035
 	if player and w.current_room!=null: floor_h = .103
 	body.position.y = (floor_h-.012*scale_y)-drop*scale_y
 	var puff = sin(w.breath*(2.4+2.9*fatigue)+body.get_meta("offset"))
-	var lean = .035*pace+.153*run+.91*low+.152*fatigue+.075*hurt
+	var lean = .035*pace+.106*run+.91*low+.152*fatigue+.075*hurt
 	var coat = body.get_node("Coat")
 	var sway = sin(phase)*pace
 	var swing = cos(phase-ground*PI)*pace
@@ -87,8 +87,8 @@ func walk(w,body,dt,speed):
 		if t>ground:
 			var u = (t-ground)/(1.-ground)
 			step += smoothstep(0.,1.,u)
-			lift = sin(u*PI)*(.113+.153*run-.22*low)*(1.+.32*cos(u*PI))
-			pitch = -.56*sin(u*TAU)*(.44+.56*run)
+			lift = sin(u*PI)*(.096+.108*run-.22*low)*(1.+.32*cos(u*PI))
+			pitch = -.39*sin(u*TAU)*(.44+.56*run)
 		else:
 			pitch = .124*(1.-smoothstep(.0,.19,t/ground))-.29*smoothstep(.68,1.,t/ground)
 		var foot_dir = dir*step*stride_length*pace

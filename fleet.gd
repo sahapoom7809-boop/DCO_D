@@ -6,6 +6,11 @@ const HP = [145,90,125,185]
 const SPEED = [12.,15.4,10.8,11.6]
 const ACCEL = [12.,15.6,9.,10.9]
 const PAINT = ["be5d28","41727a","dad4bb","687047"]
+const FUEL=[.071,.046,.079,.087]
+const TURN=[2.14,2.62,1.98,2.36]
+const CARGO=[36,18,28,24]
+const TRAIT=["กระบะ • ขนได้ 36 ชิ้น","เก๋ง • เร็วและประหยัดน้ำมัน","กู้ชีพ • ใช้ยาใกล้รถ ฟื้นเพิ่ม 20","ออฟโรด • ลดความเสียหาย 25%"]
+var cabin=preload("res://cabin.gd").new()
 var kind = 0
 var hp = HP[0]
 var parked = []
@@ -23,7 +28,7 @@ func body(w,i,pt,angle):
 	return node
 
 func turn_wheels(w,dist):
-	for axle in w.truck.get_children():
+	for axle in [w.truck.get_child(0),w.truck.get_child(1)]:
 		axle.rotation.x -= dist/.319
 
 func illuminate(w,dark,wet):
@@ -137,6 +142,7 @@ func nearest(w):
 
 func damage(w,n):
 	if hp<=0: return
+	if kind==3: n=maxi(1,roundi(n*.75))
 	hp = maxi(0,hp-(maxi(1,roundi(.7*n)) if w.ops.car[2] else n))
 	if hp==0:
 		w.velocity = Vector2.ZERO

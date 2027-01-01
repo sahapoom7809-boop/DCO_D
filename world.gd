@@ -352,6 +352,7 @@ func finish_map():
 	daily.snapshot(self)
 	journal.bind(self)
 	crossings.build(self)
+	streets.flush(self)
 	roll_locations(profile_rng)
 
 func begin_world(resume):
@@ -593,7 +594,7 @@ func drive_step(axis,dt):
 		if absf(speed)<.001:
 			velocity=Vector2.ZERO
 			continue
-		var angle=yaw-axis.x*tick*2.32*clampf(speed/3.,-1.,1.)
+		var angle=yaw-axis.x*tick*fleet.TURN[fleet.kind]*clampf(speed/3.,-1.,1.)
 		if truck_clear(player,angle): yaw=angle
 		velocity=Vector2.UP.rotated(-yaw)*speed
 		var target = player+velocity*tick
@@ -611,7 +612,7 @@ func drive_step(axis,dt):
 		car_pos = player
 		truck.rotation.y = yaw
 	truck.rotation.y = yaw
-	ops.car[0]=maxf(0.,ops.car[0]-player.distance_to(starting_point)*.068)
+	ops.car[0]=maxf(0.,ops.car[0]-player.distance_to(starting_point)*fleet.FUEL[fleet.kind])
 	fleet.turn_wheels(self,(player-starting_point).dot(Vector2.UP.rotated(-yaw)))
 
 func bump(at,yaw):
@@ -983,6 +984,11 @@ func _physics_process(dt):
 	if tenure.panel!=null or team_open or managing or pack or map_open or opened!=null: return
 	if result!="":
 		return
+	if fleet.cabin.remaining>0:
+		fleet.cabin.tick(self,dt)
+		follow()
+		hud.queue_redraw()
+		return
 	frontier.push_delay=maxf(0.,frontier.push_delay-dt)
 	var climbing = not openings.vault.is_empty() or frontier.climb>=0
 	openings.tick(self,dt)
@@ -1019,6 +1025,7 @@ func _physics_process(dt):
 	if not climbing:
 		travel(walk.limit_length(),dt)
 		hero.position = pos(player,hero.position.y if not driving else 0.)
+	fleet.cabin.tick(self,dt)
 	tracks.record(self)
 	motion.soil(hero,hp,skills.max_hp(self))
 	recovery_team.hero_tick(self,dt,walk.length()>.05)
@@ -1143,7 +1150,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.67.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.68.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1246,6 +1253,9 @@ func draw_hud():
 			if f.left==left:
 				anchor = f.start
 				break
+		if driving:
+			fleet.cabin.wheel(self,anchor)
+			continue
 		hud.draw_circle(anchor,83,Color("10212a55"))
 		hud.draw_arc(anchor,83,0,TAU,64,Color("ffffff99"),3,true)
 		hud.draw_circle(anchor+stick(left)*65,33,Color("ffffff45"))
@@ -1311,6 +1321,7 @@ func nearby_action():
 	return ""
 
 func interact():
+	if fleet.cabin.remaining>0: return
 	activities.stop(self)
 	if opened!=null or swing_time>0: return
 	aim_time = 0.0
@@ -1340,6 +1351,7 @@ func interact():
 		var action when action.begins_with("REPAIR GATE"):
 			repair(closest_shelter())
 		"DRIVE","EXIT TRUCK":
+			var prior=player
 			if driving:
 				var door = door_point(hero)
 				if door==null:
@@ -1357,8 +1369,11 @@ func interact():
 					notice_time = 3.
 			velocity = Vector2.ZERO
 			driving = not driving
-			mixer.play(self,"slam",player,-7.,6.,.78)
 			sync_car()
+			fleet.cabin.start(self,prior if driving else player)
+			if driving and fleet.hp>0:
+				notice=fleet.TRAIT[fleet.kind]
+				notice_time=3.
 		var action when action.begins_with("คุยกับ "):
 			journey.open(self,near_people()[0])
 		"BUILD CLINIC":
@@ -1374,7 +1389,7 @@ func install_clinic():
 
 func use_kit():
 	if kits>0 and hp<recovery_team.cap(self):
-		hp = min(recovery_team.cap(self),hp+(64 if inherited(7) else 40))
+		hp = min(recovery_team.cap(self),hp+(64 if inherited(7) else 40)+(20 if fleet.kind==2 and not patrol.car_away and fleet.hp>0 and player.distance_to(car_pos)<3.6 else 0))
 		kits -= 1
 		if people[0].job==2: skills.work(self,0,1)
 
@@ -1742,7 +1757,7 @@ func sync_car():
 		ready_time = 0.
 		motion.reset()
 	for g in guards:
-		if driving and g.order=="follow" and g.hp>0 and g.p.distance_to(car_pos)<6 and room_at(g.p)==null and can_board(g.p):
+		if driving and g.order=="follow" and g.hp>0 and g.p.distance_to(car_pos)<6 and room_at(g.p)==null and can_board(g.p) and fleet.cabin.free_seat(self):
 			g.in_car = true
 			g.body.visible = false
 		elif not driving and g.in_car and not g.life.has("trip"):
@@ -1848,6 +1863,7 @@ func make_way(g,dt):
 
 func travel(axis,dt):
 	walking = axis
+	fleet.cabin.steering=axis.x if driving else 0.
 	senses.quiet = not driving and (Input.is_key_pressed(KEY_SHIFT) or (searching!=null and scavenging.mode==scavenging.QUIET) or frontier.stance==2)
 	if loading>0:
 		loading -= dt
@@ -1982,6 +1998,7 @@ func draw_extras():
 					label_at(camera.unproject_position(pos(c.p,2.13))-Vector2(36,0),fleet.NAMES[c.kind],19,mint)
 	else:
 		label_at(hud.size/2+Vector2(-68,85),"%d กม./ชม."%roundi(velocity.length()*3.6),22,mint)
+		fleet.cabin.seating(self)
 	hud.draw_rect(Rect2(24,309,186,64),ink)
 	label_at(Vector2(34,334),"อาหาร     %d"%food,19,mint if food>25 else Color.SALMON)
 	label_at(Vector2(34,359),"กำลัง  %d"%energy,19,mint if energy>10 else Color.SALMON)
@@ -2932,6 +2949,7 @@ const NAMES = ["ซีดาร์","เฮเวน","ไอรอนฮิล�
 var shelters = {}
 var coast = PackedVector2Array()
 var routes = []
+var streets=preload("res://streetplan.gd").new()
 var highway = {}
 var camp = HOME
 var clinic_sign
@@ -2988,6 +3006,9 @@ func build_island():
 	outskirts.extend(self)
 	coastlands.build(self)
 	frontier.build(self)
+	for x in [-16,-6,6,16]:
+		for z in [-6,6]: streets.reserve(Vector2(x,z),3,3)
+	streets.flush(self)
 	for i in 10600:
 		var extent = 184 if i<4400 else 356
 		var p = Vector2(randi_range(-extent,extent),randi_range(-extent,extent))
@@ -3037,6 +3058,9 @@ func make_road(points,closed):
 		for k in steps:
 			line.append(b.cubic_interpolate(c,a,d,float(k)/steps))
 	line.append(points[0] if closed else points.back())
+	streets.pending.append(line)
+
+func paint_road(line):
 	routes.append(line)
 	var mesh = SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -3052,7 +3076,7 @@ func make_road(points,closed):
 		for uv in [Vector2(0,0),Vector2(1,0),Vector2(0,1),Vector2(0,1),Vector2(1,0),Vector2(1,1)]:
 			mesh.set_uv(Vector2(uv.x,run+uv.y*axis.length()))
 			mesh.set_normal(Vector3.UP)
-			mesh.add_vertex(pos(start+axis*uv.y+n*(uv.x*2-1),.018+routes.size()*.001))
+			mesh.add_vertex(pos(start+axis*uv.y+n*(uv.x*2-1),.018+(routes.size()%12)*.00045))
 		run += axis.length()
 	var road = MeshInstance3D.new()
 	road.mesh = mesh.commit()
@@ -4297,7 +4321,7 @@ func orders(g,dt):
 			var d = g.p.distance_to(target)
 			if driving:
 				g.task = "ตามไปที่รถ"
-				if d<3 and room_at(g.p)==null and can_board(g.p):
+				if d<3 and room_at(g.p)==null and can_board(g.p) and fleet.cabin.free_seat(self):
 					g.in_car = true
 					g.body.visible = false
 					return
@@ -4929,19 +4953,19 @@ func combat_pose(body,raised,dt):
 	if raised:
 		loadout.hands(self,body)
 		return
-	var walk_amount = cos(body.get_meta("gait",0.0)+.5)*body.get_meta("moving",0.0)
+	var walk_amount = cos(body.get_meta("gait",0.0)+.24)*body.get_meta("moving",0.0)
 	var run = body.get_meta("run",0.)
 	var direction = body.get_meta("walk_dir",Vector2.UP)
 	walk_amount *= direction.y
 	for i in 2:
 		var side = i*2-1
-		var sway = side*walk_amount*(.153 if body==hero and senses.quiet else .238+.073*run)
+		var sway = side*walk_amount*(.153 if body==hero and senses.quiet else .208+.043*run)
 		var h = .017*sin(breath*2.65+side*.5)+(.088 if body==hero and senses.quiet else .0)
 		var shape = body.get_meta("shape")
 		var center = body.get_node("Coat").transform
 		var spread = maxf(.224*shape[1],.186*shape[2]+.049)
 		var elbow = center*Vector3(side*spread,1.066+h+run*.05+absf(sway)*.24,.044+sway*.60+run*.081)
-		var wrist = center*Vector3(side*(.194*shape[3]+.048),.805+h+abs(sway)*.296+body.get_meta("moving",0.0)*.064+run*.172,-.087+sway-.11*run)
+		var wrist = center*Vector3(side*(.194*shape[3]+.048),.805+h+abs(sway)*.296+body.get_meta("moving",0.0)*.064+run*.255,-.087+sway-.175*run)
 		bend_arm(body,i,elbow,wrist)
 		body.get_meta("limbs")[i*3+2].rotation = Vector3(.17-sway,-side*.95,-side*.08)
 

@@ -4,7 +4,7 @@ func _initialize():
 	call_deferred("run_checks")
 
 func run_checks():
-	for suite in ["launcher51", "active52", "free53", "community54", "dispatch55", "interface56", "practice57", "forecast58", "radio59", "redirect60", "return61", "yard62", "region63", "coast64", "residents65", "roaming66", "outposts67"]:
+	for suite in ["launcher51", "active52", "free53", "community54", "dispatch55", "interface56", "practice57", "forecast58", "radio59", "redirect60", "return61", "yard62", "region63", "coast64", "residents65", "roaming66", "outposts67", "drive68"]:
 		var logs = []
 		var code = OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--script", "tests/"+suite+".gd"], logs, true)
 		var report = "\n".join(logs)

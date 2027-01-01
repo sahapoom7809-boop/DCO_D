@@ -84,7 +84,7 @@ func wheel():
 		bar(p+side*.049,p+side*.083,.078,"6b7375",3,12,.056)
 	return finish()
 
-func panels(k,paint):
+func panels(k,paint,cut=false):
 	start()
 	var sedan = k==1
 	var van = k==2
@@ -103,10 +103,11 @@ func panels(k,paint):
 		[hood-.082,.823,-1.491,1.471,.32],[hood,.814,-1.442,1.429,.32],[waist-.017,.762,-1.319,1.36,.37],
 		[waist,.686,-1.19,1.28,.39],[waist+.022,.004,-.1,.1,.79]],paint)
 	shell([[waist-.074,.78,front-.02,rear+.02,.29],[waist+.025,.769,front,rear,.29]],BLACK,1)
-	shell([[waist+.024,.766,front,rear,.29],[lip-.035,width+.008,a-.029,b+.02,.34],[lip,width,a,b,.34]],GLASS,2)
-	shell([[lip-.022,width+.009,a-.026,b+.029,.34],[lip+.013,width+.019,a-.015,b+.021,.34],
-		[top-.013,width-.035,a+.057,b-.044,.37],[top+.009,width-.131,a+.122,b-.108,.4],
-		[top+.031,.001,(a+b)*.5-.002,(a+b)*.5+.002,.5]],paint)
+	if not cut:
+		shell([[waist+.024,.766,front,rear,.29],[lip-.035,width+.008,a-.029,b+.02,.34],[lip,width,a,b,.34]],GLASS,2)
+		shell([[lip-.022,width+.009,a-.026,b+.029,.34],[lip+.013,width+.019,a-.015,b+.021,.34],
+			[top-.013,width-.035,a+.057,b-.044,.37],[top+.009,width-.131,a+.122,b-.108,.4],
+			[top+.031,.001,(a+b)*.5-.002,(a+b)*.5+.002,.5]],paint)
 	for s in [-1,1]:
 		var x = s*.827
 		var bottom = Vector3(s*.738,waist,front+.102)
@@ -144,13 +145,13 @@ func panels(k,paint):
 		if k==0:
 			bar(Vector3(s*.706,waist+.09,.343),Vector3(s*.706,waist+.09,1.415),.082,paint,0)
 			bar(Vector3(s*.716,waist+.17,.328),Vector3(s*.716,waist+.17,1.431),.033,BLACK)
-		if van:
+		if van and not cut:
 			for j in 2:
 				var sy = waist+.178+j*.456
 				bar(Vector3(.78*s,sy,.711-.054),Vector3(.78*s,sy,.711+.054),.033,BLACK)
 			bar(Vector3(.825*s,.559,-1.153),Vector3(.825*s,.559,1.204),.045,"b83828",0)
 			bar(Vector3(.021*s,top+.101,-.46),Vector3(.578*s,top+.101,-.46),.077,"3885ce" if s<0 else "df392a",4)
-		if suv:
+		if suv and not cut:
 			bar(Vector3(.564*s,top+.109,-.41),Vector3(.564*s,top+.109,1.128),.038,BLACK)
 			for z in [-.32,.98]: bar(Vector3(.564*s,top-.008,z),Vector3(.564*s,top+.11,z),.033,CHROME,3)
 	for j in 4:
@@ -161,7 +162,7 @@ func panels(k,paint):
 	if k==0:
 		for j in range(-5,6): bar(Vector3(j*.116,.832,.359),Vector3(j*.116,.832,1.369),.063,"373637" if j%2 else "494746")
 		bar(Vector3(-.689,.895,1.365),Vector3(.689,.895,1.365),.096,paint,0)
-	if van:
+	if van and not cut:
 		shell([[waist-.053,.795,-.105,1.459,.22],[lip,.753,-.091,1.42,.23],[top,.71,-.033,1.38,.24],[top+.013,.03,.6,.7,.5]],paint)
 		for i in [-1,0,1]:
 			var off = i*.067

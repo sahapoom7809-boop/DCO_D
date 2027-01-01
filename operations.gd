@@ -76,7 +76,7 @@ func valid(x,count):
 	for c in [x[1]]+x[2]:
 		if not c is Array or c.size()!=6 or not c[0] is float or not (c[0]>=0 and c[0]<=100) or not c[1] is bool or not c[2] is bool: return false
 		for i in range(3,6):
-			if not c[i] is int or c[i]<0 or c[i]>24: return false
+			if not c[i] is int or c[i]<0 or c[i]>36: return false
 	var p=x[0]
 	if not outposts.valid(p.get("outposts67",[[],0,0])): return false
 	if not p.get("posts",{}) is Dictionary: return false
@@ -170,7 +170,7 @@ func act(w,i):
 		if i>=4:
 			var j=(i-4)%3
 			var sign_n=1 if i<7 else -1
-			if sign_n==1 and (w[GOODS[j]]<1 or car[3]+car[4]+car[5]>=24): return "ของไม่พอหรือท้ายรถเต็ม"
+			if sign_n==1 and (w[GOODS[j]]<1 or car[3]+car[4]+car[5]>=w.fleet.CARGO[w.fleet.kind]): return "ของไม่พอหรือท้ายรถเต็ม"
 			if sign_n<0 and car[3+j]<1: return "ท้ายรถไม่มีของชิ้นนี้"
 			w[GOODS[j]]-=sign_n
 			car[3+j]+=sign_n
@@ -338,9 +338,9 @@ func draw(w):
 	match section:
 		0:
 			summary="%s    •    สภาพ %d / %d    •    น้ำมัน %d%%    •    %s    •    %s"%[w.fleet.NAMES[w.fleet.kind],w.fleet.hp,w.fleet.HP[w.fleet.kind],car[0],"ยางแตก" if car[1] else "ยางปกติ","ติดเกราะ" if car[2] else "ไม่มีเกราะ"]
-			hint="เติมน้ำมันในฐานได้ฟรี นอกฐานใช้อะไหล่ 1 ชิ้น"
+			hint=w.fleet.TRAIT[w.fleet.kind]+" • เติมฟรีในฐาน นอกฐานใช้อะไหล่ 1"
 		1:
-			summary="ท้ายรถ %d / 24     •     อาหาร %d     •     อะไหล่ %d     •     ยา %d"%[car[3]+car[4]+car[5],car[3],car[4],car[5]]
+			summary="ท้ายรถ %d / %d     •     อาหาร %d     •     อะไหล่ %d     •     ยา %d"%[car[3]+car[4]+car[5],w.fleet.CARGO[w.fleet.kind],car[3],car[4],car[5]]
 			hint="แตะเพื่อย้ายครั้งละ 1 ชิ้น"
 		2:
 			summary="เลือกถือปืนก่อนเปิดเมนูนี้"
