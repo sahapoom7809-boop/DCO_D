@@ -824,6 +824,12 @@ func _notification(what):
 			waiting = false
 			hud.queue_redraw()
 		elif tenure.panel!=null: tenure.close(self)
+		elif team_open: hub.back(self)
+		elif map_open: toggle_map()
+		elif pack or opened!=null: bag_action(7)
+		elif managing:
+			managing=false
+			hud.queue_redraw()
 		elif hero!=null: pause_game()
 		elif journey.confirm:
 			journey.confirm = false
@@ -1126,7 +1132,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.55.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.56.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1442,11 +1448,10 @@ func handle_ui(e):
 	return pack
 
 func chip(rect,txt):
-	txt = thai(txt)
-	hud.draw_rect(rect,Color("101d22db"))
-	hud.draw_rect(rect,Color("e7c38066"),false,1.5)
-	hud.draw_rect(Rect2(rect.position,Vector2(4,rect.size.y)),Color("e7bd71"))
-	hud.draw_string(ui_font,rect.position+Vector2(0,rect.size.y/2+8),txt,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,21,Color("f2e3c7"))
+	txt=thai(txt)
+	if OS.has_feature("mobile") and txt.ends_with("]") and txt.contains(" ["):
+		txt=txt.left(txt.rfind(" [")).strip_edges()
+	UI.keycap(hud,ui_font,rect,txt)
 
 func draw_supplies():
 	var mint = Color("9affdf")
@@ -4527,16 +4532,20 @@ func animate_duty(g):
 func team_button():
 	return Rect2(hud.size.x-495,22,177,64)
 
-func member_row(i):
-	var step = 44 if members().size()>8 else 49 if members().size()>7 else 56
-	return Rect2(hud.size/2+Vector2(-550,-112+i*step),Vector2(1100,step-2))
+const UI=preload("res://interface.gd")
+var hub=preload("res://community.gd").new()
 
 func team_input(e):
 	if pack or map_open or managing or opened!=null: return false
 	var key = e.keycode if e is InputEventKey and e.pressed and not e.echo else 0
 	var tap = (e is InputEventScreenTouch or e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT) and e.pressed
-	if key==KEY_C or (not team_open and tap and team_button().has_point(e.position)) or (team_open and (key==KEY_ESCAPE or tap and Rect2(hud.size/2+Vector2(400,-308),Vector2(150,55)).has_point(e.position))):
+	if team_open and key==KEY_ESCAPE:
+		hub.back(self)
+		return true
+	if key==KEY_C or (not team_open and tap and team_button().has_point(e.position)) or (team_open and not crossings.shown and (tap and Rect2(hud.size/2+Vector2(400,-308),Vector2(150,55)).has_point(e.position))):
 		team_open = not team_open
+		hub.selected=-1
+		hub.page=0
 		bonds.shown=false
 		ops.shown=false
 		ops.yard=false
@@ -4551,6 +4560,7 @@ func team_input(e):
 		hud.queue_redraw()
 		return true
 	if not team_open: return false
+	if crossings.shown: return crossings.input(self,e,tap)
 	if patrol.input(self,e,tap,key): return true
 	if crossings.input(self,e,tap): return true
 	if ops.input(self,e,tap): return true
@@ -4558,29 +4568,16 @@ func team_input(e):
 	if not skills.shown and not supply.shown and recovery_team.handle(self,e,key,tap): return true
 	if supply.handle(self,e,key,tap): return true
 	if skills.handle(self,e,key,tap): return true
-	var roster = members()
-	for i in roster.size():
-		var g = roster[i]
-		if g.order!="base" or camp==HOME: continue
-		if key==KEY_1+i or (tap and member_row(i).has_point(e.position)):
-			var options = [-1]+forts[camp].levels.keys()+[6,7,8]
-			var next = options[(options.find(g.life.preference)+1)%options.size()]
-			end_shift(g)
-			g.life.preference = next
-			g.goal = camp
-			g.task = "รอเริ่มงาน"
-			hud.queue_redraw()
-			break
-	return true
+	return hub.handle(self,tap,e.position if tap else Vector2.ZERO,key)
 
 func draw_team():
-	var p = hud.size/2
-	var gold = Color("f5c374")
-	var mint = Color("8fdec1")
-	var pale = Color("b2c6c5")
-	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("060d12b7"))
-	hud.draw_rect(Rect2(p-Vector2(576,328),Vector2(1152,656)),Color("102026fa"))
-	chip(Rect2(p+Vector2(400,-308),Vector2(150,55)),"ปิด [C]")
+	var p=hud.size/2
+	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("071316d9"))
+	UI.box(hud,Rect2(p-Vector2(576,332),Vector2(1152,664)),UI.PANEL,14.)
+	if not crossings.shown: chip(Rect2(p+Vector2(400,-308),Vector2(150,55)),"ปิด [C]")
+	if not hub.active(self):
+		hub.draw(self)
+		return
 	if patrol.panel:
 		patrol.draw(self)
 		return
@@ -4593,63 +4590,14 @@ func draw_team():
 	if bonds.shown:
 		bonds.draw(self)
 		return
-	if not skills.shown and not supply.shown:
-		if recovery_team.shown:
-			recovery_team.draw(self,p)
-			return
-		chip(recovery_team.button(self,-1),"สลับตัว / รักษา [V]")
-	if not skills.shown: chip(supply.button(self,-3),"สมาชิก [B]" if supply.shown else "กระสุน [B]")
-	if supply.shown:
+	if recovery_team.shown:
+		recovery_team.draw(self,p)
+	elif supply.shown:
+		chip(supply.button(self,-3),"กลับชุมชน [B]")
 		supply.draw(self,p)
-		return
-	chip(skills.toggle_rect(self),"ชุมชน [K]" if skills.shown else "ดูทักษะ [K]")
-	if skills.shown:
+	elif skills.shown:
+		chip(skills.toggle_rect(self),"กลับชุมชน [K]")
 		skills.draw(self)
-		return
-	chip(ops.rect(self,-1),"โรงรถ / สิ่งก่อสร้าง")
-	chip(bonds.rect(self,-1),"สายสัมพันธ์ / จัดทีม")
-	var gift = TRAITS[people[0].perk].split(" • ") if people[0].has("origin_id") else HERO_TALENTS[people[0].perk]
-	chip(patrol.rect(self,-1),"SOS • ทีมถูกล้อม" if guards.any(func(g):return g.life.get("trip",{}).get("sos",0.)>0.) else "ทีมสำรวจ / จัดเวร [L]")
-	journey.chat.fit(self,p+Vector2(-275,-218),gift[0]+" • "+gift[1],255,16,mint)
-	for i in 5:
-		var left = p+Vector2(-543+skills.ORDER.find(i)*219,-185)
-		var rank = rank_of(skills.mastery[i] if skills.branches[i] else xp[i])
-		label_at(left,skills.title_of(people[0],i,skills.branches[i])+"   %d / 7"%rank,18,Color.WHITE)
-		for j in 7:
-			hud.draw_rect(Rect2(left+Vector2(j*27,10),Vector2(24,5)),gold if j<rank else Color("3c5157"))
-	var coords = [12,266,339,412,485,564,624,695,917]
-	for j in coords.size():
-		label_at(p+Vector2(-550+coords[j],-132),["สมาชิก","ชีวิต","กำลัง","อิ่ม","ขวัญ","ยิง","งาน","กิจกรรม","มอบหมาย"][j],18,pale)
-	var roster = members()
-	if not succession.memorial.is_empty():
-		label_at(p+Vector2(62,-219),"เสียชีวิต %d คน   •   ล่าสุด %s"%[succession.memorial.size(),succession.memorial.back()],17,Color("ffc3a4"))
-	if roster.is_empty():
-		label_at(p+Vector2(-316,0),"คุณยังเดินทางคนเดียว  •  ไปหาจุดสีม่วงบนแผนที่",24,mint)
-		label_at(p+Vector2(-316,48),"เข้าใกล้แล้วแตะคุย หรือกด T เพื่อชวนเข้าทีม",20,pale)
-	for i in roster.size():
-		var g = roster[i]
-		var row = member_row(i)
-		var a = row.position+Vector2(0,row.size.y*.5+7)
-		var s = g.life
-		hud.draw_rect(row,Color("1b3135" if g.id%2==0 else "16292f"))
-		tailor.cast.picture(hud,g.bio.face,Rect2(row.position+Vector2(2,1),Vector2.ONE*minf(row.size.y-2,48)))
-		label_at(a+Vector2(54,-10),str(i+1)+"  "+g.title+"   •   "+recovery_team.role(self,g.bio,g.id),17,Color.WHITE)
-		label_at(a+Vector2(54,12),(HERO_TALENTS[g.bio.perk][0] if g.bio.get("founder",false) else TRAITS[g.bio.perk].split(" • ")[0]),15,gold)
-		for j in 4:
-			var val = [g.hp,s.energy,s.food,s.mood][j]
-			var pt = a+Vector2(coords[1+j],-5)
-			var color = Color("eb8162") if val<30 else mint
-			label_at(pt,str(int(val)),16,color)
-			hud.draw_rect(Rect2(pt+Vector2(0,6),Vector2(59,4)),Color("35474a"))
-			hud.draw_rect(Rect2(pt+Vector2(0,6),Vector2(59.*val/[skills.max_hp(self,g),skills.max_energy(self,g),100,100][j],4)),color)
-		label_at(a+Vector2(560,0),str(rank_of(s.shots)),19,Color.WHITE)
-		label_at(a+Vector2(627,0),str(rank_of(s.work)),19,Color.WHITE)
-		label_at(a+Vector2(695,0),thai(g.task),18,mint if g.active else pale)
-		var label = "อัตโนมัติ" if s.preference<0 else DUTY[s.preference]
-		if g.life.preference==8 and construction.towers.has(camp): label = "เฝ้าป้อมยาม"
-		if g.order!="base": label = {"follow":"ติดตาม","wait":"รอที่นี่","scout":"หาเสบียง"}.get(g.order,"อิสระ")
-		label_at(a+Vector2(917,0),label,18,gold)
-	label_at(p+Vector2(-540,308),"สั่งกลับฐานก่อน แล้วแตะแถวหรือกดเลขเพื่อเปลี่ยนงาน   •   คนเจ็บและคนเหนื่อยจะพักก่อน",17,pale)
 
 # Reach, damage, cycle in seconds, stamina, sweep half-angle, display name, knockback.
 const CLOSE = {

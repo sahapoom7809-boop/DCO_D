@@ -312,7 +312,7 @@ func switch_to(w,g):
 
 func button(w,i):
 	var p=w.hud.size*.5
-	if i==-1: return Rect2(p+Vector2(-258,-308),Vector2(208,55))
+	if i==-1: return w.hub.tab(w,2) if not shown else Rect2(p+Vector2(-258,-308),Vector2(208,55))
 	if i==-2: return Rect2(p+Vector2(46,170),Vector2(480,58))
 	if i==-3: return Rect2(p+Vector2(46,86),Vector2(235,62))
 	if i==-4: return Rect2(p+Vector2(291,86),Vector2(235,62))

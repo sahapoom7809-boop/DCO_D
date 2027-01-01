@@ -289,7 +289,7 @@ func deliver(w,team):
 func rect(w,i):
 	var p=w.hud.size*.5
 	match i:
-		-1: return Rect2(p+Vector2(-545,-247),Vector2(255,49))
+		-1: return w.hub.tab(w,0) if not panel else Rect2(p+Vector2(-545,-247),Vector2(255,49))
 		-2: return Rect2(p+Vector2(45,147),Vector2(242,54))
 		-3: return Rect2(p+Vector2(302,147),Vector2(242,54))
 		-4: return Rect2(p+Vector2(-271,-247),Vector2(291,49))

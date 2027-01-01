@@ -134,13 +134,23 @@ func tick(w,dt):
 				w.bonds.news(w,"อาหารเสีย 1 มื้อ • สร้างระบบน้ำสะอาดเพื่อลดความเสี่ยง")
 			else: w.outbreak.countdown=minf(15.,w.outbreak.countdown)
 
+const UI=preload("res://interface.gd")
+const GROUPS=[[0,1,2,3],[4,7,5,8,6,9],[10,11],[12,13,14,15]]
+const TABS=["รถยนต์","สัมภาระ","อาวุธ","พัฒนาฐาน"]
+var section=0
+
+func tab(w,i):
+	return Rect2(w.hud.size*.5+Vector2(-548+277*i,-216),Vector2(263,62))
+
 func rect(w,i):
 	var p=w.hud.size*.5
 	if i>=16: return Rect2(p+Vector2(-536,-215+80*(i-16)),Vector2(320,63))
 	if i==-3: return Rect2(p+Vector2(-287,-309),Vector2(158,56))
-	if i==-1: return Rect2(p+Vector2(275,-249),Vector2(275,47))
+	if i==-1: return w.hub.tab(w,1)
 	if i==-2: return Rect2(p+Vector2(-548,-308),Vector2(244,55))
-	return Rect2(p+Vector2(-548+(i%4)*277,-174+int(i/4)*66),Vector2(262,56))
+	var j=GROUPS[section].find(i)
+	if j<0: return Rect2()
+	return Rect2(p+Vector2(-548+(j%2)*554,-57+int(j/2)*90),Vector2(538,76))
 
 func at_base(w):
 	return w.camp!=w.HOME and w.homestead.inside(w,w.camp,w.player)
@@ -217,14 +227,21 @@ var yard=false
 func input(w,e,tap):
 	if not shown and (w.skills.shown or w.supply.shown or w.recovery_team.shown or w.bonds.shown): return false
 	if tap and rect(w,-2 if shown else -1).has_point(e.position):
+		if choosing or yard:
+			choosing=false
+			yard=false
+			reply=""
+			w.hud.queue_redraw()
+			return true
 		shown=not shown
+		section=0
 		yard=false
 		choosing=false
 		reply=""
 		w.hud.queue_redraw()
 		return true
 	if not shown: return false
-	if tap and not choosing and rect(w,-3).has_point(e.position):
+	if tap and not choosing and not yard and rect(w,-3).has_point(e.position):
 		if w.camp==w.HOME:
 			reply="ตั้งฐานก่อนสร้างในลาน"
 			w.hud.queue_redraw()
@@ -242,7 +259,14 @@ func input(w,e,tap):
 			w.hud.queue_redraw()
 		return true
 	if tap:
-		for i in (range(16,22) if choosing else range(16)):
+		if not choosing:
+			for i in 4:
+				if tab(w,i).has_point(e.position):
+					section=i
+					reply=""
+					w.hud.queue_redraw()
+					return true
+		for i in (range(16,22) if choosing else GROUPS[section]):
 			if rect(w,i).has_point(e.position):
 				reply=act(w,i)
 				if w.auto_save: w.checkpoint()
@@ -253,8 +277,8 @@ func draw(w):
 	var p=w.hud.size*.5
 	var mint=Color("90e0c6")
 	var gold=Color("ffd18b")
-	w.chip(rect(w,-2),"กลับหน้าชุมชน")
-	if not choosing: w.chip(rect(w,-3),"โรงรถ" if yard else "สร้างในลาน")
+	w.chip(rect(w,-2),"กลับโรงรถ" if choosing or yard else "กลับชุมชน")
+	if not choosing and not yard: w.chip(rect(w,-3),"สร้างในลาน")
 	if yard:
 		w.journey.chat.fit(w,p+Vector2(-115,-272),"ลานฐาน • "+w.daily.summary(w)+"   อะไหล่ในคลัง %d"%w.stash.get("Parts",0),495,22,gold)
 		for i in w.daily.EXTRA.size():
@@ -271,15 +295,29 @@ func draw(w):
 		return
 	w.chip(w.crossings.rect(w,-1),"กำแพงและประตู")
 	w.journey.chat.fit(w,p+Vector2(-115,-273),"อะไหล่ %d   อิทธิพล %d"%[w.parts,w.tenure.influence],210,20,gold)
-	w.label_at(p+Vector2(-545,-216),"%s   สภาพ %d   น้ำมัน %d%%   %s   %s    |    ท้ายรถ  อาหาร %d   อะไหล่ %d   ยา %d"%[w.fleet.NAMES[w.fleet.kind],w.fleet.hp,car[0],"ยางแตก" if car[1] else "ยางดี","มีเกราะ" if car[2] else "ไม่มีเกราะ",car[3],car[4],car[5]],20,mint)
-	var labels=["เติมน้ำมัน","เปลี่ยนยาง  1","เกราะรถ  4","ซ่อมรถ  1","เก็บอาหาร","เก็บอะไหล่","เก็บยา","หยิบอาหาร","หยิบอะไหล่","หยิบยา","ล้างปืน  1","ลดเสียงปืน  3","ไฟสำรอง  4" if not plan.power else "ไฟดับชั่วคราว" if outage>0 else "มีไฟสำรอง","น้ำสะอาด  4" if not plan.water else "มีน้ำสะอาด","เปลี่ยนผู้นำ  25" if plan.lead>=0 else "เลือกแนวผู้นำ","พัฒนาจุดส่งเสบียง" if nearest_post(w)!=null else "ตั้งจุดส่งเสบียง  3"]
-	for i in 16: w.chip(rect(w,i),labels[i])
-	var gun="เลือกถือปืนเพื่อดูสภาพ"
-	if w.selected in w.stock.GUNS:
-		var j=w.gun_index()
-		gun="%s  %d%%  %s"%[w.thai(w.selected),100-plan.wear[j],"ลดเสียง" if plan.mods[j] else ""]
-	w.label_at(p+Vector2(-544,118),gun+"     /     "+(LEAD[plan.lead]+" • "+PERK[plan.lead] if plan.lead>=0 else "ยังไม่เลือกแนวผู้นำ"),20,mint)
-	w.label_at(p+Vector2(-544,159),"ชื่อเสียง  "+"   ".join(w.townsfolk.groups.map(func(f):return f.name+" "+str(plan.reputation[f.id]))),18,Color.WHITE)
-	w.label_at(p+Vector2(-544,202),"จุดส่งเสบียง %d แห่ง  •  ระดับรวม %d  •  อะไหล่ +%d ต่อรอบ  •  ตั้งได้กลางแจ้งห่างฐาน 19 ม."%[posts.size(),network,ceili(sqrt(float(network)))],19,gold)
-	w.journey.chat.fit(w,p+Vector2(-544,254),reply if reply!="" else "ตัวเลขบนปุ่มคือค่าอะไหล่ • เติมน้ำมันในฐานฟรี นอกฐานใช้อะไหล่ 1 • ท้ายรถจุ 24 ชิ้น",1080,21,mint)
-	w.label_at(p+Vector2(-544,298),"พันธมิตรที่มีชื่อเสียง 40 ขึ้นไปและมีอาหารเหลือ จะส่งอาหารเข้าคลังตอนเก็บผลผลิต",17,Color("a8bcbf"))
+	for i in 4: UI.keycap(w.hud,w.ui_font,tab(w,i),TABS[i],section==i)
+	var summary=""
+	var hint=""
+	match section:
+		0:
+			summary="%s    •    สภาพ %d / %d    •    น้ำมัน %d%%    •    %s    •    %s"%[w.fleet.NAMES[w.fleet.kind],w.fleet.hp,w.fleet.HP[w.fleet.kind],car[0],"ยางแตก" if car[1] else "ยางปกติ","ติดเกราะ" if car[2] else "ไม่มีเกราะ"]
+			hint="เติมน้ำมันในฐานได้ฟรี นอกฐานใช้อะไหล่ 1 ชิ้น"
+		1:
+			summary="ท้ายรถ %d / 24     •     อาหาร %d     •     อะไหล่ %d     •     ยา %d"%[car[3]+car[4]+car[5],car[3],car[4],car[5]]
+			hint="แตะเพื่อย้ายครั้งละ 1 ชิ้น"
+		2:
+			summary="เลือกถือปืนก่อนเปิดเมนูนี้"
+			if w.selected in w.stock.GUNS:
+				var j=w.gun_index()
+				summary="%s    •    สภาพ %d%%    •    %s"%[w.thai(w.selected),100-plan.wear[j],"มีตัวลดเสียง" if plan.mods[j] else "ไม่มีตัวลดเสียง"]
+			hint="ตัวลดเสียงช่วยลดระยะที่ซอมบี้ได้ยินลง 40%"
+		3:
+			summary=(LEAD[plan.lead]+"    •    "+PERK[plan.lead] if plan.lead>=0 else "ยังไม่เลือกแนวผู้นำ")+"    •    จุดส่งเสบียง %d แห่ง"%posts.size()
+			hint="ตั้งจุดส่งเสบียงกลางแจ้งห่างฐาน 19 ม.    •    ผลผลิตอะไหล่ +%d ต่อรอบ"%ceili(sqrt(float(network)))
+			w.journey.chat.fit(w,p+Vector2(-540,176),"ชื่อเสียง   "+"    ".join(w.townsfolk.groups.map(func(f):return f.name+" "+str(plan.reputation[f.id]))),1080,18,mint)
+	UI.label(w.hud,w.ui_font,Rect2(p+Vector2(-541,-138),Vector2(1084,63)),summary,22,UI.CREAM,HORIZONTAL_ALIGNMENT_LEFT)
+	var labels=["เติมน้ำมัน","เปลี่ยนยาง   •   อะไหล่ 1","ติดเกราะ   •   อะไหล่ 4","ซ่อมรถ   •   อะไหล่ 1","เก็บอาหาร","เก็บอะไหล่","เก็บยา","หยิบอาหาร","หยิบอะไหล่","หยิบยา","ล้างปืน   •   อะไหล่ 1","ติดตัวลดเสียง   •   อะไหล่ 3","ไฟสำรอง  4" if not plan.power else "ไฟดับชั่วคราว" if outage>0 else "มีไฟสำรอง","น้ำสะอาด  4" if not plan.water else "มีน้ำสะอาด","เปลี่ยนผู้นำ  25" if plan.lead>=0 else "เลือกแนวผู้นำ","พัฒนาจุดส่งเสบียง" if nearest_post(w)!=null else "ตั้งจุดส่งเสบียง  3"]
+	for i in GROUPS[section]:
+		w.chip(rect(w,i),labels[i])
+	UI.box(w.hud,Rect2(p+Vector2(-548,230),Vector2(1096,71)),Color("102126"))
+	UI.label(w.hud,w.ui_font,Rect2(p+Vector2(-527,230),Vector2(1054,71)),reply if reply!="" else hint,21,UI.GOLD if reply!="" else UI.PALE,HORIZONTAL_ALIGNMENT_LEFT)

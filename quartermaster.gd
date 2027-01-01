@@ -48,7 +48,7 @@ func button(w,id):
 	var p = w.hud.size/2
 	match id:
 		-4: return Rect2(p+Vector2(4,-308),Vector2(355,55))
-		-3: return Rect2(p+Vector2(-32 if not shown else -230,-308),Vector2(196,55))
+		-3: return w.hub.tab(w,3) if not shown else Rect2(p+Vector2(-230,-308),Vector2(196,55))
 		-2: return Rect2(p+Vector2(4,-238),Vector2(252,54))
 		-1: return Rect2(p+Vector2(267,-238),Vector2(282,54))
 	return Rect2(p+Vector2(-549,-141+id*47),Vector2(1098,45))

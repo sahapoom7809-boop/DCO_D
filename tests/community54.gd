@@ -122,6 +122,8 @@ func test():
 	assert(w.ops.yard and w.team_open)
 	tap(w,w.ops.rect(w,16))
 	tap(w,w.ops.rect(w,-2))
+	assert(not w.ops.yard and w.ops.shown)
+	tap(w,w.ops.rect(w,-2))
 	w.team_open=false
 	assert(0 in w.daily.addons(w))
 	print("Combined ammo & yard OK")

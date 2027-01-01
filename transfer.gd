@@ -229,7 +229,7 @@ func draw(w):
 	else:
 		w.chip(rect(w),"นำเข้าเซฟ  [V]")
 	if note!="":
-		var y = 305 if w.waiting else 244 if not w.journey.saved.is_empty() else -232
+		var y = 305 if w.waiting else 244 if not w.journey.saved.is_empty() else 330
 		w.hud.draw_rect(Rect2(center+Vector2(-484,y-33),Vector2(968,49)),Color("14272a"))
 		w.hud.draw_string(w.ui_font,center+Vector2(-476,y),w.thai(note),HORIZONTAL_ALIGNMENT_CENTER,952,21,Color("ffcf82"))
 

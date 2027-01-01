@@ -172,6 +172,7 @@ func tick_base(w):
 		if w.level(JOB_OUTPUT[g.bio.job])>0: award(w,4,2,g)
 
 func toggle_rect(w):
+	if not shown: return w.hub.tab(w,4)
 	return Rect2(w.hud.size/2+Vector2(182,-308),Vector2(196,55))
 
 func row(w,i):

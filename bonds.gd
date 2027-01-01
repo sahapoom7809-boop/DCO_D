@@ -162,7 +162,7 @@ func tick(w,dt):
 
 func rect(w,i):
 	var p=w.hud.size*.5
-	if i==-1: return Rect2(p+Vector2(-548,-308),Vector2(266,55))
+	if i==-1: return w.hub.tab(w,5) if not shown else Rect2(p+Vector2(-548,-308),Vector2(266,55))
 	if i<9: return Rect2(p+Vector2(-548,-238+59*i),Vector2(236,51))
 	return Rect2(p+Vector2(-278+275*(i-9),76),Vector2(259,52))
 
