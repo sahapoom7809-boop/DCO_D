@@ -45,10 +45,14 @@ func valid(s):
 		if not list(car,4) or car[0] not in range(4) or not point(car[1]): return false
 	if not s[18] is Array or s[18].size() not in [7,8,9]: return false
 	var trips=0
+	var teams={}
+	var index=-1
 	for g in s[18]:
+		index+=1
 		if not list(g,17) or not point(g[0]) or not point(g[7]) or not g[6] is Dictionary: return false
 		if not g[4] is int or g[4]<0 or g[4]>12: return false
 		if not g[6].has_all(["energy","food","mood","job","branches","mastery","run","sense","fight","work","shots"]): return false
+		if not g[6].get("watch55",0) is int or g[6].get("watch55",0) not in range(5): return false
 		if g[6].has("trip")!=(g[9]=="trip"): return false
 		for flag in ["ration","bandage"]:
 			if not g[6].get(flag,false) is bool: return false
@@ -58,9 +62,23 @@ func valid(s):
 			if not trip.time is float or not (0.<=trip.time and trip.time<=360.) or not g[8] or not g[15] or g[1]<=0: return false
 			if not trip.get("load") is int or trip.load<0 or trip.load>(10 if trip.car else 5): return false
 			if not trip.get("progress") is float or not (0.<=trip.progress and trip.progress<=360.): return false
-			if trip.car: trips+=1
+			if trip.has("lead"):
+				if not trip.lead is int or trip.lead not in range(s[18].size()): return false
+				if not trip.get("zone") is int or trip.zone not in range(-1,4) or not point(trip.get("start")) or not trip.get("risk") is bool: return false
+				for field in ["leg","back","out","sos"]:
+					if not trip.get(field) is float or not is_finite(trip[field]) or trip[field] < (-1. if field=="back" else 0.) or trip[field]>180.: return false
+				if trip.out>trip.leg or trip.back>trip.leg or trip.sos>45.: return false
+				if not teams.has(trip.lead): teams[trip.lead]=[]
+				teams[trip.lead].append(index)
+			if trip.car and trip.get("lead",index)==index: trips+=1
 			if trips>1 or (trip.car and t[3]): return false
 		if not list(g[6].branches,5) or not list(g[6].mastery,5): return false
+	for leader in teams:
+		if leader not in teams[leader] or teams[leader].size()>4: return false
+		var first=s[18][leader][6].trip
+		for idx in teams[leader]:
+			var member=s[18][idx][6].trip
+			if member.car!=first.car or member.kind!=first.kind or member.zone!=first.zone: return false
 	if not s[22] is Dictionary or s[22].size()!=6: return false
 	if s[20]!=Vector2(0,10) and not s[22].has(s[20]): return false
 	var i = 0

@@ -176,7 +176,7 @@ func update_frame():
 		if node.has_meta("stage"): node.visible = job.done/job.total>=node.get_meta("stage")
 
 func work(w,g,dt):
-	if job.is_empty() or w.homestead.alarm or g.get("tower",false) or not g.joined or g.order not in ["base","follow"] or g.hp<55 or g.life.energy<22 or g.p.distance_to(job.at)>19 or g.life.preference==8:
+	if job.is_empty() or w.homestead.alarm or (g.order=="base" and (w.patrol.shift(w,g)!=0 or g.life.job in [6,7] or g.life.food<34 and w.stash.get("Food",0)>0)) or g.get("tower",false) or not g.joined or g.order not in ["base","follow"] or g.hp<55 or g.life.energy<22 or g.p.distance_to(job.at)>19 or g.life.preference==8:
 		if g.life.job==9: w.end_shift(g)
 		return false
 	if g.life.job!=9:
@@ -333,8 +333,9 @@ func vacant(w,g):
 	if not towers.has(w.camp) or not g.joined or g.order!="base": return false
 	if g.get("tower",false): return true
 	if not w.supply.ready(w,g) or free_post(w,g)<0: return false
-	var pool = w.guards.filter(func(a):return a.joined and not w.recovery_team.resting(a) and w.supply.ready(w,a) and not a.get("tower",false) and a.order=="base" and a.hp>=84 and a.life.food>=34 and a.life.energy>=28 and a.life.preference in [-1,8] and a.p.distance_to(w.camp)<18. and not a.in_car)
-	var assigned = pool.filter(func(a):return a.life.preference==8)
+	var pool = w.guards.filter(func(a):return a.joined and not w.recovery_team.resting(a) and w.supply.ready(w,a) and not a.get("tower",false) and a.order=="base" and a.hp>=84 and a.life.food>=34 and a.life.energy>=28 and w.patrol.shift(w,a)!=1 and (a.life.preference in [-1,8] or w.patrol.shift(w,a)==2) and a.p.distance_to(w.camp)<18. and not a.in_car)
+	var assigned = pool.filter(func(a):return w.patrol.shift(w,a)==2)
+	if assigned.is_empty(): assigned=pool.filter(func(a):return a.life.preference==8)
 	if not assigned.is_empty(): pool = assigned
 	if pool.is_empty(): return false
 	for a in pool:

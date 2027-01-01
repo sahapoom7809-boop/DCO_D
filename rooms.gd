@@ -380,38 +380,6 @@ func mount(w,site,k,t):
 	t.position=w.pos(anchor(w,site,k)+Vector2(mid-center[k]*scale_x,0),.105 if k in INDOOR else .063)
 	t.scale.x=scale_x
 
-func place(w,slot,k):
-	var f=w.forts[w.camp]
-	var old=f.layout.find(k)
-	var other=f.layout[slot]
-	if slot==old: return ""
-	if (slot in INDOOR)!=(k in INDOOR): return "ตำแหน่งไม่เหมาะกับงานนี้"
-	for kind in [k,other]:
-		if w.construction.position_of(kind)>=0 or w.command.batches.has(kind): return "รอให้งานที่จุดนี้เสร็จก่อน"
-	f.layout[slot]=k
-	f.layout[old]=other
-	if w.level(k)>0 or w.level(other)>0:
-		for kind in [k,other]:
-			if w.level(kind)>0 and blocked(w,w.camp,kind):
-				f.layout[slot]=other
-				f.layout[old]=k
-				return "ย้ายตัวละครหรือรถออกจากพื้นที่ก่อน"
-		for g in w.members():
-			if g.life.job in [k,other]: w.end_shift(g)
-		for cell in f.get("built_cells",[]):
-			w.grid.set_point_solid(cell,false)
-			w.nav.set_point_solid(cell,false)
-		f.built_cells=[]
-		for kind in f.models:
-			var obj=f.models[kind]
-			obj.visible=false
-			obj.queue_free()
-		f.models.clear()
-		for kind in f.levels: w.model(w.camp,kind)
-		w.reseat()
-	if w.auto_save: w.checkpoint()
-	return ""
-
 func bunk(w,t,n,x,medical):
 	var y=.31+(n-1)*.69
 	var fabric="6ba6a2" if medical else "829058"

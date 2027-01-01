@@ -71,9 +71,10 @@ func tick(w,dt):
 		day+=1
 		w.daily.refill(w)
 	if w.camp==w.HOME: return
-	if w.distress.state==w.distress.WAIT and day>=maxi(2,next) and countdown<0 and horde.is_empty() and w.clock>=200. and w.player.distance_to(w.camp)<65:
+	if w.distress.state==w.distress.WAIT and day>=maxi(2,next) and countdown<0 and horde.is_empty() and w.clock>=200. and (w.player.distance_to(w.camp)<65 or w.members().any(func(g):return w.supply.on_site(w,g) and g.order=="base")):
 		flank = posmod(w.run_seed+day+wins*2,3)-1
 		countdown = 60.
+		w.bonds.news(w,"วิทยุฐาน • พบฝูงซอมบี้ อีก 1 ชั่วโมงจะถึงแนวรั้ว")
 	if countdown>=0:
 		countdown -= dt
 		if countdown<=0: raid(w)

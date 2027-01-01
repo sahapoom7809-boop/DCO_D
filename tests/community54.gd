@@ -51,6 +51,7 @@ func test():
 	w.team_open=true
 	tap(w,w.patrol.rect(w,-1))
 	assert(w.patrol.panel)
+	tap(w,w.patrol.rect(w,3))
 	tap(w,w.patrol.rect(w,1))
 	assert(g.life.has("trip"))
 	w.patrol.tick(w,g,180.)
@@ -59,6 +60,7 @@ func test():
 	assert(w.stash.Cure==1 and w.stash.Medkit==5 and not g.in_car)
 	w.car_pos=w.gate(w.camp)+Vector2(0,6)
 	w.truck.position=w.pos(w.car_pos)
+	tap(w,w.patrol.rect(w,3))
 	tap(w,w.patrol.rect(w,-2))
 	tap(w,w.patrol.rect(w,2))
 	assert(w.patrol.car_away and g.in_car and w.fleet.nearest(w)==-2)

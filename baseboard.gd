@@ -16,8 +16,6 @@ const GREY=Color("a9bebc")
 const RED=Color("fa9681")
 var batches={}
 var overview=false
-var editing=-1
-var proposal=-1
 var selected=-1
 var cursor=0
 var note=""
@@ -116,8 +114,6 @@ func staff(w):
 	return w.members().filter(func(g):return w.supply.on_site(w,g))
 
 func pick(w,k):
-	editing=-1
-	proposal=-1
 	selected=k
 	cursor=0
 	note=""
@@ -156,7 +152,6 @@ func point(w,x,y):
 func button(w,id):
 	var p=w.hud.size*.5
 	match id:
-		"place": return Rect2(p+Vector2(-556,171),Vector2(228,49))
 		"back": return Rect2(p+Vector2(292,-353),Vector2(217,46))
 		"build": return Rect2(p+Vector2(-569,256),Vector2(276,58))
 		"sleep": return Rect2(p+Vector2(-280,256),Vector2(263,58))
@@ -207,25 +202,6 @@ func handle(w,e):
 		w.hud.queue_redraw()
 		return true
 	if not overview: return false
-	if editing>=0:
-		if key in [KEY_ESCAPE,KEY_H] or button(w,"staff").has_point(pt):
-			pick(w,selected)
-		elif key==KEY_ENTER or button(w,"up").has_point(pt):
-			if proposal>=0:
-				var result=w.rooms.place(w,editing,proposal)
-				if result=="": pick(w,proposal)
-				else: note=result
-		else:
-			var compatible=w.rooms.INDOOR if editing in w.rooms.INDOOR else [1,4]
-			for j in compatible.size():
-				if key==KEY_1+j or button(w,j).has_point(pt): proposal=compatible[j]
-		w.hud.queue_redraw()
-		return true
-	if selected>=0 and (key==KEY_H or button(w,"place").has_point(pt)):
-		editing=w.forts[w.camp].layout.find(selected)
-		note=""
-		w.hud.queue_redraw()
-		return true
 	if key in [KEY_ESCAPE,KEY_E,KEY_R,KEY_TAB]: return false
 	if button(w,"close").has_point(pt): w.managing=false
 	elif button(w,"sleep").has_point(pt):
@@ -241,9 +217,6 @@ func handle(w,e):
 		for i in 6:
 			if tile(w,i).has_point(pt):
 				pick(w,i)
-				if not w.level(i) and i not in ids:
-					editing=w.forts[w.camp].layout.find(i)
-					proposal=i
 				w.hud.queue_redraw()
 				return true
 		if selected<0:
@@ -306,8 +279,8 @@ func plan(w):
 		var hue=GOLD if selected==k or w.construction.position_of(k)>=0 else MINT if w.level(k)>0 else GREY
 		h.draw_rect(r,Color("493721") if selected==k else Color("0d2124ed"))
 		h.draw_rect(r,hue,false,2. if selected==k else 1.)
-		h.draw_string(w.ui_font,r.position+Vector2(0,23),w.FAC[k] if k in ids else w.rooms.LOCATION[f.layout.find(k)],HORIZONTAL_ALIGNMENT_CENTER,106,16,hue)
-		var text="ระดับ %d"%w.level(k) if w.level(k) else "+ เลือกงาน" if not w.daily.full(w,k) else "พื้นที่เต็ม"
+		h.draw_string(w.ui_font,r.position+Vector2(0,23),w.FAC[k],HORIZONTAL_ALIGNMENT_CENTER,106,16,hue)
+		var text="ระดับ %d"%w.level(k) if w.level(k) else "+ สร้าง" if not w.daily.full(w,k) else "พื้นที่เต็ม"
 		if w.construction.position_of(k)>=0: text="กำลังสร้าง" if w.construction.position_of(k)==0 else "ในคิว"
 		if batches.has(k):
 			text="ผลิต %d%%"%int(100*(1.-batches[k]/RECIPES[k][4]))
@@ -322,24 +295,9 @@ func plan(w):
 
 func details(w):
 	var k=selected
-	if editing>=0:
-		var choices=w.rooms.INDOOR if editing in w.rooms.INDOOR else [1,4]
-		title(w,32,-125,"จัดพื้นที่  /  "+w.rooms.LOCATION[editing],22,GOLD)
-		for j in choices.size():
-			var kind=choices[j]
-			var old=w.forts[w.camp].layout.find(kind)
-			var label=w.rooms.LOCATION[old] if w.level(kind)>0 else "ยังไม่สร้าง"
-			chip(w,j,"%d   %s   •   %s"%[j+1,w.FAC[kind],label],proposal==kind)
-		var msg="เลือกงานแล้วกดยืนยัน จากนั้นกดสร้าง"
-		if proposal>=0 and (w.level(proposal)>0 or w.level(k)>0):
-			msg="ย้ายหรือสลับตำแหน่งทันที • คงระดับเดิม"
-		title(w,33,140,msg,17,MINT)
-		chip(w,"staff","ย้อนกลับ [Esc]")
-		chip(w,"up","ยืนยัน [Enter]",proposal>=0)
-		return
 	var c=w.construction
 	if k<0:
-		title(w,32,-126,"เลือกห้องหรือลานที่จะปรับปรุง",23,GOLD)
+		title(w,32,-126,"เลือกอาคาร • ห้องกำหนดไว้แล้ว",23,GOLD)
 		for i in 6:
 			var status="ระดับ %d"%w.level(i) if w.level(i) else "สร้าง • อะไหล่ %d"%w.build_cost(i)
 			if c.position_of(i)>=0: status="กำลังก่อสร้าง" if c.position_of(i)==0 else "รอคิว"
@@ -421,7 +379,6 @@ func draw(w):
 	h.draw_rect(Rect2(point(w,7,-167),Vector2(558,400)),Color("152a30"))
 	plan(w)
 	details(w)
-	if selected>=0 and editing<0: chip(w,"place","เปลี่ยนตำแหน่ง [H]")
 	if note!="": title(w,-564,246,note,17,GOLD,555)
 	else: title(w,-291,204,w.daily.summary(w),17,GREY,250)
 	chip(w,"build","ก่อสร้างและป้องกัน [B]")

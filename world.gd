@@ -1126,7 +1126,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.54.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.55.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1638,9 +1638,6 @@ func restore(state):
 		view_mode = state[24][8]
 		zoom = clampf(state[24][20],.5,2.2) if state[24].size()>20 else [1.,.53,1.35][view_mode]
 		show_armor()
-		if state[24].size()>23:
-			for site in state[24][23].get("layouts",{}):
-				if site in forts: forts[site].layout=state[24][23].layouts[site].duplicate()
 		load_forts(state[22])
 		supply_time = state[23]
 		camp = state[20]
@@ -3130,7 +3127,7 @@ func draw_island_map():
 		label_at(mid+Vector2(-603,240),"แตะเพื่อปิด   /   M",18,Color("bad1cc"))
 		if not frontier.details: label_at(mid+Vector2(-603,139),"ปีนเสาเปิดพื้นที่   %d / 4"%frontier.surveyed.size(),18,cream)
 		if not frontier.details: label_at(mid+Vector2(-603,171),"สถานีเปิดเขตกลาง" if relay_online else "สถานีต้องใช้แบตเตอรี่ 3 ก้อน",16,green)
-		var legend = {"คุณ":"ffffff","รถ":"fd8258","ที่มั่น":"ffcf70","แบตเตอรี่":"ffae3d","เสาสัญญาณ":"80dbff"}
+		var legend = {"คุณ":"ffffff","รถ":"fd8258","ที่มั่น":"ffcf70","แบตเตอรี่":"ffae3d","เสาสัญญาณ":"80dbff","ทีมสำรวจ":"5de9f5"}
 		for i in legend.size():
 			var point = mid+Vector2(-597+119*(i%2),-151+int(i/2)*28)
 			hud.draw_circle(point,5,Color(legend.values()[i]))
@@ -3208,6 +3205,7 @@ func draw_island_map():
 		for e in enemies:
 			if e.p.distance_to(player)<10.: pin(rect,origin,e.p,scale_px,"ff5c55",3)
 	defense.mark(self,rect,origin,scale_px)
+	patrol.mark(self,rect,origin,scale_px)
 	relief.pins(self,rect,origin,scale_px)
 	distress.mark(self,rect,origin,scale_px)
 	for g in guards:
@@ -4330,6 +4328,10 @@ func choose_job(g):
 	if g.hp<84 and recovery_team.can_admit(self,g): return 0
 	if (s.energy<28 or g.hp<55) and daily.can_sleep(self): return 6
 	if s.food<34 and stash.get("Food",0)>0: return 7
+	var shift=patrol.shift(self,g)
+	if shift==1 and daily.can_sleep(self) and s.energy<skills.max_energy(self,g)-5: return 6
+	if patrol.mealtime(self,g) and stash.get("Food",0)>0: return 7
+	if shift==2: return 8
 	if s.preference in [2,6] and daily.can_sleep(self): return 6
 	if s.preference==7 and stash.get("Food",0)>0: return 7
 	if s.preference==8 or s.preference in [1,3,4,5] and available_job(s.preference,g): return s.preference
@@ -4376,7 +4378,7 @@ func begin_shift(g,k):
 	g.repath = 0.0
 
 func shift_length(g):
-	if g.get("tower",false): return 240./GAME_MINUTES_PER_SECOND
+	if g.get("tower",false) or g.life.job==8 and patrol.shift(self,g)==2: return 120./GAME_MINUTES_PER_SECOND
 	return [13.0,17.0,16.0,15.0,15.0,14.0,12.0,7.0,11.0,12.0][g.life.job]
 
 func walk_to_duty(g,dt):
@@ -4416,13 +4418,21 @@ func walk_to_duty(g,dt):
 
 func routine(g,dt):
 	var s = g.life
+	var duty=patrol.shift(self,g)
+	if s.get("last_shift",duty)!=duty and s.job in [1,3,4,5,8]: end_shift(g)
+	s.last_shift=duty
+	if s.job==8 and (s.energy<28 and daily.can_sleep(self) or patrol.mealtime(self,g) and stash.get("Food",0)>0): end_shift(g)
 	if s.job<0:
+		if duty==1 and g.p.distance_to(camp)<14. and not homestead.alarm and not recovery_team.resting(g):
+			var meal=(s.food<34 or patrol.mealtime(self,g)) and stash.get("Food",0)>0
+			if not meal and (not daily.can_sleep(self) or s.energy>=skills.max_energy(self,g)-5):
+				g.task="พักนอกเวร"
+				s.food=maxf(0.,s.food-dt*.03)
+				s.mood=minf(100.,s.mood+dt*.045)
+				go_to(g,camp+Vector2(1 if g.id%2 else -1,1),dt,2.2,1.85)
+				return true
 		if g.p.distance_to(camp)>17 and (g.id>=4 or g.goal==camp or s.preference>=0 or g.hp<84 or s.energy<=30):
 			begin_shift(g,8)
-		elif g.id<3 and not recovery_team.resting(g) and not construction.vacant(self,g) and g.goal!=camp and g.hp>=84 and s.energy>30 and g.ammo>3 and s.preference<0:
-			s.energy = maxf(0,s.energy-dt*.75*(.55 if g.bio.perk==3 else 1.0)*(1.-.1*skills.effect(2,1,g)))
-			s.food = maxf(0,s.food-dt*.047)
-			return false
 		else: begin_shift(g,choose_job(g))
 	if s.job==8 and g.p.distance_to(camp)<14 and s.time==0 and not g.active and s.preference!=8:
 		var k = choose_job(g)
@@ -4446,7 +4456,7 @@ func routine(g,dt):
 	s.food = maxf(0,s.food-dt*.06)
 	var resting = k in [0,6,7]
 	var gain = (6.7 if k==6 else 1.1)*(1.+.1*skills.effect(2,2,g))
-	var drain = (.68 if g.get("tower",false) else 1.43)*(.55 if g.bio.perk==3 else 1.)*(1.-.1*skills.effect(2,1,g))
+	var drain = (.26 if k==8 else .46)*(.55 if g.bio.perk==3 else 1.)*(1.-.1*skills.effect(2,1,g))
 	s.energy = clampf(s.energy+dt*(gain if resting else -drain),0,skills.max_energy(self,g))
 	instincts.team_spirit(self,g,dt)
 	s.mood = clampf(s.mood+dt*(-1.6 if g.hp<45 or s.food<25 else 1.25 if resting else -.18),0,100)
@@ -4599,7 +4609,7 @@ func draw_team():
 	chip(ops.rect(self,-1),"โรงรถ / สิ่งก่อสร้าง")
 	chip(bonds.rect(self,-1),"สายสัมพันธ์ / จัดทีม")
 	var gift = TRAITS[people[0].perk].split(" • ") if people[0].has("origin_id") else HERO_TALENTS[people[0].perk]
-	chip(patrol.rect(self,-1),"ออกหาเสบียง [L]")
+	chip(patrol.rect(self,-1),"SOS • ทีมถูกล้อม" if guards.any(func(g):return g.life.get("trip",{}).get("sos",0.)>0.) else "ทีมสำรวจ / จัดเวร [L]")
 	journey.chat.fit(self,p+Vector2(-275,-218),gift[0]+" • "+gift[1],255,16,mint)
 	for i in 5:
 		var left = p+Vector2(-543+skills.ORDER.find(i)*219,-185)

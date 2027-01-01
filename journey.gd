@@ -196,7 +196,7 @@ func dossier(w):
 			action(w,1,"เริ่มเกมใหม่  [N]",false)
 		return
 	var bio = candidates[0]
-	text(w,p+Vector2(-548,-280),"LAST FRONTIER  0.54.0   /   %03d"%rolls,20,AMBER)
+	text(w,p+Vector2(-548,-280),"LAST FRONTIER  0.55.0   /   %03d"%rolls,20,AMBER)
 	if replace_save: w.chip(back_rect(w),"กลับหน้าแรก")
 	text(w,p+Vector2(-548,-212),"เอาชีวิตรอด • วันที่ 1",40)
 	text(w,p+Vector2(0,-211),"เริ่มคนเดียว   •   มือเปล่า   •   สุ่มจุดเกิด",21,SLATE,548,HORIZONTAL_ALIGNMENT_RIGHT)

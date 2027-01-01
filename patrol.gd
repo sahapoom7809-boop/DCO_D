@@ -4,7 +4,7 @@ const STANCE=["โจมตี","ตั้งรับ","หลบหนี"]
 const GOODS=["กระสุน","ยา","อาหาร"]
 var stance=1
 var panel=false
-var selected=0
+
 var vehicle=false
 var note=""
 var car_away=false
@@ -58,113 +58,374 @@ func move_first(w,g,dt,foe):
 		return true
 	return false
 
-func rect(w,i):
-	var p=w.hud.size*.5
-	if i==-1: return Rect2(p+Vector2(-545,-247),Vector2(255,49))
-	if i==-2: return Rect2(p+Vector2(260,155),Vector2(275,60))
-	if i<3: return Rect2(p+Vector2(-538+i*364,232),Vector2(350,66))
-	return Rect2(p+Vector2(-538+(i-3)%2*548,-184+int((i-3)/2)*62),Vector2(532,57))
+const WATCH=["อัตโนมัติ","งานกลางวัน","งานกลางคืน","ยามกลางวัน","ยามกลางคืน"]
+var chosen=[]
+var zone=-1
+var armed=false
+var planning=false
+var viewing=-1
+var vehicle_slot=-1
+
+func choices(w):
+	var options=[-2,-1]
+	for i in w.fleet.parked.size():
+		var c=w.fleet.parked[i]
+		if not c.has("owner") and c.p.distance_to(w.camp)<=28.: options.append(i)
+	return options
+
+func cycle(w):
+	var options=choices(w)
+	var slot=options[(options.find(vehicle_slot if vehicle else -2)+1)%options.size()]
+	vehicle=slot!=-2
+	vehicle_slot=maxi(-1,slot)
+
+func ride(w):
+	if not vehicle: return "เดินเท้า • เปลี่ยน"
+	var kind=w.fleet.kind if vehicle_slot<0 else w.fleet.parked[vehicle_slot].kind
+	return w.fleet.NAMES[kind]+(" • 5%" if vehicle_slot<0 else " #%d • 5%"%(vehicle_slot+1))
+
+func shift(w,g):
+	var day=w.clock>=60. and w.clock<180.
+	var mode=g.life.get("watch55",0)
+	if mode==0: return 0
+	if day!=(mode in [1,3]): return 1
+	return 2 if mode>=3 else 0
+
+func mealtime(w,g):
+	return int(w.clock/10.) in [7,12,18] and g.life.food<70.
 
 func eligible(w,g):
-	return w.supply.on_site(w,g) and not w.recovery_team.infected(g.bio) and g.hp>=40 and not g.life.has("trip") and not w.homestead.alarm and w.bonds.partner(w,g)==null
+	return w.supply.on_site(w,g) and not w.recovery_team.infected(g.bio) and g.hp>=40 and not g.life.has("trip") and not w.homestead.alarm and w.bonds.partner(w,g)==null and not w.recovery_team.coma(g)
+
+func destination(w,z):
+	return w.camp if z<0 else w.city.HUBS[z]
+
+func title(w,z):
+	return "รอบฐาน" if z<0 else w.city.NAMES[z]
+
+func duration(w,z,car):
+	return ceilf(w.camp.distance_to(destination(w,z))*(.095 if car else .21))
+
+func persist(w):
+	if w.auto_save: w.checkpoint()
 
 func send(w,g,k,by_car):
-	if not eligible(w,g): return "ต้องพร้อมที่ฐาน • ไม่ติดเชื้อ ชีวิต 40 ขึ้นไป และไม่ติดภารกิจคู่"
-	if by_car:
-		if car_away or w.driving or w.car_pos.distance_to(w.camp)>28.: return "จอดรถคันที่ใช้อยู่ในระยะ 28 ม. จากฐานก่อน"
+	return launch(w,[g.id],k,by_car,-1,false)
+
+func launch(w,ids,k,car,z,equip,slot=-1):
+	if ids.is_empty() or ids.size()>4: return "เลือกสมาชิกที่พร้อม 1–4 คน"
+	var team=[]
+	for i in ids:
+		if ids.count(i)>1 or i not in range(w.guards.size()) or not eligible(w,w.guards[i]): return "ต้องอยู่ในฐาน • ชีวิต 40 ขึ้นไป • ไม่ติดเชื้อหรือติดภารกิจ"
+		team.append(w.guards[i])
+	if car:
+		if car_away or w.driving: return "รถติดภารกิจอยู่"
+		if slot>=0:
+			if slot not in choices(w): return "รถคันนี้ไม่อยู่ในเขตฐาน"
+			var c=w.fleet.parked[slot]
+			var cargo=c.get("cargo",[70.,false,false,0,0,0])
+			if c.hp<=0 or cargo[1] or cargo[0]<5.: return "รถไม่พร้อม • ตรวจสภาพและน้ำมัน"
+			w.fleet.swap(w,slot)
+		if w.car_pos.distance_to(w.camp)>28.: return "จอดรถคันปัจจุบันในระยะ 28 ม. จากฐานก่อน"
 		if w.fleet.hp<=0 or w.ops.car[1] or w.ops.car[0]<5.: return "ซ่อมรถและเติมน้ำมันอย่างน้อย 5% ก่อน"
 		w.ops.car[0]-=5.
 		car_away=true
 		w.truck.hide()
 		w.refresh_vehicle()
-	w.end_shift(g)
-	g.order="trip"
-	g.life.trip={"kind":k,"car":by_car,"time":300. if by_car else 360.,"load":0,"progress":0.}
-	g.body.hide()
-	g.in_car=true
-	g.task="หา"+GOODS[k]
-	if w.auto_save: w.checkpoint()
-	return "ส่ง "+g.title+" ไปหา"+GOODS[k]+(" โดยรถ" if by_car else " เดินเท้า")
+	var leg=duration(w,z,car)
+	var time=300. if car else 360.
+	var danger=z>=0 and w.defense.day>=3 and (w.defense.day+z+ids[0])%3==0
+	for g in team:
+		if equip: w.supply.issue(w,g)
+		w.end_shift(g)
+		g.order="trip"
+		g.life.trip={"kind":k,"car":car,"time":time,"load":0,"progress":0.,"lead":ids[0],"zone":z,"leg":leg,"out":leg,"back":-1.,"sos":0.,"risk":danger,"start":w.camp}
+		g.body.hide()
+		g.in_car=true
+		g.task="หา"+GOODS[k]
+	persist(w)
+	return "ส่งทีม %d คน • "%ids.size()+title(w,z)+" • หา"+GOODS[k]
+
+func crew(w,id):
+	return w.guards.filter(func(g):return g.life.has("trip") and g.life.trip.get("lead",g.id)==id)
+
+func position(w,t):
+	if not t.has("lead") or t.zone<0: return w.camp
+	var end=destination(w,t.zone)
+	if t.back>=0.: return w.camp.lerp(end,t.back/maxf(1.,t.leg))
+	return t.start.lerp(end,1.-t.out/maxf(1.,t.leg))
+
+func recall(w,t):
+	if not t.has("lead"):
+		t.time=0.
+		return
+	if t.back>=0.: return
+	t.back=maxf(0.,t.leg-t.out)
+	t.out=0.
+	t.time=t.back
+	t.sos=0.
+	t.risk=false
+
+func mark(w,r,o,s):
+	for g in w.guards:
+		if not g.life.has("trip"): continue
+		var t=g.life.trip
+		if t.get("lead",g.id)!=g.id: continue
+		var pt=position(w,t)
+		var col="ff8062" if t.get("sos",0.)>0 else "5de9f5"
+		if w.map_open and t.has("lead") and t.zone>=0:
+			w.hud.draw_dashed_line(o+t.start*s,o+destination(w,t.zone)*s,Color(col),1.8,7.)
+		w.pin(r,o,pt,s,col,6)
+		var at=o+pt*s
+		if w.map_open and r.grow(-16).has_point(at):
+			w.label_at(at+Vector2(10,-9),g.title+" • "+status(t),16,Color(col))
+
+func status(t):
+	if t.get("sos",0.)>0: return "SOS • ถูกล้อม"
+	if t.get("back",-1.)>=0: return "กลับฐาน"
+	if t.get("out",0.)>0: return "เดินทาง"
+	return "หา"+GOODS[t.kind]
+
+func collect(w,g,mins):
+	var t=g.life.trip
+	var step=(32. if t.car else 76.)*(1.-.04*w.rank_of(g.life.sense))
+	if t.get("zone",-1)>=0: step*=.73 if t.zone%3==t.kind else .87
+	t.progress+=mins
+	while t.progress>=step and t.load<(10 if t.car else 5):
+		t.progress-=step
+		t.load+=1
 
 func tick(w,g,dt):
-	var trip=g.life.trip
-	var cap=10 if trip.car else 5
-	var step=(32. if trip.car else 76.)*(1.-.04*w.rank_of(g.life.sense))
-	var mins=minf(trip.time,dt*w.GAME_MINUTES_PER_SECOND)
-	trip.time=maxf(0.,trip.time-mins)
-	trip.progress+=mins
-	while trip.progress>=step and trip.load<cap:
-		trip.progress-=step
-		trip.load+=1
-	g.task=GOODS[trip.kind]+" %d/%d"%[trip.load,cap]
-	if trip.time>0 and trip.load<cap: return
-	var q=w.free_place(w.camp+Vector2(0,2),g.body)
-	if q==null: return
-	var n=trip.load
-	match trip.kind:
-		0:
-			w.supply.store(w,"Rifle rounds",ceili(n*2.4))
-			w.supply.store(w,"Pistol rounds",floori(n*1.6))
-		1:
-			w.supply.store(w,"Medkit",ceili(n*.4))
-			w.supply.store(w,"Cure",ceili(n*.2))
-		2: w.supply.store(w,"Food",n)
-	if trip.car:
+	var t=g.life.trip
+	if t.get("lead",g.id)!=g.id: return
+	var team=crew(w,g.id)
+	var mins=minf(t.time,dt*w.GAME_MINUTES_PER_SECOND)
+	if not t.has("lead"):
+		collect(w,g,mins)
+		t.time-=mins
+		if t.time<=0 or t.load>=(10 if t.car else 5): deliver(w,team)
+		return
+	var used=mins
+	while mins>0.00001:
+		if t.back>=0:
+			t.back=maxf(0.,t.back-mins)
+			t.time=t.back
+			break
+		if t.out>0:
+			var travel=minf(mins,t.out)
+			t.out-=travel
+			t.time-=travel
+			mins-=travel
+			continue
+		if t.risk:
+			t.risk=false
+			var armed_member=team.filter(func(a):return a.ammo>=3)
+			if armed_member.is_empty():
+				t.sos=45.
+				var warning="วิทยุ • "+g.title+" ถูกล้อมที่"+title(w,t.zone)+" • เปิดทีมสำรวจ"
+				w.bonds.news(w,warning)
+				w.notice=warning
+				w.notice_time=8.
+			else: armed_member[0].ammo-=3
+		if t.sos>0:
+			if w.city.surface(w.player).distance_to(destination(w,t.zone))<18.:
+				t.sos=0.
+				w.bonds.news(w,"ถึงจุดนัดพบแล้ว • ทีมเริ่มค้นหาต่อ")
+				continue
+			var wait=minf(mins,t.sos)
+			t.sos-=wait
+			t.time-=wait
+			mins-=wait
+			if t.sos<=0: recall(w,t)
+			continue
+		var part=minf(mins,minf(1.,maxf(0.,t.time-t.leg)))
+		for member in team: collect(w,member,part)
+		t.time-=part
+		mins-=part
+		if t.time<=t.leg+.00001 or team.all(func(a):return a.life.trip.load>=(10 if t.car else 5)): recall(w,t)
+	for member in team:
+		member.life.trip.time=t.time
+		member.life.energy=maxf(0.,member.life.energy-used*.08)
+		member.life.food=maxf(0.,member.life.food-used*.055)
+		member.task=status(t)
+	if t.back==0. or t.time<=0.: deliver(w,team)
+
+func deliver(w,team):
+	var spot=w.free_place(w.camp+Vector2(0,2),team[0].body)
+	if spot==null: return
+	var count=0
+	var t=team[0].life.trip
+	for g in team:
+		var n=g.life.trip.load
+		count+=n
+		match t.kind:
+			0:
+				w.supply.store(w,"Rifle rounds",ceili(n*2.4))
+				w.supply.store(w,"Pistol rounds",floori(n*1.6))
+			1:
+				w.supply.store(w,"Medkit",ceili(n*.4))
+				w.supply.store(w,"Cure",ceili(n*.2))
+			2: w.supply.store(w,"Food",n)
+		var q=w.free_place(spot,g.body)
+		g.p=spot if q==null else q
+		g.body.position=w.pos(g.p)
+		g.body.show()
+		g.in_car=false
+		g.order="base"
+		g.goal=w.camp
+		g.next=g.p
+		g.repath=0.
+		g.task="ส่งของเข้าคลัง"
+		g.life.erase("trip")
+		w.skills.award(w,1,2,g)
+	if t.car:
 		car_away=false
 		w.truck.show()
 		w.refresh_vehicle()
-	g.p=q
-	g.body.position=w.pos(q)
-	g.body.show()
-	g.in_car=false
-	g.order="base"
-	g.goal=w.camp
-	g.next=g.p
-	g.repath=0.
-	g.task="ส่งของเข้าคลัง"
-	g.life.erase("trip")
-	w.skills.award(w,1,2,g)
-	w.bonds.news(w,g.title+" ส่ง"+GOODS[trip.kind]+"เข้าคลัง • "+reward(trip.kind,trip.car,n))
-	if w.auto_save: w.checkpoint()
+	if viewing==team[0].id: viewing=-1
+	w.bonds.news(w,"ทีม "+team[0].title+" กลับฐาน • "+GOODS[t.kind]+" %d ช่อง"%count)
+	persist(w)
 
-func reward(k,car,actual=-1):
-	var n=actual if actual>=0 else 10 if car else 5
-	return ["กระสุน %d นัด"%(4*n),"ยา %d • แก้เชื้อ %d"%[ceili(n*.4),ceili(n*.2)],"อาหาร %d มื้อ"%n][k]
+func rect(w,i):
+	var p=w.hud.size*.5
+	match i:
+		-1: return Rect2(p+Vector2(-545,-247),Vector2(255,49))
+		-2: return Rect2(p+Vector2(45,147),Vector2(242,54))
+		-3: return Rect2(p+Vector2(302,147),Vector2(242,54))
+		-4: return Rect2(p+Vector2(-271,-247),Vector2(291,49))
+		-5: return Rect2(p+Vector2(46,232),Vector2(498,60))
+		-6: return Rect2(p+Vector2(45,75),Vector2(498,56))
+	if i>=20:
+		var offset=[Vector2(0,-99),Vector2(149,-15),Vector2(0,69),Vector2(-149,-15),Vector2(0,-15)][i-20]
+		return Rect2(p+Vector2(294,-15)+offset-Vector2(69,29),Vector2(138,58))
+	if i<3: return Rect2(p+Vector2(45+i*169,232),Vector2(160,60))
+	return Rect2(p+Vector2(-545,-187+(i-3)*51),Vector2(565,47))
+
+func active(w):
+	if viewing<0 or viewing>=w.guards.size() or not w.guards[viewing].life.has("trip"): return null
+	return w.guards[viewing].life.trip
+
+func choose_member(w,g):
+	if planning:
+		if not w.supply.on_site(w,g) or g.order!="base":
+			note="สั่งกลับฐานก่อนจัดเวร"
+			return
+		g.life.watch55=(g.life.get("watch55",0)+1)%WATCH.size()
+		if g.life.job not in [0,7]: w.end_shift(g)
+		persist(w)
+	elif g.life.has("trip"):
+		var id=g.life.trip.get("lead",g.id)
+		viewing=-1 if viewing==id else id
+	else:
+		viewing=-1
+		if g.id in chosen: chosen.erase(g.id)
+		elif not eligible(w,g): note="สมาชิกยังไม่พร้อม • ตรวจสุขภาพ ตำแหน่ง และภารกิจคู่"
+		elif chosen.size()<4: chosen.append(g.id)
+		else: note="หนึ่งทีมมีได้สูงสุด 4 คน"
 
 func input(w,e,tap,key):
 	if not panel and (w.skills.shown or w.bonds.shown or w.ops.shown or w.recovery_team.shown or w.supply.shown or w.crossings.shown): return false
 	if key==KEY_L or tap and rect(w,-1).has_point(e.position):
 		panel=not panel
 		note=""
+		planning=false
+		viewing=-1
+		chosen.clear()
+		zone=-1
+		vehicle=false
+		vehicle_slot=-1
+		armed=false
 		w.hud.queue_redraw()
 		return true
 	if not panel: return false
-	var team=w.members()
-	if tap:
-		if rect(w,-2).has_point(e.position): vehicle=not vehicle
-		for j in team.size():
-			if rect(w,j+3).has_point(e.position):
-				selected=j
-				note=""
-		for k in 3:
-			if rect(w,k).has_point(e.position) and selected<team.size(): note=send(w,team[selected],k,vehicle)
-		w.hud.queue_redraw()
+	if not tap: return true
+	note=""
+	w.hud.queue_redraw()
+	if rect(w,-4).has_point(e.position):
+		planning=not planning
+		return true
+	var people=w.members()
+	for j in people.size():
+		if rect(w,j+3).has_point(e.position):
+			choose_member(w,people[j])
+			return true
+	if planning: return true
+	var t=active(w)
+	if t!=null:
+		if rect(w,-5).has_point(e.position):
+			recall(w,t)
+			note="วิทยุเรียกทีมกลับแล้ว"
+			persist(w)
+		elif rect(w,-6).has_point(e.position): viewing=-1
+		return true
+	if rect(w,-2).has_point(e.position): cycle(w)
+	if rect(w,-3).has_point(e.position): armed=not armed
+	for i in 5:
+		if rect(w,20+i).has_point(e.position): zone=i if i<4 else -1
+	for k in 3:
+		if rect(w,k).has_point(e.position):
+			note=launch(w,chosen,k,vehicle,zone,armed,vehicle_slot)
+			if not chosen.is_empty() and w.guards[chosen[0]].life.has("trip"):
+				chosen.clear()
+				vehicle_slot=-1
 	return true
+
+func line(w,x,y,text,width=495,size=20,col="aed7ce"):
+	w.journey.chat.fit(w,w.hud.size*.5+Vector2(x,y),text,width,size,Color(col))
 
 func draw(w):
 	var team=w.members()
 	var p=w.hud.size*.5
+	var h=w.hud
 	w.chip(rect(w,-1),"กลับหน้าชุมชน")
-	w.label_at(p+Vector2(-537,-271),"ออกหาเสบียง  /  เลือกสมาชิก  •  วิธีเดินทาง  •  สิ่งที่ต้องการ",25,Color("ffcb81"))
-	w.label_at(p+Vector2(-265,-214),"คลัง • กระสุน %d   ยา %d   แก้เชื้อ %d   อาหาร %d"%[w.supply.stored(w),w.stash.get("Medkit",0),w.stash.get("Cure",0),w.stash.get("Food",0)],19,Color("a7e6c9"))
+	w.chip(rect(w,-4),"ไปจัดทีมสำรวจ" if planning else "จัดเวร / ตารางชีวิต")
+	line(w,-542,-273,"ตารางชีวิต   /   แตะชื่อเพื่อเปลี่ยนเวร" if planning else "ทีมสำรวจ   /   เลือกสมาชิก  %d จาก 4 คน"%chosen.size(),870,26,"ffce8f")
+	var t=active(w)
 	for j in team.size():
 		var g=team[j]
 		var r=rect(w,j+3)
-		w.hud.draw_rect(r,Color("285952" if j==selected else "1b3339"))
-		var txt="พร้อม" if eligible(w,g) else "ไม่พร้อม"
-		if g.life.has("trip"): txt=GOODS[g.life.trip.kind]+(" • รถ" if g.life.trip.car else " • เดิน")+" %d/%d • "%[g.life.trip.load,10 if g.life.trip.car else 5]+w.construction.duration_text(g.life.trip.time)
-		w.journey.chat.fit(w,r.position+Vector2(14,36),g.title+"    /    "+txt,503,20,Color.WHITE)
-	if team.is_empty(): w.label_at(p+Vector2(-538,-88),"ชวนผู้รอดชีวิตเข้าทีมและพากลับฐานก่อน",22,Color.WHITE)
-	w.chip(rect(w,-2),"รถ • 5 ชม. / 10 ช่อง" if vehicle else "เดิน • 6 ชม. / 5 ช่อง")
-	w.journey.chat.fit(w,p+Vector2(-536,191),note if note!="" else "กลับเมื่อครบเวลาหรือเต็ม • รถใช้น้ำมัน 5% • ผลตอบแทนสูงสุดต่อเที่ยว",775,19,Color("ffce8f"))
-	for k in 3: w.chip(rect(w,k),reward(k,vehicle))
+		var busy=g.life.has("trip")
+		var id=g.life.trip.get("lead",g.id) if busy else -1
+		var focus=(id==viewing if busy else g.id in chosen) and not planning
+		h.draw_rect(r,Color("27675b" if focus else "253e49" if busy else "1b3339"))
+		var caption="พร้อม" if eligible(w,g) else "ไม่พร้อม"
+		if busy: caption=status(w.guards[id].life.trip)+" • %d/%d"%[g.life.trip.load,10 if g.life.trip.car else 5]
+		if planning: caption=WATCH[g.life.get("watch55",0)]+" • "+("สำรวจ" if busy else g.task)
+		var prefix="+  " if focus else ""
+		line(w,-531,r.position.y-p.y+31,prefix+g.title,155,19,"ffffff")
+		line(w,-370,r.position.y-p.y+31,caption,224,18,"ffcb81" if busy else "92e3c7")
+		line(w,-135,r.position.y-p.y+31,"แรง %d • อิ่ม %d"%[g.life.energy,g.life.food] if planning else "HP %d  •  %d นัด"%[g.hp,g.ammo],147,16)
+	if team.is_empty(): line(w,-537,-103,"ชวนผู้รอดชีวิตเข้าทีมและพากลับฐานก่อน")
+	line(w,-538,302,note if note!="" else "แตะสมาชิกที่ออกไปแล้วเพื่อติดตามหรือเรียกกลับ",550,18,"ffcb81")
+	if planning:
+		line(w,50,-201,"ตารางเวรประจำฐาน",485,25,"ffcb81")
+		var rows=["06.00–18.00   เวรกลางวัน","18.00–06.00   เวรกลางคืน","งาน   •   ผลิตของและทำงานที่มอบหมาย","ยาม   •   เฝ้าแนวรั้วหรือป้อมที่ว่าง","นอกเวร   •   พักเมื่อมีเตียงว่าง","07.00 / 12.00 / 18.00   กินเมื่อเริ่มหิว","เมื่อฐานถูกบุก ทุกเวรช่วยกันป้องกัน","อัตโนมัติ   •   เลือกตามงานและสภาพร่างกาย"]
+		for i in rows.size(): line(w,51,-142+i*56,rows[i])
+		return
+	if t!=null:
+		var team_out=crew(w,viewing)
+		var total=0
+		for g in team_out: total+=g.life.trip.load
+		line(w,46,-206,"ทีม "+w.guards[viewing].title+" • "+title(w,t.get("zone",-1)),490,24,"ffcb81")
+		line(w,46,-149,status(t)+"   /   "+("รถ" if t.car else "เดินเท้า")+"   /   %d คน"%team_out.size())
+		line(w,46,-94,"บรรทุก %d/%d ช่อง    •    ไม่เกิน %d นาที"%[total,team_out.size()*(10 if t.car else 5),ceili(t.time)])
+		if t.get("sos",0)>0:
+			line(w,46,-34,"ไปที่จุดสีส้มในแผนที่ภายใน %d นาที"%ceili(t.sos),490,22,"ff9975")
+			line(w,46,17,"หากไม่มีคนช่วย ทีมจะถอนตัวพร้อมของที่เก็บได้")
+		else: line(w,46,-23,"ติดตามตำแหน่งทีมได้จากจุดสีฟ้าในแผนที่")
+		w.chip(rect(w,-6),"จัดทีมอื่น")
+		w.chip(rect(w,-5),"กำลังกลับฐาน" if t.get("back",-1.)>=0 else "วิทยุเรียกกลับ")
+		return
+	line(w,46,-220,"แตะเขตบนแผนที่ • "+title(w,zone),498,21,"ffcb81")
+	for i in 4: h.draw_line(rect(w,24).get_center(),rect(w,20+i).get_center(),Color("51776b"),3.)
+	for i in 5:
+		var z=i if i<4 else -1
+		var r=rect(w,20+i)
+		h.draw_rect(r,Color("387366" if zone==z else "203c42"))
+		if zone==z: h.draw_rect(r,Color("ffca7b"),false,2.)
+		h.draw_string(w.ui_font,r.position+Vector2(0,24),title(w,z),HORIZONTAL_ALIGNMENT_CENTER,138,18,Color.WHITE)
+		h.draw_string(w.ui_font,r.position+Vector2(0,46),"ทุกชนิด" if z<0 else GOODS[z%3]+" +",HORIZONTAL_ALIGNMENT_CENTER,138,15,Color("ffce8f"))
+	line(w,45,124,"ไปขาเดียว %d นาที • รวมไม่เกิน %d ชม. • %d ช่อง/คน"%[duration(w,zone,vehicle),5 if vehicle else 6,10 if vehicle else 5],499,18)
+	w.chip(rect(w,-2),ride(w))
+	w.chip(rect(w,-3),"เติมกระสุนจากคลัง" if armed else "กระสุนที่มีอยู่")
+	for k in 3: w.chip(rect(w,k),"หา"+GOODS[k])
