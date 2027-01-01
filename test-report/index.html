@@ -24,8 +24,15 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.72.0 · Android ARM64</h2>
-<p>สั่งทีมค้นอาคารที่สำรวจแล้ว ติดตามเส้นทางบนแผนที่ และฟังวิทยุเมื่อทีมต้องการความช่วยเหลือ</p>
+<h2>Last Frontier 0.73.0 · Android ARM64</h2>
+<p>เริ่มเกมใหม่เพื่อเดินสำรวจฐานเพิ่ม 4 แห่ง เลือกฐานในตัววางแผนด้านล่างเพื่อดูพื้นที่และโบนัส</p>
+<details><summary>บันไดแนวรั้ว ไฟฟ้า น้ำ และการซ่อม</summary>
+<ul>
+<li>เดินขึ้นบันไดสองข้างประตูฐานเพื่อยืนยิงออกไปนอกรั้ว</li>
+<li>ติดตั้งไฟและน้ำในแท็บบริหารชุมชน ระบบละ 4 อะไหล่ เมื่อไฟทำงาน ปั๊มจ่ายน้ำได้ 5 หน่วยต่อรอบ ติดตั้งไว้ที่ฐานใดจะอยู่ที่ฐานนั้น</li>
+<li>ประตูบ้านและหน้าต่างที่ถูกพังใช้ 1 อะไหล่ซ่อม เข้าใกล้แล้วแตะปุ่มซ่อมหรือกด V</li>
+<li>นำเข้าเซฟเดิมได้จากเมนูนาฬิกา เซฟเดิมยังใช้ผังเก่า</li>
+</ul></details>
 <details><summary>วิธีค้นเป็นรายอาคารและจัดน้ำหนัก</summary>
 <ul>
 <li>เปิดชุมชน → ทีมสำรวจ → เลือกสมาชิก → เลือกค้นเป็นรายอาคาร แล้วเลือกชั้นล่างของอาคารที่ต้องการ</li>
@@ -34,7 +41,7 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <li>เดินไปด้านหลังรถเพื่อเปิดท้ายรถ ดูน้ำหนักที่หน้าเป้ เกิน 12 กก. จะวิ่งช้าลงและใช้แรงเพิ่ม</li>
 </ul></details>
 <a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.5 MiB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.72.0-source.zip">ซอร์สโค้ด ZIP</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.73.0-source.zip">ซอร์สโค้ด ZIP</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
@@ -108,7 +115,7 @@ select{font:inherit;display:block;width:100%;margin:5px 0 9px;background:#142033
 <script>
 (()=>{
 const $=id=>document.getElementById(id);
-const sites=[['ซีดาร์',-108,-111,3,'อาหาร +2'],['เฮเวน',5,-148,5,'ชุดยา +2'],['ไอรอนฮิลล์',144,-66,7,'อะไหล่ +4'],['ปาล์มเบย์',116,115,8,'กระสุนไรเฟิล +12'],['เวสต์ฟิลด์',-68,146,4,'อาหาร +4'],['โคฟ',-150,43,6,'อะไหล่ +2 และน้ำ +2'],['ป้อมศิลา',-125,115,8,'ไรเฟิล +18 นัด ลูกซอง +6 นัด'],['ชุมทางเหนือ',116,-112,5,'อะไหล่ +4 อาหาร +2']];
+const sites=[['ซีดาร์',-108,-111,3,'อาหาร +2'],['เฮเวน',5,-148,5,'ชุดยา +2'],['ไอรอนฮิลล์',144,-66,7,'อะไหล่ +4'],['ปาล์มเบย์',116,115,8,'กระสุนไรเฟิล +12'],['เวสต์ฟิลด์',-68,146,4,'อาหาร +4'],['โคฟ',-150,43,6,'อะไหล่ +2 และน้ำ +2'],['ป้อมศิลา',-125,115,8,'ไรเฟิล +18 นัด ลูกซอง +6 นัด'],['ชุมทางเหนือ',116,-112,5,'อะไหล่ +4 อาหาร +2'],['รพ.สนเหนือ',-126,-187,5,'ชุดยา +2 ยาแก้เชื้อ +1'],['เรือนจำหินแดง',190,-116,7,'ลูกซอง +8 อะไหล่ +2'],['ห้างริมน้ำ',121,176,6,'อาหาร +5 น้ำ +3'],['สนามบินตะวันตก',-171,137,8,'อะไหล่ +6 ไรเฟิล +8']];
 sites.forEach(([n,x,y,l])=>$('home').add(new Option(n+' · 4 ห้อง '+l+' ลาน',n)));
 for(let i=0;i<=7;i++)$('rank').add(new Option(String(i)));
 sites.forEach(([name,x,y,slots])=>$('yardSite').add(new Option(name+' · '+slots+' ช่อง')));
@@ -188,7 +195,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.72.0.apk';
+ const name='Last-Frontier-0.73.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -199,7 +206,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='56ee0da76521076ad57b6f8a3aba374e8b03c51cd7ffd1f5c2551dc06b0f59fa')throw Error();
+  if(hash!=='4295d7f668936b753b43581b939ed78050becd918869a28229b71cbcbf177e66')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';
