@@ -75,13 +75,14 @@ func populate(w,data):
 	var selected={}
 	for site in streets+w.city.buildings.keys():
 		var b=w.city.buildings[site]
-		if b.kind not in [0,1,2] or b.height!=1 or b.district in selected: continue
+		if site in w.city.landmarks or b.kind not in [0,1,2] or b.height!=1 or b.district in selected: continue
 		if w.SITES.any(func(p):return site.distance_to(p)<36.): continue
 		selected[b.district]=true
 		if site not in cleared: w.tenure.build_nest(w,site,site+Vector2(0,b.z-1))
 
 func tick(w):
 	if w.driving or w.city.upstairs(w.player): return
+	w.coastlands.visit(w,w.city.room(w.player))
 	for p in w.SITES+w.city.avenues.camps:
 		if p not in discovered and w.player.distance_to(p)<(16. if p in w.SITES else 11.):
 			discovered.append(p)

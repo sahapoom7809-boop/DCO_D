@@ -209,9 +209,11 @@ func _ready():
 	elif not resume.is_empty(): journey.menu(self,resume)
 	else: prepare_world([])
 
+var coastlands=preload("res://coastlands.gd").new()
 var outskirts=preload("res://outskirts.gd").new()
 
 func prepare_world(resume):
+	coastlands.enabled=resume.is_empty() or (resume[24].size()>23 and resume[24][23].get("coast64",{}).get("enabled",false))
 	outskirts.expanded=resume.is_empty() or (resume[24].size()>23 and resume[24][23].get("district63",{}).get("expanded",false))
 	city.regional = resume.is_empty() or (resume[24].size()>=24 and resume[24][23].get("regional",false)==true)
 	legacy_cast = not resume.is_empty() and (resume[24].size()<24 or resume[24][23].get("legacy_cast",true))
@@ -346,6 +348,7 @@ func finish_map():
 	landscape()
 	stock.ration(self)
 	stock.distribute(self)
+	coastlands.provision(self)
 	daily.snapshot(self)
 	journal.bind(self)
 	crossings.build(self)
@@ -396,6 +399,7 @@ func begin_world(resume):
 	homestead.surveyed = expansion.get("surveyed",[]).filter(func(pt):return forts.has(pt))
 	if camp!=HOME and camp not in homestead.surveyed: homestead.surveyed.append(camp)
 	tenure.setup(self,expansion.get("tenure",[]))
+	coastlands.found=expansion.get("coast64",{}).get("found",[])
 	outskirts.populate(self,expansion.get("district63",{}))
 	if city.target in city.avenues.camps: city.target=null
 	supply.automatic = expansion.get("auto_ammo",true) if expansion.has("orders53") else true
@@ -1138,7 +1142,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.63.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.64.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1562,7 +1566,7 @@ func checkpoint():
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"portals":openings.changed.keys(),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"coast64":{"enabled":coastlands.enabled,"found":coastlands.found},"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"portals":openings.changed.keys(),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
 	save_timer = 15.0
 	save_status = "SAVED" if store_run(state) else "SAVE FAILED"
 
@@ -2251,12 +2255,13 @@ func furnish(site,offset,kind):
 	var base = pos(p,.06)
 	var small = kind in ["NIGHTSTAND","ENDTABLE","DRAWERS"]
 	var bottom = .17 if small else .035
+	if small: rig.low[Vector2i(p)]=1.22
 	prop(base+Vector3(0,(h+bottom)/2,0),Vector3(.89,h-bottom,.784),frame)
 	prop(base+Vector3(0,h+.02,0),Vector3(.965,.065,.848),"a98258" if small else "d8d6bb" if kind=="FRIDGE" else "65675b")
 	var unit = Node3D.new()
 	add_child(unit)
 	unit.position = base
-	if kind in ["FRIDGE","PANTRY","VANITY"]: unit.rotation.y = -signf(offset.x)*PI*.5
+	if site in city.landmarks or kind in ["FRIDGE","PANTRY","VANITY"]: unit.rotation.y = -signf(offset.x)*PI*.5
 	elif residential(site) and offset.y>0: unit.rotation.y = PI
 	homes.detailing(self,unit,kind,h,frame)
 	var face = block(unit,Vector3(0,(h+bottom)*.5,.415),Vector3(.86,h-bottom-.053,.062),frame)
@@ -2935,13 +2940,16 @@ var sector_timer = 0.0
 var groves = []
 
 func shore(angle):
+	if coastlands.enabled: return coastlands.radius(angle)
 	return 301+31*cos(4*angle)+13*sin(angle*3+.7)+8*sin(angle*7)+5*cos(angle*11)
 
 func residential(site):
+	if site in city.landmarks: return false
 	if district_ids.has(site): return district_sites[district_ids[site]].find(site) in [0,2]
 	return abs(site.x)==6 or shelters.has(site) or site.length()>25 and int(site.x+site.y)%2==0
 
 func build_island():
+	coastlands.setup(self)
 	for i in 240:
 		var angle = TAU*i/240
 		coast.append(Vector2.from_angle(angle)*shore(angle))
@@ -2977,6 +2985,7 @@ func build_island():
 		tenure.paint_parking(self,SITES[i])
 	city.plan_city(self)
 	outskirts.extend(self)
+	coastlands.build(self)
 	frontier.build(self)
 	for i in 10600:
 		var extent = 184 if i<4400 else 356

@@ -1,5 +1,6 @@
 extends RefCounted
 
+var low={}
 var yaw=.51
 var tilt=.17
 var finger=-1
@@ -45,6 +46,12 @@ func step(w,dt):
 		yaw=lerp_angle(yaw,w.truck.rotation.y,1.-exp(-dt*6.))
 	yaw+=dt*2.35*(int(Input.is_key_pressed(KEY_LEFT))-int(Input.is_key_pressed(KEY_RIGHT)))
 
+func blocked(w,p,height):
+	var cell=Vector2i(p.round())
+	if not w.grid.region.has_point(cell): return true
+	if w.grid.is_point_solid(cell) and height<low.get(cell,INF)+.12: return true
+	return w.homes.hits(p,.11) or w.terrain.hits(p,.11) or (not w.driving and w.inside_car(p,.11))
+
 func place(w):
 	var cam=w.camera
 	if cam.projection!=Camera3D.PROJECTION_PERSPECTIVE:
@@ -62,9 +69,12 @@ func place(w):
 	# Sweep from the spine out, retract immediately and ease back out.
 	var samples=ceili(boom.length()/.16)
 	var limit=span
+	var margin=boom.normalized().orthogonal()*.12
 	for i in range(1,samples+1):
-		var sample=w.player+boom*(float(i)/samples)
-		if not w.clear_at(sample) or (not w.driving and w.inside_car(sample,.1)):
+		var t=float(i)/samples
+		var sample=w.player+boom*t
+		var eye=(1.62 if w.driving else 1.49)+span*t*sin(angle)
+		if blocked(w,sample,eye) or blocked(w,sample-margin,eye) or blocked(w,sample+margin,eye):
 			limit=maxf(.12,span*(i-1.)/samples-.12)
 			break
 	if distance<=0. or distance>limit: distance=limit
@@ -76,7 +86,9 @@ func place(w):
 	var p=w.player+boom*(distance/span)
 	var ceiling=8.
 	if not w.driving:
-		if w.current_room!=null or w.room_at(p)!=null: ceiling=2.94
+		var room=w.room_at(p)
+		if w.current_room!=null or room!=null: ceiling=2.94
+		if room!=w.room_at(w.player): ceiling=1.93
 		for site in w.forts:
 			var d=(p-site)
 			if absf(d.x)<8. and d.y> -6.8 and d.y<3.1:

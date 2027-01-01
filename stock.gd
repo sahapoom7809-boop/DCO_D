@@ -190,7 +190,7 @@ func ration(w):
 			if not sources.has(item): sources[item] = []
 			sources[item].append(pt)
 		c.items = {}
-		var home = w.homes.layouts.has(c.room) or (c.room in w.city.levels and w.city.levels[c.room].kind in [0,1,2,7])
+		var home = w.homes.layouts.has(c.room) or (c.room not in w.city.landmarks and c.room in w.city.levels and w.city.levels[c.room].kind in [0,1,2,7])
 		if rng.randf()<(.32 if home else .17): continue
 		var keys = original.keys()
 		while not keys.is_empty():
@@ -223,7 +223,7 @@ func distribute(w):
 		var c=w.caches[pt]
 		if c.kind=="POWER BANK": continue
 		var building_type=w.city.levels[c.room].kind if c.room in w.city.levels else -1
-		var home=w.homes.layouts.has(c.room) or building_type in [0,1,2,7]
+		var home=w.homes.layouts.has(c.room) or (c.room not in w.city.landmarks and building_type in [0,1,2,7])
 		if home and not houses.has(c.room) and c.kind=="NIGHTSTAND":
 			houses[c.room]=true
 			if rng.randf()<.12:

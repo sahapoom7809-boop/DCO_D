@@ -59,6 +59,7 @@ func district(w,n,hub):
 		if n!=2 and lot[2]<13: street(w,site,j+n)
 	skyline.neighborhood(w,hub,n)
 
+var landmarks={}
 var visited = {}
 var target = null
 
@@ -194,8 +195,11 @@ func build(w,site,kind,n,annex=false,storeys=0):
 		if i>0: w.prop(w.pos(p+Vector2(0,z),.28),Vector3(1.72,.56,.32),PAINT[kind])
 		if i<high-1: flight(w,p,x,z,1,data.floors[i+1])
 		if i>0: flight(w,p,x,z,-1,data.floors[i-1])
-		decorate(w,p,kind,x,z,i,n)
-		w.places.interior(w,p,kind,x,z,i,n)
+		if p in landmarks:
+			w.coastlands.interior(w,p,landmarks[p])
+		else:
+			decorate(w,p,kind,x,z,i,n)
+			w.places.interior(w,p,kind,x,z,i,n)
 	facade(w,cover,kind,x,z,high,n)
 	skyline.exterior(w,cover,kind,x,z,high,n)
 
@@ -251,6 +255,7 @@ func climb(w,flight_data):
 	if w.auto_save: w.checkpoint()
 
 func title(site):
+	if site in landmarks: return preload("res://coastlands.gd").NAMES[landmarks[site]]
 	var d = levels[site]
 	if d.root in avenues.ruin: return "บ้านร้าง"
 	if d.kind==12: return avenues.GROUPS[buildings[d.root].district]
@@ -330,7 +335,7 @@ func facade(w,root,kind,x,z,count,n):
 		if kind==3:
 			w.block(root,Vector3(3.,top+1.68,1.),Vector3(.08,3.4,.08),"526569")
 			for h in [2.34,2.77,3.17]: w.block(root,Vector3(3.,top+h,1.),Vector3(1.19,.05,.05),"7a7d72")
-	else:
+	elif site not in landmarks:
 		w.homes.porch(w,root,x,z,top,posmod(n+kind+int(root.position.x),3))
 
 func extension(w,p,root,x,z,kind):
@@ -387,6 +392,9 @@ func divide(w,p,x,z,horizontal):
 	w.prop(w.pos(q,.642),Vector3(dims.x,.06,dims.z),"51433a")
 
 func bed(w,p,hospital):
+	if not hospital:
+		w.rig.low[Vector2i(p)]=1.17
+		w.rig.low[Vector2i(p)+Vector2i.DOWN]=.85
 	for i in [0,1]:
 		w.grid.set_point_solid(Vector2i(p+Vector2(0,i)))
 		w.prop(w.pos(p+Vector2(0,i),.39),Vector3(1.15,.53,.995),"dad5c1")
@@ -400,6 +408,7 @@ func bed(w,p,hospital):
 		for sign_x in [-.6,.6]: w.prop(w.pos(p+Vector2(sign_x,.53),.77),Vector3(.044,.21,1.33),"a2a497")
 
 func desk(w,p,monitor):
+	if not monitor: w.rig.low[Vector2i(p)]=1.2
 	w.grid.set_point_solid(Vector2i(p))
 	w.prop(w.pos(p,.866),Vector3(1.12,.1,.83),"896344")
 	for x in [-.45,.45]:
@@ -514,6 +523,15 @@ func draw(w,rect,origin,scale_px):
 	for p in buildings:
 		var b = buildings[p]
 		if b.kind==12 and p not in w.outskirts.discovered: continue
+		if p in landmarks:
+			if p not in w.coastlands.found: continue
+			if w.map_open:
+				var at=origin+p*scale_px
+				if rect.grow(-6).has_point(at):
+					w.hud.draw_circle(at,5,Color("ffcd74"))
+					var label=(at+Vector2(-68,-12)).clamp(rect.position+Vector2(3,17),rect.end-Vector2(140,4))
+					w.journey.chat.fit(w,label,title(p),136,14,Color("ffe6ad"))
+				continue
 		if w.map_open and (not w.frontier.known(w,p) or b.kind not in [3,5]): continue
 		var q = origin+p*scale_px
 		if not rect.grow(-9).has_point(q): continue
@@ -548,14 +566,16 @@ func mark(w,point):
 			w.notice_time=3.
 			return
 	for site in buildings:
-		if buildings[site].kind==12 or not w.frontier.known(w,site): continue
+		if site in landmarks:
+			if site not in w.coastlands.found: continue
+		elif buildings[site].kind==12 or not w.frontier.known(w,site): continue
 		var d = goal.distance_to(site)
 		if d<distance:
 			best = site
 			distance = d
 	if best!=null:
 		target = null if target==best else best
-		w.notice = "ยกเลิกหมุด" if target==null else "ปักหมุด  •  "+KINDS[buildings[target].kind]
+		w.notice = "ยกเลิกหมุด" if target==null else "ปักหมุด  •  "+title(target)
 		w.notice_time = 2.2
 
 func police(w,p,storey):

@@ -279,6 +279,12 @@ func handle(w,e):
 
 func city_data(d,cars):
 	if not d is Dictionary or not d.has_all(["groups","portals"]) or not list(d.groups,4): return false
+	if d.has("coast64"):
+		var data=d.coast64
+		if not data is Dictionary or not data.get("enabled") is bool or not data.get("found") is Array: return false
+		if data.found.size()>3 or (not data.enabled and not data.found.is_empty()): return false
+		for p in data.found:
+			if not p is Vector2 or p not in preload("res://coastlands.gd").SITES or data.found.count(p)>1: return false
 	if d.has("paths") and (not d.paths is PackedByteArray or d.paths.size()!=62001): return false
 	if d.has("crossings") and not preload("res://crossings.gd").new().valid(d.crossings): return false
 	if d.has("ops") and not preload("res://operations.gd").new().valid(d.ops,cars.size()): return false
