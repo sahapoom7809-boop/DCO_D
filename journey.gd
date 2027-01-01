@@ -69,6 +69,7 @@ const CREW = [
 	["ฉันกับลูกสาวเล่นเกมส่งรหัสผ่านวิทยุทุกคืน","หลังอพยพ ฉันได้ยินรหัสนั้นแค่สองตัวแรก","ทุกครั้งที่เจอเสาสัญญาณ ฉันจะส่งอีกครึ่งกลับไป"]]
 
 func story(bio,id=-1):
+	if bio.get("scout77",false): return ["ผมเคยเป็นทหารลาดตระเวน คอยนำทางรถอพยพ","ก่อนวิทยุเงียบ ผมได้ยินเสียงน้องชายเรียกจากด่านเหนือ","ผมยังฟังคลื่นเดิมทุกคืน"]
 	if bio.has("mission"): return preload("res://rescue.gd").STORIES[bio.mission]
 	id = -1 if bio.get("founder",false) else bio.get("origin_id",id)
 	if id>=7:
@@ -90,6 +91,15 @@ func start(w):
 	candidates = [candidates[0]]
 	show_person(w,candidates[0])
 
+func scout_rect(w):
+	return Rect2(w.hud.size*.5+Vector2(-174,-270),Vector2(344,67))
+
+func scout(w):
+	var b=candidates[0].duplicate()
+	b.merge({"name":"กฤต","face":6,"height":w.tailor.cast.SHAPE[6][0],"job":4,"perk":4,"keen":0,"weak":3,"coat":"464631","look":1,"scout77":true},true)
+	show_person(w,b,false)
+	if w.fitting.views.is_empty(): w.fitting.prepare(w,b,0,true)
+
 func styling_rect(w,j):
 	return Rect2(w.hud.size*.5+Vector2(-539+109*j,118),Vector2(103,61))
 
@@ -100,6 +110,7 @@ func styling(w,j):
 		w.hud.queue_redraw()
 		return
 	var b = candidates[0]
+	if j<2: b.erase("scout77")
 	if j==0:
 		var others = w.people.slice(1).map(func(g):return g.face)
 		for step in w.tailor.cast.SKIN.size():
@@ -140,6 +151,7 @@ func reroll(w):
 	var perk = (old.perk+picker.randi_range(1,5))%6
 	var roll = picker.randi_range(0,996)
 	var bio = old.duplicate()
+	bio.erase("scout77")
 	bio.merge({"name":w.choose_unused(names,picker),"face":n,"height":cast.SHAPE[n][0],
 		"look":picker.randi_range(0,3),"coat":w.choose_unused(coats,picker),"perk":perk,
 		"job":[5,4,1,2,3,0][perk],"roll":roll,"keen":roll%5,"weak":(roll%5+picker.randi_range(1,4))%5,
@@ -205,7 +217,11 @@ func dossier(w):
 	text(w,p+Vector2(-548,-210),"ช่อง %02d    /    วันที่ 1"%(w.slot_id+1),21,UI.MINT)
 	UI.box(ui,Rect2(p+Vector2(-553,-190),Vector2(1106,384)),UI.PANEL,10.)
 	var a=p+Vector2(-536,-174)
-	w.tailor.cast.picture(ui,bio.face,Rect2(a,Vector2(348,282)))
+	w.chip(scout_rect(w),"กฤต  •  อดีตทหาร  3D")
+	if bio.get("scout77",false):
+		text(w,a+Vector2(14,70),"กฤต   /   อายุ 38 ปี",26,UI.GOLD)
+		for i in 3: chat.fit(w,a+Vector2(14,119+41*i),story(bio)[i],316,18,UI.CREAM)
+	else: w.tailor.cast.picture(ui,bio.face,Rect2(a,Vector2(348,282)))
 	if w.fitting.views.is_empty():
 		var origin=a+Vector2(359,0)
 		ui.draw_rect(Rect2(origin,Vector2(175,282)),Color("192f32"))
@@ -219,7 +235,7 @@ func dossier(w):
 	for j in 5: w.chip(styling_rect(w,j),["ใบหน้า","ชุด","หมุน","ซูม","ดู 3D"][j])
 	a.x+=572
 	chat.fit(w,a+Vector2(0,46),bio.name,481,38,UI.CREAM)
-	chat.fit(w,a+Vector2(0,90),VOCATIONS[bio.perk]+"   •   "+w.skills.profession(bio),481,22,UI.GOLD)
+	chat.fit(w,a+Vector2(0,90),("อดีตทหารลาดตระเวน" if bio.get("scout77",false) else VOCATIONS[bio.perk])+"   •   "+w.skills.profession(bio),481,22,UI.GOLD)
 	ui.draw_line(a+Vector2(0,117),a+Vector2(484,117),Color("385057"))
 	text(w,a+Vector2(0,161),"ความถนัด",19,UI.PALE)
 	chat.fit(w,a+Vector2(0,202),"   •   ".join(w.HERO_TALENTS[bio.perk]),482,23,UI.MINT)
@@ -466,6 +482,7 @@ func input(w,e):
 		elif replace_save and (key==KEY_ESCAPE or tap and back_rect(w).has_point(e.position)):
 			w.get_tree().reload_current_scene()
 			return true
+		elif key==KEY_K or tap and scout_rect(w).has_point(e.position): scout(w)
 		elif key==KEY_X or tap and Rect2(w.hud.size*.5+Vector2(-177,-174),Vector2(175,282)).has_point(e.position): styling(w,4)
 		elif key in [KEY_F,KEY_D,KEY_T,KEY_Z]: styling(w,[KEY_F,KEY_D,KEY_T,KEY_Z].find(key))
 		elif tap and styling_rect(w,0).merge(styling_rect(w,4)).has_point(e.position):

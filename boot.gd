@@ -128,7 +128,7 @@ func menu():
 		panel.draw_string(logo_font,a+Vector2(-4,181),"FRONTIER",HORIZONTAL_ALIGNMENT_LEFT,-1,80,UI.GOLD)
 		words(a+Vector2(1,225),"เกาะคลื่นเหนือ   /   เอาชีวิตรอด",22,UI.PALE)
 		for i in 3: row(i,["เริ่มเกมใหม่","เล่นต่อ" if latest>=0 else "ยังไม่มีเซฟ","ตั้งค่า"][i],i==(1 if latest>=0 else 0),i!=1 or latest>=0)
-		words(p+Vector2(-544,292),"0.76.0",18,UI.PALE)
+		words(p+Vector2(-544,292),"0.77.0",18,UI.PALE)
 		if latest>=0: words(p+Vector2(-445,292),slots[latest][2],17,UI.MINT,414)
 	elif page=="replace":
 		UI.box(panel,Rect2(p+Vector2(-546,-190),Vector2(614,350)),UI.PANEL)
@@ -141,7 +141,7 @@ func menu():
 		UI.box(panel,Rect2(p+Vector2(-550,-311),Vector2(617,621)),UI.PANEL)
 		words(p+Vector2(-515,-243),{"fresh":"เริ่มเกมใหม่","continue":"เล่นต่อ","settings":"ตั้งค่า"}[page],36,UI.CREAM)
 		if page=="settings":
-			var vals=["ข้ามไหล่" if shoulder_start else "มุมสูง",["ประหยัด  24 FPS","กลาง  30 FPS","สูง  40 FPS","สูงสุด  60 FPS"][detail],"%d%%"%volume,"เปิด" if captions else "ปิด","เปิด" if torch_on else "ปิด"]
+			var vals=["ข้ามไหล่" if shoulder_start else "มุมสูง",["ประหยัด  24 FPS","กลาง  30 FPS","สูง  45 FPS","สูงสุด  60 FPS"][detail],"%d%%"%volume,"เปิด" if captions else "ปิด","เปิด" if torch_on else "ปิด"]
 			for i in 5:
 				row(i,["มุมกล้อง","กราฟิก","ระดับเสียง","คำบรรยายเสียง","ไฟฉายเริ่มต้น"][i])
 				UI.label(panel,face,Rect2(button(i).position+Vector2(254,0),Vector2(243,66)),vals[i],21,UI.MINT,HORIZONTAL_ALIGNMENT_RIGHT)
