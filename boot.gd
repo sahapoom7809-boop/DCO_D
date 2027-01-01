@@ -40,6 +40,15 @@ func _ready():
 	captions=sound.get_value("sound","captions",true)==true
 	panel=$Front/Panel
 	face=ThemeDB.fallback_font
+	logo_font.base_font=face
+	logo_font.variation_embolden=.8
+	logo_font.spacing_glyph=-2
+	var modified=-1
+	for i in SLOT_COUNT:
+		slots.append(inspect_slot(i))
+		if slots[i][1] and FileAccess.get_modified_time(path_for(i))>modified:
+			modified=FileAccess.get_modified_time(path_for(i))
+			latest=i
 	panel.draw.connect(paint)
 	panel.resized.connect(panel.queue_redraw)
 	$Front/Panel/Loading.hide()
@@ -85,50 +94,67 @@ func visit(next):
 func back():
 	visit("fresh" if page=="replace" else "main")
 
+const UI=preload("res://interface.gd")
+var landscape=preload("res://skyline56.gd").new()
+var latest=-1
+var logo_font=FontVariation.new()
+
 func button(i):
-	var mid=panel.size*.5
-	if page=="main": return Rect2(mid+Vector2(-538,-42+86*i),Vector2(507,72))
-	if page=="replace": return Rect2(mid+Vector2(-485+302*i,45),Vector2(281,72))
-	return Rect2(mid+Vector2(-514,-196+78*i),Vector2(665,66))
+	var p=panel.size*.5
+	if page=="main":
+		var rank=(1-i if i<2 and latest>=0 else i)
+		return Rect2(p+Vector2(-546,-5+84*rank),Vector2(420,68))
+	if page=="replace": return Rect2(p+Vector2(-515+276*i,43),Vector2(262,70))
+	return Rect2(p+Vector2(-516,-197+80*i),Vector2(550,66))
 
 func row(i,s,focus=false,enabled=true):
 	var r=button(i)
-	var color=INK if focus else MINT if enabled else Color("809795")
-	panel.draw_rect(r,GOLD if focus else Color("1e3b40") if enabled else Color("15282c"))
-	panel.draw_rect(r,GOLD if focus else MINT if enabled else Color("304045"),false,1.5)
-	words(r.position+Vector2(23,r.size.y*.5+9),s,26 if page=="main" else 22,color,r.size.x-68)
-	if enabled: words(r.end-Vector2(42,r.size.y*.5-8),">",23,color,34)
+	var c=UI.INK if focus else UI.CREAM if enabled else Color("80989e")
+	UI.box(panel,r,UI.GOLD if focus else UI.TILE if enabled else Color("162930"))
+	var left=20
+	if page=="main":
+		UI.icon(panel,r.position+Vector2(36,34),7+i,c)
+		left=73
+	if enabled: UI.icon(panel,r.end-Vector2(30,33),10,c,.8)
+	UI.label(panel,face,Rect2(r.position+Vector2(left,0),r.size-Vector2(left+50,0)),s,25 if page=="main" else 21,c,HORIZONTAL_ALIGNMENT_LEFT)
 
 func menu():
-	var mid=panel.size*.5
-	var left=mid+Vector2(-538,-254)
+	var p=panel.size*.5
+	var a=p+Vector2(-546,-260)
 	if page=="main":
-		words(left,"NORTHWAVE    /    0.53.0",19,MINT)
-		words(left+Vector2(0,92),"LAST FRONTIER",64,Color("f6e9cf"),680)
-		panel.draw_rect(Rect2(left+Vector2(0,118),Vector2(97,5)),GOLD)
-		words(left+Vector2(0,169),"เกาะคลื่นเหนือ    /    เอาชีวิตรอดอิสระ",23,PALE)
-		for i in 3: row(i,["เริ่มเกมใหม่","เล่นเกมต่อ","ตั้งค่า"][i],i==0)
+		UI.icon(panel,a+Vector2(18,0),11,UI.GOLD,1.2)
+		words(a+Vector2(55,7),"N O R T H W A V E",18,UI.MINT)
+		panel.draw_string(logo_font,a+Vector2(-5,101),"LAST",HORIZONTAL_ALIGNMENT_LEFT,-1,93,UI.CREAM)
+		panel.draw_string(logo_font,a+Vector2(-4,181),"FRONTIER",HORIZONTAL_ALIGNMENT_LEFT,-1,80,UI.GOLD)
+		words(a+Vector2(1,225),"เกาะคลื่นเหนือ   /   เอาชีวิตรอด",22,UI.PALE)
+		for i in 3: row(i,["เริ่มเกมใหม่","เล่นต่อ" if latest>=0 else "ยังไม่มีเซฟ","ตั้งค่า"][i],i==(1 if latest>=0 else 0),i!=1 or latest>=0)
+		words(p+Vector2(-544,292),"0.76.0",18,UI.PALE)
+		if latest>=0: words(p+Vector2(-445,292),slots[latest][2],17,UI.MINT,414)
 	elif page=="replace":
-		panel.draw_rect(Rect2(mid+Vector2(-514,-173),Vector2(665,331)),INK)
-		words(mid+Vector2(-485,-104),"ใช้ช่อง %02d เริ่มเกมใหม่?"%(chosen+1),32,GOLD)
-		words(mid+Vector2(-485,-48),slots[chosen][2],22,MINT)
-		words(mid+Vector2(-485,1),"เซฟเดิมในช่องนี้จะถูกแทนที่เมื่อเริ่มเล่น",20,PALE)
+		UI.box(panel,Rect2(p+Vector2(-546,-190),Vector2(614,350)),UI.PANEL)
+		words(p+Vector2(-515,-112),"เริ่มใหม่ในช่อง %02d?"%(chosen+1),33,UI.GOLD)
+		words(p+Vector2(-515,-53),slots[chosen][2],22,UI.CREAM)
+		words(p+Vector2(-515,0),"เมื่อเริ่มเล่น เซฟเดิมในช่องนี้จะถูกแทนที่",21,UI.CORAL)
 		row(0,"ยกเลิก")
 		row(1,"ใช้ช่องนี้",true)
 	else:
-		words(mid+Vector2(-514,-241),{"fresh":"เริ่มเกมใหม่  /  เลือกช่องบันทึก","continue":"เล่นเกมต่อ  /  เลือกเซฟ","settings":"ตั้งค่า"}[page],31,GOLD,740)
+		UI.box(panel,Rect2(p+Vector2(-550,-311),Vector2(617,621)),UI.PANEL)
+		words(p+Vector2(-515,-243),{"fresh":"เริ่มเกมใหม่","continue":"เล่นต่อ","settings":"ตั้งค่า"}[page],36,UI.CREAM)
 		if page=="settings":
-			var labels=["มุมกล้องเริ่มต้น     "+("ข้ามไหล่" if shoulder_start else "มุมสูง"),"กราฟิก     "+["ประหยัดพลังงาน  24 FPS","กลาง  30 FPS","สูง  40 FPS","สูงสุด  60 FPS"][detail],"เสียงรวม     %d%%"%volume,"คำบรรยายเสียง     "+("เปิด" if captions else "ปิด"),"ไฟฉายเริ่มต้น     "+("เปิด" if torch_on else "ปิด")]
-			for i in 5: row(i,labels[i])
+			var vals=["ข้ามไหล่" if shoulder_start else "มุมสูง",["ประหยัด  24 FPS","กลาง  30 FPS","สูง  40 FPS","สูงสุด  60 FPS"][detail],"%d%%"%volume,"เปิด" if captions else "ปิด","เปิด" if torch_on else "ปิด"]
+			for i in 5:
+				row(i,["มุมกล้อง","กราฟิก","ระดับเสียง","คำบรรยายเสียง","ไฟฉายเริ่มต้น"][i])
+				UI.label(panel,face,Rect2(button(i).position+Vector2(254,0),Vector2(243,66)),vals[i],21,UI.MINT,HORIZONTAL_ALIGNMENT_RIGHT)
 		else:
+			words(p+Vector2(-250,-245),"เลือกช่องบันทึก",20,UI.PALE,270,HORIZONTAL_ALIGNMENT_RIGHT)
 			for i in SLOT_COUNT:
 				var slot=slots[i]
-				row(i,"%02d     %s"%[i+1,slot[2]],false,page=="fresh" or slot[1])
+				row(i,"%02d    %s"%[i+1,slot[2]],page=="continue" and latest==i,page=="fresh" or slot[1])
 		row(5,"กลับหน้าหลัก")
-		if page=="fresh": words(mid+Vector2(-514,307),"นำเข้าเซฟเดิมได้ในหน้าเลือกตัวละคร",18,PALE)
+		if page=="fresh": words(p+Vector2(-514,344),"นำเข้าเซฟเดิมได้ในหน้าเลือกผู้รอดชีวิต",18,UI.PALE)
 	if problem!="":
-		panel.draw_rect(Rect2(mid+Vector2(-550,209),Vector2(1100,125)),INK)
-		for i in 3: words(mid+Vector2(-536,242+33*i),problem.substr(78*i,78),17,GOLD,1070)
+		panel.draw_rect(Rect2(p+Vector2(-550,209),Vector2(1100,125)),INK)
+		for i in 3: words(p+Vector2(-536,242+33*i),problem.substr(78*i,78),17,GOLD,1070)
 
 func configure(i):
 	match i:
@@ -147,28 +173,7 @@ func configure(i):
 
 func paint():
 	var mid=panel.size*.5
-	var sun=mid+Vector2(335,-79)
-	for i in range(6,0,-1):
-		panel.draw_circle(sun,125.+i*26.,Color(.93,.52,.22,.024))
-	panel.draw_circle(sun,133.,Color("f0ac60"))
-	for j in 3:
-		for i in 18:
-			var x=mid.x-56+46*i
-			var y=mid.y+108+j*72.-absf(sin(7.6*i+j*.75))*136.
-			var col=[Color("435556"),Color("253e42"),Color("162d34")][j]
-			panel.draw_rect(Rect2(x,y,48,panel.size.y-y),col)
-			for k in 4:
-				if (i+k*3+j)%5==0: panel.draw_rect(Rect2(x+9,y+18+k*14,6,5),Color("edb266"))
-	for side in [-1,1]:
-		var top=mid+Vector2(315,-199)
-		var base=mid+Vector2(315+side*68,252)
-		panel.draw_line(top,base,INK,6,true)
-		for k in 10:
-			var a=top.lerp(base,k*.1)
-			var b=top.lerp(mid+Vector2(315-side*68,252),(k+1)*.1)
-			panel.draw_line(a,b,INK,3,true)
-		panel.draw_line(top,top+Vector2(0,-44),INK,5)
-		panel.draw_circle(top+Vector2(0,-44),6,Color("fe7555"))
+	landscape.draw(panel)
 	if state=="menu": menu()
 	else:
 		words(mid+Vector2(-538,-65),"LAST FRONTIER",48,PALE)
@@ -187,7 +192,8 @@ func _input(e):
 	for i in total:
 		if (tap and button(i).has_point(e.position)) or key==KEY_1+i or (i==0 and key==KEY_ENTER):
 			get_viewport().set_input_as_handled()
-			if page=="main": visit(["fresh","continue","settings"][i])
+			if page=="main":
+				if i!=1 or latest>=0: visit(["fresh","continue","settings"][i])
 			elif i==5 or (page=="replace" and i==0): back()
 			elif page=="settings": configure(i)
 			elif page=="replace": launch(false)
@@ -215,7 +221,7 @@ func end_log():
 
 func fail():
 	var detail=report.read_first() if report!=null else ""
-	problem="LF53 "+stage+"   "+(detail if detail!="" else "โหลดเกมไม่ได้ โปรดเก็บรหัสนี้ไว้")
+	problem="LF70 "+stage+"   "+(detail if detail!="" else "โหลดเกมไม่ได้ โปรดเก็บรหัสนี้ไว้")
 	end_log()
 	if is_instance_valid(world):
 		world.process_mode=Node.PROCESS_MODE_DISABLED

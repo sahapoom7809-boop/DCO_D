@@ -455,6 +455,7 @@ func map_panel(w,mid):
 		w.chip(place_button(w,i),w.city.KINDS[8+i])
 	w.label_at(mid+Vector2(368,-16),"ค่ายอื่นบนเกาะ",20,Color("f5d098"))
 	for f in groups:
+		if f.base not in w.outskirts.discovered: continue
 		var r = place_button(w,5+f.id)
 		var tag = {"quiet":"ยังไม่รู้จัก","ally":"พันธมิตร","truce":"พักรบ","demand":"เรียกค่าผ่านทาง","sos":"ขอชุดยา","fight":"ศัตรู","fallen":"ร้าง"}[f.state]
 		if w.rescue.available(f): tag = "มีภารกิจ"
@@ -478,7 +479,7 @@ func select_marker(w,pt):
 			for site in w.city.avenues.additions:
 				if w.city.buildings[site].kind==8+i: sites.append(site)
 			sites.sort_custom(func(a,b):return w.city.surface(w.player).distance_to(a)<w.city.surface(w.player).distance_to(b))
-		else: sites.append(groups[i-5].base)
+		else: return true
 		var next = sites.find(w.city.target)+1
 		w.city.target = sites[next] if next<sites.size() else null
 		w.notice = "ยกเลิกหมุด" if w.city.target==null else "ปักหมุด • "+w.city.title(w.city.target)

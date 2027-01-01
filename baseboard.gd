@@ -16,8 +16,6 @@ const GREY=Color("a9bebc")
 const RED=Color("fa9681")
 var batches={}
 var overview=false
-var editing=-1
-var proposal=-1
 var selected=-1
 var cursor=0
 var note=""
@@ -31,16 +29,19 @@ func restore(w,data):
 	batches={}
 	for k in RECIPES.size():
 		var v=data.get(k,0.)
+		if k==2 and v>0:
+			w.supply.store(w,"Parts",1)
+			continue
 		if w.level(k)>0 and (v is int or v is float) and v>0 and v<=RECIPES[k][4]: batches[k]=float(v)
 
 func worker(w,k):
 	for g in w.members():
-		if g.life.job==k and g.active and w.supply.on_site(w,g) and not w.recovery_team.resting(g): return g
+		if g.life.job==k and g.active and (k!=3 or w.rooms.at_station(w,g.p,3)) and w.supply.on_site(w,g) and not (k==0 and w.recovery_team.resting(g)): return g
 	return null
 
 func speed(w,k):
 	var g=worker(w,k)
-	var manual=1. if w.activities.active==k else 0.
+	var manual=1. if w.activities.active==k and (k!=3 or w.rooms.at_station(w,w.player,3)) else 0.
 	if g==null: return manual
 	return manual+1.25+.05*w.rank_of(g.life.work)+(.25 if w.skills.JOB_OUTPUT[g.bio.job]==k else 0.)
 
@@ -68,10 +69,16 @@ func tick(w,dt):
 		if batches[k]>0: continue
 		var r=RECIPES[k]
 		var units=yield_count(w,k)
+		var contributor=worker(w,k)
+		if contributor!=null: w.skills.work(w,k,2,contributor)
 		if w.activities.active==k:
 			w.activities.stop(w)
-			w.skills.award(w,4,2)
+			w.skills.work(w,k,2)
 		w.supply.store(w,r[2],units)
+		if k==3:
+			w.supply.store(w,"Pistol rounds",8+4*w.level(3))
+			w.supply.store(w,"Shells",2+w.level(3))
+			done.append("ปืนพก +%d • ลูกซอง +%d"%[8+4*w.level(3),2+w.level(3)])
 		done.append(NAMES[r[2]]+" +"+str(units))
 		batches.erase(k)
 	if not done.is_empty():
@@ -80,6 +87,10 @@ func tick(w,dt):
 		if w.auto_save: w.checkpoint()
 
 func order(w,k):
+	if k==2:
+		w.managing=false
+		w.daily.rest(w)
+		return
 	if not w.near_store() or w.level(k)<1: return
 	if k==5:
 		if w.radio_delay<=0: w.scan_radio()
@@ -105,8 +116,6 @@ func staff(w):
 	return w.members().filter(func(g):return w.supply.on_site(w,g))
 
 func pick(w,k):
-	editing=-1
-	proposal=-1
 	selected=k
 	cursor=0
 	note=""
@@ -124,7 +133,7 @@ func assign(w):
 	var crew=staff(w)
 	if crew.is_empty() or selected<0 or w.level(selected)<1: return
 	var g=crew[cursor%crew.size()]
-	if w.recovery_team.resting(g):
+	if w.recovery_team.resting(g) and w.recovery_team.can_admit(w,g):
 		note=g.title+" • "+w.recovery_team.status(w,g.bio)
 		return
 	if g.life.preference==selected and g.order=="base":
@@ -145,12 +154,13 @@ func point(w,x,y):
 func button(w,id):
 	var p=w.hud.size*.5
 	match id:
-		"place": return Rect2(p+Vector2(-556,171),Vector2(228,49))
 		"back": return Rect2(p+Vector2(292,-353),Vector2(217,46))
 		"build": return Rect2(p+Vector2(-569,256),Vector2(276,58))
 		"sleep": return Rect2(p+Vector2(-280,256),Vector2(263,58))
 		"stock": return Rect2(p+Vector2(-4,256),Vector2(274,58))
 		"close": return Rect2(p+Vector2(283,256),Vector2(284,58))
+		"intel": return Rect2(p+Vector2(33,-26),Vector2(247,48))
+		"checkin": return Rect2(p+Vector2(288,-26),Vector2(255,48))
 		"start": return Rect2(p+Vector2(33,30),Vector2(510,52))
 		"prev": return Rect2(p+Vector2(33,100),Vector2(60,55))
 		"next": return Rect2(p+Vector2(483,100),Vector2(60,55))
@@ -196,31 +206,11 @@ func handle(w,e):
 		w.hud.queue_redraw()
 		return true
 	if not overview: return false
-	if editing>=0:
-		if key in [KEY_ESCAPE,KEY_H] or button(w,"staff").has_point(pt):
-			pick(w,selected)
-		elif key==KEY_ENTER or button(w,"up").has_point(pt):
-			if proposal>=0:
-				var result=w.rooms.place(w,editing,proposal)
-				if result=="": pick(w,proposal)
-				else: note=result
-		else:
-			var compatible=w.rooms.INDOOR if editing in w.rooms.INDOOR else [1,4]
-			for j in compatible.size():
-				if key==KEY_1+j or button(w,j).has_point(pt): proposal=compatible[j]
-		w.hud.queue_redraw()
-		return true
-	if selected>=0 and (key==KEY_H or button(w,"place").has_point(pt)):
-		editing=w.forts[w.camp].layout.find(selected)
-		note=""
-		w.hud.queue_redraw()
-		return true
 	if key in [KEY_ESCAPE,KEY_E,KEY_R,KEY_TAB]: return false
 	if button(w,"close").has_point(pt): w.managing=false
 	elif button(w,"sleep").has_point(pt):
 		w.managing=false
-		w.energy=w.skills.max_energy(w)
-		if w.auto_save: w.checkpoint()
+		w.daily.rest(w)
 	elif button(w,"stock").has_point(pt) or w.fort_rect(14).has_point(pt):
 		w.managing=false
 		w.toggle_pack()
@@ -231,9 +221,6 @@ func handle(w,e):
 		for i in 6:
 			if tile(w,i).has_point(pt):
 				pick(w,i)
-				if not w.level(i) and i not in ids:
-					editing=w.forts[w.camp].layout.find(i)
-					proposal=i
 				w.hud.queue_redraw()
 				return true
 		if selected<0:
@@ -243,13 +230,25 @@ func handle(w,e):
 			var c=w.construction
 			if w.level(selected)>=3: note="อัปเกรดถึงระดับสูงสุดแล้ว"
 			elif c.position_of(selected)>=0: note="มีรายการนี้อยู่แล้ว"
-			elif not w.level(selected) and ids.size()>=w.forts[w.camp].slots: note="ไม่มีพื้นที่ก่อสร้างเหลือ"
+			elif not w.level(selected) and w.daily.full(w,selected): note="ไม่มีพื้นที่ก่อสร้างเหลือ"
 			else:
 				w.improve(selected)
 				note=w.notice
 		elif w.level(selected)>0:
 			var crew=staff(w)
-			if key==KEY_F or button(w,"start").has_point(pt): order(w,selected)
+			if selected==5 and button(w,"intel").has_point(pt):
+				var threats=w.outbreak.roaming.groups
+				var closest=INF
+				for group in threats: closest=minf(closest,w.camp.distance_to(group.p))
+				var count=w.enemies.filter(func(e):return e.p.distance_to(w.camp)<42.).size()
+				note="รอบฐาน %d ตัว • บ้านติดเชื้อ %d หลัง • "%[count,w.outskirts.active.size()]+("ฝูงใกล้สุด %d ม."%roundi(closest) if closest<INF else "ไม่พบฝูง")
+			elif selected==5 and button(w,"checkin").has_point(pt):
+				var teams=w.patrol.leaders(w)
+				note="ไม่มีทีมออกสำรวจ"
+				if not teams.is_empty():
+					var leader=teams[0]
+					note=leader.title+" • "+w.patrol.status(leader.life.trip)+" • ระยะ %d ม."%roundi(leader.p.distance_to(w.camp))
+			elif key==KEY_F or button(w,"start").has_point(pt): order(w,selected)
 			elif key==KEY_ENTER or button(w,"staff").has_point(pt): assign(w)
 			elif not crew.is_empty():
 				if key==KEY_LEFT or button(w,"prev").has_point(pt): cursor=posmod(cursor-1,crew.size())
@@ -296,8 +295,8 @@ func plan(w):
 		var hue=GOLD if selected==k or w.construction.position_of(k)>=0 else MINT if w.level(k)>0 else GREY
 		h.draw_rect(r,Color("493721") if selected==k else Color("0d2124ed"))
 		h.draw_rect(r,hue,false,2. if selected==k else 1.)
-		h.draw_string(w.ui_font,r.position+Vector2(0,23),w.FAC[k] if k in ids else w.rooms.LOCATION[f.layout.find(k)],HORIZONTAL_ALIGNMENT_CENTER,106,16,hue)
-		var text="ระดับ %d"%w.level(k) if w.level(k) else "+ เลือกงาน" if ids.size()<f.slots else "พื้นที่เต็ม"
+		h.draw_string(w.ui_font,r.position+Vector2(0,23),w.FAC[k],HORIZONTAL_ALIGNMENT_CENTER,106,16,hue)
+		var text="ระดับ %d"%w.level(k) if w.level(k) else "+ สร้าง" if not w.daily.full(w,k) else "พื้นที่เต็ม"
 		if w.construction.position_of(k)>=0: text="กำลังสร้าง" if w.construction.position_of(k)==0 else "ในคิว"
 		if batches.has(k):
 			text="ผลิต %d%%"%int(100*(1.-batches[k]/RECIPES[k][4]))
@@ -312,24 +311,9 @@ func plan(w):
 
 func details(w):
 	var k=selected
-	if editing>=0:
-		var choices=w.rooms.INDOOR if editing in w.rooms.INDOOR else [1,4]
-		title(w,32,-125,"จัดพื้นที่  /  "+w.rooms.LOCATION[editing],22,GOLD)
-		for j in choices.size():
-			var kind=choices[j]
-			var old=w.forts[w.camp].layout.find(kind)
-			var label=w.rooms.LOCATION[old] if w.level(kind)>0 else "ยังไม่สร้าง"
-			chip(w,j,"%d   %s   •   %s"%[j+1,w.FAC[kind],label],proposal==kind)
-		var msg="เลือกงานแล้วกดยืนยัน จากนั้นกดสร้าง"
-		if proposal>=0 and (w.level(proposal)>0 or w.level(k)>0):
-			msg="ย้ายหรือสลับตำแหน่งทันที • คงระดับเดิม"
-		title(w,33,140,msg,17,MINT)
-		chip(w,"staff","ย้อนกลับ [Esc]")
-		chip(w,"up","ยืนยัน [Enter]",proposal>=0)
-		return
 	var c=w.construction
 	if k<0:
-		title(w,32,-126,"เลือกห้องหรือลานที่จะปรับปรุง",23,GOLD)
+		title(w,32,-126,"เลือกอาคาร • ห้องกำหนดไว้แล้ว",23,GOLD)
 		for i in 6:
 			var status="ระดับ %d"%w.level(i) if w.level(i) else "สร้าง • อะไหล่ %d"%w.build_cost(i)
 			if c.position_of(i)>=0: status="กำลังก่อสร้าง" if c.position_of(i)==0 else "รอคิว"
@@ -354,10 +338,16 @@ func details(w):
 				now="มอบหมายให้ "+member.title
 				break
 	var output="รัศมี %d ม."%w.scan_radius() if k==5 else NAMES[RECIPES[k][2]]+" +%d ต่อรอบ"%w.output(k)
-	if k in [2,3]: output="ผลิตเมื่อสั่งงาน"
+	if k==0: output="เตียงรักษา %d/%d"%[w.recovery_team.occupied(w),w.recovery_team.capacity(w)]
+	if k==2: output="เตียงนอน %d/%d"%[w.daily.sleeping(w),w.daily.beds(w)]
+	if k==3: output="ปืนพก +%d • ลูกซอง +%d"%[8+4*n,2+n]
 	title(w,33,-88,output+"    /    "+now,18,MINT)
-	if k==5:
-		title(w,33,-40,"รับสัญญาณและปักตำแหน่งผู้รอดชีวิตบนแผนที่",19)
+	if k==2:
+		title(w,33,-36,"เตียงสองชั้น +2 ต่อระดับ • เพิ่มเต็นท์ได้ในลาน",18)
+		chip(w,"start","นอนพัก [F]",w.daily.can_sleep(w))
+	elif k==5:
+		chip(w,"intel","ตรวจภัยรอบฐาน")
+		chip(w,"checkin","ติดต่อทีมสำรวจ")
 		chip(w,"start","ค้นหาผู้รอดชีวิต [F]" if w.radio_delay<=0 else "รออีก %d วินาที"%ceili(w.radio_delay),w.radio_delay<=0)
 	else:
 		var r=RECIPES[k]
@@ -397,7 +387,7 @@ func draw(w):
 	title(w,-562,-248,"คลังฐาน     อาหาร %d     ยา %d     อะไหล่ %d     กระสุนปืนพก %d     ไรเฟิล %d"%[w.stash.get("Food",0),w.stash.get("Medkit",0),w.stash.get("Parts",0),w.stash.get("Pistol rounds",0),w.stash.get("Rifle rounds",0)],20,TEXT,850)
 	title(w,308,-249,("กำลังถูกบุก" if w.homestead.alarm else "ประตู %d/%d"%[w.defense.health(w.camp),w.defense.maximum(w.camp)])+"   •   ป้อม %d"%c.total(w.camp),19,RED if w.homestead.alarm else GOLD,258)
 	h.draw_rect(Rect2(point(w,-565,-229),Vector2(1130,48)),Color("203337"))
-	var work="ไม่มีงานก่อสร้าง   /   แตะตำแหน่งบนผัง หรือเลือกอาคารด้วยเลข 1–6"
+	var work="โบนัส  "+w.daily.bonus(w,w.camp)+"     •     สร้างเพิ่มที่ ชุมชน › โรงรถ / สิ่งก่อสร้าง › สร้างในลานฐาน"
 	if not c.job.is_empty():
 		var eta="หยุดชั่วคราว" if c.rate<=0 else "เสร็จราว "+c.finish_text(w,(c.job.total-c.job.done)/c.rate)
 		work=c.name_of(w,c.job.kind)+"    %d%%   •   "%int(100*c.job.done/c.job.total)+eta
@@ -406,10 +396,53 @@ func draw(w):
 	h.draw_rect(Rect2(point(w,7,-167),Vector2(558,400)),Color("152a30"))
 	plan(w)
 	details(w)
-	if selected>=0 and editing<0: chip(w,"place","เปลี่ยนตำแหน่ง [H]")
 	if note!="": title(w,-564,246,note,17,GOLD,555)
-	else: title(w,-291,204,"ใช้พื้นที่ %d / %d แห่ง"%[pending(w).size(),f.slots],17,GREY,250)
+	else: title(w,-291,204,w.daily.summary(w),17,GREY,250)
 	chip(w,"build","ก่อสร้างและป้องกัน [B]")
-	chip(w,"sleep","พักและบันทึก [R]" if w.recovery_team.remaining(w.people[0])<=0 else "เริ่มพักรักษา [R]")
+	chip(w,"sleep","นอนพัก %d/%d [R]"%[w.daily.sleeping(w),w.daily.beds(w)])
 	chip(w,"stock","เปิดคลังฐาน [Tab]")
 	chip(w,"close","ปิดผัง [E]")
+func ready_worker(w,g):
+	return g.order=="base" and w.supply.on_site(w,g) and g.hp>=84 and g.life.energy>=28 and g.life.food>=34 and not w.recovery_team.resting(g) and w.patrol.shift(w,g)==0 and not w.homestead.alarm
+
+func needs_doctor(w):
+	return w.level(0)>0 and (w.activities.active==6 or w.members().any(func(a):return a.hp>0 and a.order=="base" and w.supply.on_site(w,a) and (a.hp<84 or w.recovery_team.resting(a)) and w.recovery_team.can_admit(w,a)))
+
+func doctor(w):
+	if w.camp==w.HOME or w.homestead.alarm: return null
+	for g in w.members():
+		if g.bio.job==2 and g.life.job==0 and g.active and ready_worker(w,g) and g.p.distance_to(w.recovery_team.ward(w))<=3.5: return g
+	return null
+
+func can_repair(w,g):
+	return g.bio.job==1 and ready_worker(w,g) and w.level(4)>0 and not batches.has(4) and not w.driving and not w.patrol.car_away and w.car_pos.distance_to(w.camp)<=28. and w.fleet.hp<w.fleet.HP[w.fleet.kind] and w.stash.get("Parts",0)>2
+
+func repair_car(w,g):
+	if not can_repair(w,g) or not g.active or g.life.job!=4: return false
+	if w.supply.withdraw(w,"Parts",1)!=1: return false
+	w.fleet.motor.service(w.ops.car)
+	w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+30+10*w.level(4))
+	w.bonds.news(w,g.title+" ซ่อมรถแล้ว • อะไหล่ −1")
+	return true
+
+func priority(w,g):
+	if not ready_worker(w,g): return -1
+	if g.bio.job==2 and needs_doctor(w):
+		if not w.members().any(func(a):return a!=g and a.life.job==0 and a.bio.job==2 and a.hp>=84 and not w.recovery_team.resting(a)): return 0
+	if can_repair(w,g) and w.available_job(4,g): return 4
+	var best=-1
+	for k in batches:
+		if k==2 or not w.available_job(k,g): continue
+		if w.skills.JOB_OUTPUT[g.bio.job]==k: return k
+		if best<0: best=k
+	return best
+
+func advice(w):
+	if w.camp==w.HOME: return ""
+	var team=w.members()
+	var want=[]
+	if w.stash.get("Medkit",0)+w.stash.get("Cure",0)<2: want.append("ยา")
+	if w.stash.get("Food",0)<team.size()+1: want.append("อาหาร")
+	if w.supply.stored(w)<12: want.append("กระสุน")
+	if want.is_empty(): return ""
+	return "คลังใกล้หมด • แนะนำให้ส่งทีมสำรวจหา"+" / ".join(want)

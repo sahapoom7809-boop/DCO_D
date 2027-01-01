@@ -85,7 +85,7 @@ func release():
 var push_delay=0.
 
 func push_button(w):
-	return Rect2(w.hud.size.x-255,w.hud.size.y-295,208,57)
+	return Rect2(w.hud.size.x-179,408,155,55)
 
 func push_back(w):
 	if push_delay>0. or w.driving or w.searching!=null or climb>=0: return
@@ -145,6 +145,7 @@ func draw(w):
 		w.chip(r,["เบรก/ถอย","เร่ง"][i] if w.driving else ["เดิน","วิ่ง","ย่อ"][i])
 		if (pedal==i*2-1 if w.driving else i==stance): w.hud.draw_rect(r,Color("ffcf80"),false,3)
 	if not w.driving and climb<0:
+		w.traverse.draw(w)
 		w.chip(push_button(w),"ผลักฝูง  %d"%ceili(push_delay) if push_delay>0 else "ผลักฝูง  •  15")
 	var id=near(w)
 	if id>=0: w.chip(climb_button(w),"ปีนเสาเพื่อเปิดแผนที่" if climb<0 else "สำรวจพื้นที่  %d%%"%int(step*25))
@@ -267,7 +268,7 @@ func siege(w,e,dt):
 	w.infected.advance(w,e,dt,0.,true)
 	e.bash=e.get("bash",.35)-dt
 	if e.bash<=0.:
-		e.bash=.55 if e.get("variant",0)==5 else 1.12
+		e.bash=.55 if e.get("variant",0) in [5,7] else 1.12
 		w.mixer.play(w,"pound",target,-4.,16.,.78,2)
 		if target==gate: w.defense.damage(w,9.)
 		else:

@@ -28,10 +28,11 @@ func options(w):
 	for k in w.command.batches:
 		var p=w.pad_at(w.camp,k)
 		var d=w.player.distance_to(p)
-		if d<best and near(w,p):
+		if d<best and near(w,p) and (k!=3 or w.rooms.at_station(w,w.player,3)):
 			id=k
 			best=d
 	if id>=0: choices.insert(0,id)
+	if choices.size()<3 and w.level(2)>0 and w.daily.can_sleep(w) and w.rooms.at_station(w,w.player,2): choices.append(7)
 	return choices
 
 func rect(w,i):
@@ -42,9 +43,9 @@ func draw(w):
 	var ids=options(w)
 	for i in ids.size():
 		var k=ids[i]
-		var label="เข้ารักษา" if k==6 else "เข้าร่วมก่อสร้าง" if k==BUILD else "ช่วย"+w.command.RECIPES[k][5]
+		var label="นอนพัก" if k==7 else "เข้ารักษา" if k==6 else "เข้าร่วมก่อสร้าง" if k==BUILD else "ช่วย"+w.command.RECIPES[k][5]
 		if active==k:
-			label="หยุดรักษา" if k==6 else "หยุดก่อสร้าง" if k==BUILD else "หยุดช่วยผลิต  %d%%"%int(100-100*w.command.batches[k]/w.command.RECIPES[k][4])
+			label="ตื่น" if k==7 else "หยุดรักษา" if k==6 else "หยุดก่อสร้าง" if k==BUILD else "หยุดช่วยผลิต  %d%%"%int(100-100*w.command.batches[k]/w.command.RECIPES[k][4])
 		w.chip(rect(w,i),label+[" [F]"," [Y]"," [N]"][i])
 
 func handle(w,e):
@@ -65,15 +66,16 @@ func handle(w,e):
 
 func start(w,k):
 	stop(w)
+	if k in [3,7] and not w.rooms.at_station(w,w.player,2 if k==7 else 3): return
 	active=k
 	started=w.construction.job.kind if k==BUILD else k
-	anchor=w.recovery_team.ward(w) if k==6 else w.construction.job.at if k==BUILD else w.pad_at(w.camp,k)
+	anchor=w.pad_at(w.camp,2) if k==7 else w.recovery_team.ward(w) if k==6 else w.construction.job.at if k==BUILD else w.pad_at(w.camp,k)
 	action_time=0.
 	var tool=Node3D.new()
 	var props=Node3D.new()
 	w.hero.add_child(tool)
 	w.add_child(props)
-	actor={"id":0,"body":w.hero,"tool":tool,"p":w.player,"prop_root":props,"life":{"job":0 if k==6 else 9 if k==BUILD else k,"time":0.},"fixture":null}
+	actor={"id":0,"body":w.hero,"tool":tool,"p":w.player,"prop_root":props,"life":{"job":6 if k==7 else 0 if k==6 else 9 if k==BUILD else k,"time":0.},"fixture":null}
 	var dir=w.player.direction_to(anchor)
 	if not dir.is_zero_approx(): w.hero.rotation.y=atan2(-dir.x,-dir.y)
 	props.position=w.pos(w.player,.06)
@@ -91,7 +93,9 @@ func stop(w):
 			node.hide()
 			node.queue_free()
 	if is_instance_valid(actor.body):
-		actor.body.position.y=0.
+		actor.body.rotation=Vector3.ZERO
+		actor.body.get_node("Contact").show()
+		actor.body.position=w.pos(w.player) if actor.body==w.hero else actor.body.position
 		w.stride(actor.body,0.,0.)
 	actor={}
 
@@ -102,6 +106,10 @@ func tick(w,dt,moving,attack):
 		return
 	if active==BUILD:
 		if w.construction.job.is_empty() or w.construction.job.kind!=started or w.construction.job.at!=anchor: stop(w)
+	elif active==7:
+		if not w.rooms.at_station(w,w.player,2) or action_time>=8.: stop(w)
+		else: w.energy=minf(w.skills.max_energy(w),w.energy+dt*15.)
+	elif active==3 and not w.rooms.at_station(w,w.player,3): stop(w)
 	elif active==6:
 		if not w.recovery_team.treatment(w): stop(w)
 	elif w.camp==w.HOME or not w.command.batches.has(active) or w.pad_at(w.camp,active)!=anchor: stop(w)

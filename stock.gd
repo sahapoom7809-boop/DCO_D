@@ -8,7 +8,7 @@ const names = {
 	"Revolver":"ปืนลูกโม่","Shotgun":"ปืนลูกซอง","Shells":"กระสุนลูกซอง","Bandage":"ผ้าพันแผล","Water":"น้ำดื่ม",
 	"Coffee":"กาแฟกระป๋อง","Snack":"ธัญพืชอัดแท่ง","Alarm":"นาฬิกาปลุก"}
 const NOTES = {
-	"DriverBook":"เรียนขับรถ • เร่งไวขึ้น เสียงเบาลง","StealthBook":"เรียนลอบเร้น • ลดเสียงเท้าและระยะถูกพบ",
+	"DriverBook":"พกไว้ฝึกขับรถเร็วขึ้น 25%","StealthBook":"พกไว้ฝึกลอบเร้นเร็วขึ้น 25%",
 	"SMG":"ยิงเร็ว • ใช้กระสุนปืนพก","DMR":"ระยะ 21 ม. • กระสุนไรเฟิล","Cure":"ใช้ล้างเชื้อและหยุดไข้ ไม่รักษาบาดแผล",
 	"Machete":"ฟันกวาดได้สองตัว","Hammer":"ระยะสั้น • ทำให้ชะงัก","Pipe":"ผลักศัตรูถอย • ตีได้สองตัว","Spade":"กวาดได้สามตัว • ใช้แรงมาก",
 	"Revolver":"โม่ 6 นัด • ใช้กระสุนปืนพก","Shotgun":"กระสุนกระจาย • ระยะ 7 ม.","Shells":"ใช้กับปืนลูกซอง",
@@ -40,7 +40,6 @@ func fill(w,site,p,kind):
 	match kind:
 		"NIGHTSTAND":
 			items["Alarm" if pick<3 else "Bandage"] = 1
-			if pick==2: items.Revolver = 1
 		"FRIDGE":
 			items["Water" if pick%2 else "Coffee"] = 1
 		"VANITY":
@@ -50,45 +49,30 @@ func fill(w,site,p,kind):
 		"ENDTABLE":
 			items.clear()
 			items[["Snack","Coffee","Alarm","Water","Bandage"][pick]] = 1
-			if pick==3: items["Pistol rounds"] = 4
 		"PANTRY":
 			items.clear()
 			items.Snack = 1
-			items["Machete" if pick%2 else "Knife"] = 1
+			items["Food" if pick%2 else "Knife"] = 1
 		"MEDICINE": items.Bandage = 2
 		"TOOLBOX": items[["Pipe","Hammer","Spade","Machete","Pipe"][pick]] = 1
 		"AMMO":
 			if p.x<site.x:
 				items.Shells = 6
 				items["Shotgun" if site.y>0 else "Revolver"] = 1
-			else: items[["Spade","Pipe","Hammer","Machete","Hammer"][pick]] = 1
+			else: items["Shells"] = 4
 		"DRAWERS":
-			if not w.residential(site): items["Hammer" if site.x>0 else "Pipe"] = 1
+			if not w.residential(site): items["Alarm" if pick%2 else "Bandage"] = 1
 
 func use(w,k):
 	if counts.get(k,0)<=0: return
-	if k in ELECTIVES:
-		var skill_key=["driver","stealth"][ELECTIVES.find(k)]
-		var b=w.people[0]
-		if b.get(skill_key,0)>=3: return
-		b[skill_key]=b.get(skill_key,0)+1
-		counts[k]-=1
-		w.notice=("ขับรถ" if skill_key=="driver" else "ลอบเร้น")+"   %d / 3"%b[skill_key]
+	if k in ALL_MANUALS:
+		w.notice="พกคู่มือไว้ • ฝึกเร็วขึ้น 25% เมื่อทำกิจกรรมที่ตรงกัน"
 		w.notice_time=3.
-		return
-	if k in BOOKS:
-		var i=BOOKS.find(k)
-		var value=w.skills.mastery[i] if w.skills.branches[i]>0 else w.xp[i]
-		if value>=56:
-			w.notice="เต็มระดับแล้ว • ตรวจสายที่หน้าทักษะ"
-			w.notice_time=3.
-			return
-		w.skills.award(w,i,16.)
-		counts[k]-=1
 		return
 	if k=="Cure":
 		var bio=w.people[0]
 		if bio.get("exposure",0)<=0 and not w.recovery_team.infected(bio): return
+		if bio.job==2: w.skills.work(w,0,1)
 		bio.fever=0.
 		bio.exposure=0
 		counts[k]-=1
@@ -101,6 +85,7 @@ func use(w,k):
 		"Bandage":
 			if w.hp>=max_life: return
 			w.hp = mini(w.hp+18,max_life)
+			if w.people[0].job==2: w.skills.work(w,0,1)
 		"Water","Coffee":
 			if w.energy>=max_power: return
 			w.energy = minf(w.energy+(25 if k=="Water" else 60),max_power)
@@ -205,7 +190,7 @@ func ration(w):
 			if not sources.has(item): sources[item] = []
 			sources[item].append(pt)
 		c.items = {}
-		var home = w.homes.layouts.has(c.room) or (c.room in w.city.levels and w.city.levels[c.room].kind in [0,1,2,7])
+		var home = w.homes.layouts.has(c.room) or (c.room not in w.city.landmarks and c.room in w.city.levels and w.city.levels[c.room].kind in [0,1,2,7])
 		if rng.randf()<(.32 if home else .17): continue
 		var keys = original.keys()
 		while not keys.is_empty():
@@ -238,16 +223,22 @@ func distribute(w):
 		var c=w.caches[pt]
 		if c.kind=="POWER BANK": continue
 		var building_type=w.city.levels[c.room].kind if c.room in w.city.levels else -1
-		var home=w.homes.layouts.has(c.room) or building_type in [0,1,2,7]
-		if home and not houses.has(c.room) and c.kind not in ["FRIDGE","PANTRY","VANITY"]:
+		if building_type==3 and c.kind=="GUN LOCKER":
+			var upper=w.city.levels[c.room].storey>0
+			var gun=("DMR" if upper else "Pistol") if pt.y<c.room.y-2 else ("Rifle" if upper else "Shotgun")
+			var ammo="Pistol rounds" if gun=="Pistol" else "Shells" if gun=="Shotgun" else "Rifle rounds"
+			c.items[gun]=1
+			c.items[ammo]=maxi(c.items.get(ammo,0),10 if gun=="Shotgun" else 18)
+		var home=w.homes.layouts.has(c.room) or (c.room not in w.city.landmarks and building_type in [0,1,2,7])
+		if home and not houses.has(c.room) and c.kind=="NIGHTSTAND":
 			houses[c.room]=true
-			if rng.randf()<.38:
-				var weapon=["Pistol","Revolver","Shotgun","SMG","DMR"][rng.randi_range(0,4)]
+			if rng.randf()<.12:
+				var weapon=["Pistol","Revolver"][rng.randi_range(0,1)]
 				c.items[weapon]=1
 				c.items["Shells" if weapon=="Shotgun" else "Rifle rounds" if weapon=="DMR" else "Pistol rounds"]=6
 		if (building_type==5 and c.kind in ["ตู้เวชภัณฑ์","MEDICINE"]) or (c.kind in ["VANITY","MEDICINE","ตู้เวชภัณฑ์"] and rng.randf()<.28):
 			c.items.Cure=1
-		if rng.randf()<(.29 if building_type==9 else .053):
+		if c.kind in ["DRAWERS","ENDTABLE","NIGHTSTAND","ชั้นหนังสือ"] and rng.randf()<(.65 if building_type==9 else .18):
 			c.items[(ALL_MANUALS)[index%7]]=1
 			index+=1
 	# Reserve a source for both new gun types, even on unlucky rolls.
@@ -257,3 +248,40 @@ func distribute(w):
 			if c.kind=="GUN LOCKER" and not c.items.has("DMR") and not c.items.has("SMG"):
 				c.items[key]=1
 				break
+
+# Floor objects share inventory, daily refill and save semantics with furniture.
+func loose_supplies(w):
+	var serial=0
+	for site in w.city.buildings.keys()+w.roofs.keys():
+		var building=w.city.buildings.get(site,{"kind":0,"x":3,"z":3})
+		if building.kind==12 or site in w.city.landmarks: continue
+		var police=building.kind==3
+		var item="SMG" if police else "Medkit" if building.kind==5 else ["Food","Parts","Pistol rounds","Water"][serial%4]
+		serial+=1
+		var offsets=[Vector2(3,2),Vector2(4,2),Vector2(2,3)] if police else []
+		for j in range(1,building.z):
+			for x in [-1,1,-2,2]: offsets.append(Vector2(x,building.z-j))
+		for delta in offsets:
+			var at=site+delta
+			if at in w.caches or not w.clear_at(at) or w.room_at(at)!=site or w.city.stairs(at)!=null: continue
+			if not w.clear_line(at,site+Vector2(0,building.z-1)): continue
+			var obj=Node3D.new()
+			w.add_child(obj)
+			obj.position=w.pos(at,.17)
+			var items={}
+			items[item]=8 if item=="Pistol rounds" else 1
+			if police:
+				var weapon=Node3D.new()
+				obj.add_child(weapon)
+				w.armory.gun(w,weapon,item)
+				weapon.rotation.z=PI*.5
+				items["Pistol rounds"]=16
+			else:
+				var color={"Food":"c88a35","Parts":"6d797d","Pistol rounds":"527154","Water":"5498b6","Medkit":"b54335"}[item]
+				w.block(obj,Vector3.ZERO,Vector3(.35,.158,.235),color)
+				w.block(obj,Vector3(0,.082,0),Vector3(.071,.016,.239),"f2dfac")
+				if item=="Medkit": w.block(obj,Vector3(0,.083,0),Vector3(.217,.018,.065),"f2dfac")
+			if not w.cache_rooms.has(site): w.cache_rooms[site]=[]
+			w.cache_rooms[site].append(at)
+			w.caches[at]={"kind":item,"room":site,"face":obj,"height":.27,"seen":false,"items":items,"loose":true}
+			break

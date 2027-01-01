@@ -44,24 +44,52 @@ func build(w,site):
 		w.block(w,w.pos(gate+Vector2(side*2.2,1.34),.23),Vector3(3.04,.28,.24),"77593a")
 
 func raid(w):
-	var entrance = w.gate(w.camp)+Vector2(flank*7,0)
-	for j in range(6+mini(6,day/2)):
-		var at = entrance+Vector2((j%5-2)*1.8,7+int(j/5)*2)
-		var before = w.enemies.size()
-		w.spawn(at)
-		if w.enemies.size()>before: horde.append(w.enemies.back())
-	w.notice = "ฝูงซอมบี้บุกประตูฐาน!"
+	var directions=[Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT,Vector2.UP]
+	var regular=mini(12,day+1)
+	var group=w.outbreak.roaming.nearby(w)
+	var count=regular+(mini(4,group.count) if group!=null else 0)
+	for j in count:
+		var dir=directions[(j+day)%4]
+		var lane=w.daily.crossing(w,dir,2*(int(j/4)-1)) if dir!=Vector2.DOWN else []
+		var at=w.gate(w.camp)+Vector2((j%3-1)*2,6+int(j/4)*2) if lane.is_empty() else lane[0]+dir*3.
+		var before=w.enemies.size()
+		var mutation=randi_range(1,mini(5,day-1)) if day>=3 and j%4==0 else 0
+		if day>=5 and j<4 and dir==Vector2.DOWN:
+			at.x=w.gate(w.camp).x
+			mutation=7
+		var stats=group.reserve.back() if j>=regular else []
+		if stats.is_empty(): w.spawn(at,-1,mutation,true)
+		else: w.spawn(at,stats[0],stats[1],true)
+		if w.enemies.size()>before:
+			var e=w.enemies.back()
+			horde.append(e)
+			if j>=regular:
+				if not stats.is_empty(): e.hp=stats[2]
+				group.reserve.pop_back()
+				group.count-=1
+				if group.count==0: w.outbreak.roaming.groups.erase(group)
+			if not lane.is_empty(): e.cross=lane
+			e.last=w.gate(w.camp)
+			e.mode="search"
+			e.memory=12.
+	w.notice="ฝูงซอมบี้บุกหลายทิศ • %d ตัว"%horde.size()
 	w.notice_time = 4.
 	countdown = -1.
-	next = day+2+posmod(w.run_seed+day,2)
+	next = day+1
 	if w.auto_save: w.checkpoint()
 
 func tick(w,dt):
-	if w.clock<dt*w.CLOCK_SPEED: day += 1
+	if w.clock<dt*w.CLOCK_SPEED:
+		day+=1
+		w.daily.refill(w)
+		w.ops.outposts.pay(w)
+		w.outskirts.spread(w)
 	if w.camp==w.HOME: return
-	if w.distress.state==w.distress.WAIT and day>=next and countdown<0 and horde.is_empty() and w.clock>=165. and w.player.distance_to(w.camp)<65:
+	if w.distress.state==w.distress.WAIT and day>=maxi(2,next) and countdown<0 and horde.is_empty() and w.clock>=200. and (w.player.distance_to(w.camp)<65 or w.members().any(func(g):return w.supply.on_site(w,g) and g.order=="base")):
 		flank = posmod(w.run_seed+day+wins*2,3)-1
-		countdown = 20.
+		countdown = 60.
+		var extra=w.outbreak.roaming.nearby(w)
+		w.bonds.news(w,"วิทยุฐาน • อีก 1 ชั่วโมงจะถูกบุก"+(" • มีฝูงใกล้ฐาน อาจสมทบอีก %d ตัว"%mini(4,extra.count) if extra!=null else ""))
 	if countdown>=0:
 		countdown -= dt
 		if countdown<=0: raid(w)
@@ -83,7 +111,7 @@ func tick(w,dt):
 		if e.p.y<gate.y and Geometry2D.is_point_in_polygon(e.p-w.camp,w.forts[w.camp].outline):
 			at = w.camp
 		elif door.open and e.p.distance_to(at)<2.: at = gate+Vector2(0,-2)
-		if e.get("mode","")!="chase":
+		if not e.has("cross") and e.get("mode","")!="chase":
 			e.memory = 6.
 			e.last = at
 			e.mode = "search"
@@ -211,13 +239,13 @@ func panel(w,p):
 
 func mark(w,rect,origin,scale_px):
 	if w.camp==w.HOME or (countdown<0 and horde.is_empty()): return
-	var end = origin+w.gate(w.camp)*scale_px
-	var dir = Vector2(flank,1).normalized()
-	var start = end+dir*(31. if w.map_open else 9.*scale_px)
 	var red = Color("ff784f")
-	if rect.grow(-10).has_point(start) and rect.grow(-10).has_point(end):
-		w.hud.draw_line(start,end,red,3.,true)
-		w.hud.draw_colored_polygon(PackedVector2Array([end,end+dir*10+dir.orthogonal()*6,end+dir*10-dir.orthogonal()*6]),red)
+	for dir in [Vector2.LEFT,Vector2.UP,Vector2.RIGHT,Vector2.DOWN]:
+		var end=origin+(w.camp+dir*w.forts[w.camp].r)*scale_px
+		var start=end+dir*26.
+		if rect.grow(-10).has_point(start) and rect.grow(-10).has_point(end):
+			w.hud.draw_line(start,end,red,3.,true)
+			w.hud.draw_colored_polygon(PackedVector2Array([end,end+dir*10+dir.orthogonal()*6,end+dir*10-dir.orthogonal()*6]),red)
 	for e in horde:
 		var q = origin+e.p*scale_px
 		if rect.grow(-7).has_point(q): w.hud.draw_arc(q,6,0,TAU,16,red,1.5,true)
@@ -230,12 +258,12 @@ func draw(w):
 	if not alert and w.player.distance_to(door.at)>3.2: return
 	var h = health(w.camp)
 	var ratio = h/maximum(w.camp)
-	var p = Vector2(w.hud.size.x*.5,277)
+	var p = Vector2(w.hud.size.x*.5,w.hud.size.y-196 if w.traverse.stairs(w)!=null else 277)
 	var col = Color("ff896e") if ratio<.35 else Color("a8e2c0")
 	w.hud.draw_rect(Rect2(p-Vector2(204,0),Vector2(408,76 if alert else 46)),Color("101c21ed"))
 	if alert:
 		var side = ["ตะวันตกเฉียงใต้","ใต้","ตะวันออกเฉียงใต้"][flank+1]
-		var msg = "ฝูงจากทิศ"+side+" • "+(w.construction.duration_text(countdown*w.GAME_MINUTES_PER_SECOND) if countdown>=0 else "เหลือ %d ตัว"%horde.size())
+		var msg = "บุกหลายทิศ • "+(w.construction.duration_text(countdown*w.GAME_MINUTES_PER_SECOND) if countdown>=0 else "เหลือ %d ตัว"%horde.size())
 		w.hud.draw_string(w.ui_font,p+Vector2(-200,25),msg,HORIZONTAL_ALIGNMENT_CENTER,400,20,Color("ffbd80"))
 		p.y += 30
 	var status = "พัง • ซ่อมที่โต๊ะจัดการฐาน" if h<=0 else "เปิดอยู่" if door.open else "ปิดอยู่"
@@ -249,9 +277,9 @@ func stairs(w,axis):
 		landing = null
 		return
 	if landing==flight.room:
-		if w.player.distance_to(flight.at)>1.3: landing = null
+		if w.player.distance_to(flight.at)>1.65: landing = null
 		return
-	if axis.length()<.15 or w.player.distance_to(flight.at)>1.21: return
+	if axis.length()<.15 or w.player.distance_to(flight.at)>1.44: return
 	if axis.normalized().dot(w.player.direction_to(flight.at))<.38: return
 	w.city.climb(w,flight)
 	if w.city.room(w.player)==flight.to: landing = flight.to

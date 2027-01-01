@@ -41,7 +41,7 @@ func valid(d):
 	if not d.mind is Dictionary or not d.ties is Dictionary or not d.pair is Array or not d.log is Array: return false
 	if d.mind.size()>32 or d.ties.size()>512 or d.log.size()>4 or d.pair.size() not in [0,2]: return false
 	for x in d.pair:
-		if not x is int or x not in range(9) or d.pair.count(x)!=1: return false
+		if not x is int or x not in range(12) or d.pair.count(x)!=1: return false
 	for x in d.log:
 		if not x is String or x.length()>140: return false
 	for x in d.mind:
@@ -96,7 +96,7 @@ func delivered(w,g):
 	if 2 in jobs: w.kits+=1
 	if 3 in jobs: w.parts+=2
 	change(g.bio,peer.bio,16.)
-	w.skills.award(w,4,2,peer)
+	w.skills.award(w,1,1,peer,2)
 	cancel(w,"ทีมกลับถึงฐาน • อาหารพิเศษ +1"+("  ยา +1" if 2 in jobs else "")+("  อะไหล่ +2" if 3 in jobs else ""))
 
 func tick(w,dt):
@@ -128,6 +128,9 @@ func tick(w,dt):
 			if g.id==other.id or other.hp<=0 or g.p.distance_to(other.p)>9: continue
 			near=true
 			if role(other.bio)==4: stress-=.9
+			var tie=bond(b,other.bio)
+			if danger and tie>=35: stress-=.65
+			elif tie<=-15: stress+=.55
 			if g.id<other.id:
 				var n=.8 if danger else .35
 				if 7 in t or 7 in traits(other.bio) or role(b)==0 or role(other.bio)==0: n*=1.6
@@ -162,8 +165,8 @@ func tick(w,dt):
 
 func rect(w,i):
 	var p=w.hud.size*.5
-	if i==-1: return Rect2(p+Vector2(-548,-308),Vector2(266,55))
-	if i<9: return Rect2(p+Vector2(-548,-238+59*i),Vector2(236,51))
+	if i==-1: return w.hub.tab(w,5) if not shown else Rect2(p+Vector2(-548,-308),Vector2(266,55))
+	if i<9 or i>=12: return Rect2(p+Vector2(-548,-238+45*(i if i<9 else i-3)),Vector2(236,42))
 	return Rect2(p+Vector2(-278+275*(i-9),76),Vector2(259,52))
 
 func eligible(w,g):
@@ -212,7 +215,7 @@ func input(w,e,tap):
 	var team=w.members()
 	if tap and team:
 		for i in team.size():
-			if rect(w,i).has_point(e.position):
+			if rect(w,i if i<9 else i+3).has_point(e.position):
 				selected=i
 				reply=""
 		for i in range(9,12):
@@ -234,7 +237,7 @@ func draw(w):
 		return
 	selected=mini(selected,team.size()-1)
 	for i in team.size():
-		w.chip(rect(w,i),("•  " if selected==i else "")+team[i].title)
+		w.chip(rect(w,i if i<9 else i+3),("•  " if selected==i else "")+team[i].title)
 	var g=team[selected]
 	var b=g.bio
 	var m=mind(b)

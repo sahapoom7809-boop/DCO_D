@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 varying vec2 ground;
+uniform bool coastal=false;
+uniform sampler2D profile : filter_nearest, repeat_disable;
 uniform float rain;
 uniform float drops;
 uniform vec4 beam;
@@ -55,6 +57,13 @@ void fragment(){
  if(max(abs(p.x),abs(p.y))>22.0){
   float a=atan(p.y,p.x);
   float coast=301.+31.*cos(4.*a)+13.*sin(a*3.+.7)+8.*sin(a*7.)+5.*cos(a*11.)-length(p);
+  if(coastal){
+   float slot=fract(a/6.28318530718)*240.0;
+   int idx=int(floor(slot))%240;
+   vec2 rg=mix(texelFetch(profile,ivec2(idx,0),0).rg,
+               texelFetch(profile,ivec2((idx+1)%240,0),0).rg,fract(slot));
+   coast=dot(rg,vec2(256.0,1.0))*(255.0/128.0)-length(p);
+  }
   coast=max(coast,37.-length(vec2(abs(p.x)-158.,p.y+321.)));
   float climate=noise(p*.037)*.75+noise(p*.21)*.25;
   vec3 grass=mix(vec3(.047,.092,.059),vec3(.27,.249,.114),smoothstep(.19,.89,climate));

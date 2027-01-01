@@ -42,12 +42,21 @@ func redraw(w):
 func test():
 	var w=start(false)
 	clear(w)
-	for day in [1,2,3,14]:
+	var saved_clock=w.clock
+	seed(76)
+	for day in [1,2,3,4,5,14]:
 		w.defense.day=day
-		var top=0
-		for i in 500: top=maxi(top,w.outbreak.roll(w,w.city.HUBS[0]))
-		print(day," variant ",top)
-		assert(top==(0 if day<3 else 3 if day==3 else 5))
+		for hour in [120.,210.]:
+			w.clock=hour
+			var seen={}
+			for i in 1500: seen[w.outbreak.roll(w,w.city.HUBS[0])]=true
+			var limit=0 if day<3 else 3 if day<=4 else 4 if day==5 else 5
+			var allowed=range(limit+1)
+			if day>=4 and w.night(): allowed.append(6)
+			if day>=5: allowed.append(7)
+			print(day," night ",w.night()," variants ",seen.keys())
+			assert(seen.size()==allowed.size() and seen.has_all(allowed))
+	w.clock=saved_clock
 	var site=w.SITES[2]
 	move(w,site)
 	w.establish(site)

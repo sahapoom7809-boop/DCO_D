@@ -50,6 +50,8 @@ func prepare(w,save):
 		var pt=p+Vector2(0,w.city.buildings[p].z)
 		add(w,pt,false)
 		w.doors.register(w,pt)
+	for pt in entries:
+		if entries[pt].window: w.doors.register(w,pt)
 	for p in save:
 		if p in entries: flip(w,entries[p],true)
 
@@ -83,11 +85,11 @@ func nearby(w):
 	var best = null
 	var d = 1.78
 	for j in range(-2,3):
-		for k in range(-1,2):
+		for k in range(-2,3):
 			var pt = w.player.round()+Vector2(k,j)
 			if not entries.has(pt): continue
 			var gap = w.player.distance_to(pt)
-			if gap>=d or absf(pt.x-w.player.x)>.96: continue
+			if gap>=d or (absf(pt.y-w.player.y) if entries[pt].get("vertical",false) else absf(pt.x-w.player.x))>.96: continue
 			if not w.clear_line(w.player,pt.move_toward(w.player,minf(gap,.8))): continue
 			best = entries[pt]
 			d = gap
@@ -141,7 +143,7 @@ func tick(w,dt):
 		pose(e)
 		if e.t==float(e.open): moving.erase(p)
 	if vault.is_empty(): return
-	vault.t = minf(1.,vault.t+dt*1.85)
+	vault.t = minf(1.,vault.t+dt*(1.06 if vault.has("wall") else 1.85))
 	if not w.floor_clear(vault.to) or w.occupied_by_actor(vault.to,w.hero):
 		w.hero.position = w.pos(w.player)
 		vault = {}
@@ -149,7 +151,9 @@ func tick(w,dt):
 	var t = vault.t
 	var up = sin(t*PI)
 	w.motion.reset_ankles(w.hero)
-	w.hero.position = w.pos(vault.from.lerp(vault.to,smoothstep(0.,1.,t)),1.03*up)
+	var rise=1.03*up
+	if vault.has("wall"): rise=1.36*(1.-t)+1.64*up
+	w.hero.position = w.pos(vault.from.lerp(vault.to,smoothstep(0.,1.,t)),rise)
 	w.hero.rotation.y = PI if vault.to.y>vault.from.y else 0.
 	for i in 2:
 		var leg = w.hero.get_child(i)

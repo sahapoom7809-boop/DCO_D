@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UI=preload("res://interface.gd")
 const INK = Color("0e191c")
 const AMBER = Color("ffca79")
 const MINT = Color("84e4c6")
@@ -70,6 +71,11 @@ const CREW = [
 func story(bio,id=-1):
 	if bio.has("mission"): return preload("res://rescue.gd").STORIES[bio.mission]
 	id = -1 if bio.get("founder",false) else bio.get("origin_id",id)
+	if id>=7:
+		return [
+			["ฉันเคยขับรถส่งของตามถนนสายเหนือ","ทางหลักถูกปิดตั้งแต่วันแรก","ถ้าจะไปต่อ เราใช้ทางหลังตลาดได้"],
+			["ผมอยู่เฝ้าอู่จนไฟดับ","เสียงเครื่องปั่นไฟล่อพวกมันมา","ผมเลยหนีมาตามถนนด้านตะวันออก"],
+			["ฉันเคยตั้งจุดปฐมพยาบาลที่ทางแยก","คนบาดเจ็บมากันจนเตียงเต็ม","เราเย็บเต็นท์เพิ่มจากผ้าใบรถบรรทุก"]][(id-7)%3]
 	if id>=0: return CREW[id]
 	return ORIGINS[bio.perk][bio.get("memory",bio.roll%2)]
 
@@ -85,7 +91,7 @@ func start(w):
 	show_person(w,candidates[0])
 
 func styling_rect(w,j):
-	return Rect2(w.hud.size*.5+Vector2(-546+108*j,140),Vector2(104,55))
+	return Rect2(w.hud.size*.5+Vector2(-539+109*j,118),Vector2(103,61))
 
 func styling(w,j):
 	if j>=2 and w.fitting.views.is_empty(): w.fitting.prepare(w,candidates[0],0,true)
@@ -160,9 +166,7 @@ func back_rect(w):
 
 func action(w,i,label,primary):
 	var r = rect(w,i)
-	w.hud.draw_rect(r,AMBER if primary else Color("23383b"))
-	w.hud.draw_rect(r,AMBER if primary else Color("547074"),false,1.5)
-	text(w,r.position+Vector2(0,48),label,25,INK if primary else Color.WHITE,r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+	UI.keycap(w.hud,w.ui_font,r,label,primary)
 
 func dossier(w):
 	var p = w.hud.size/2
@@ -190,47 +194,41 @@ func dossier(w):
 				w.tailor.cast.picture(ui,bio.face,Rect2(p+Vector2(-390,-125),Vector2(188,188)))
 				x = -169
 			text(w,p+Vector2(x,-62),name_tag,38)
-			text(w,p+Vector2(x,-9),"เวลา %02d:%02d   •   ชีวิต %d   •   สมาชิก %d คน"%[int(saved[9]/10),int(saved[9]*6)%60,int(saved[2]),1+saved[18].filter(func(g):return g.size()>8 and g[8]).size()],22,MINT)
+			text(w,p+Vector2(x,-9),"วันที่ %d • %02d:%02d • ชีวิต %d • ทีม %d คน"%[data[23].get("defenses",[1])[0] if data.size()>23 and data[23].get("defenses",[]).size()>0 else 1,int(saved[9]/10),int(saved[9]*6)%60,int(saved[2]),1+saved[18].filter(func(g):return g.size()>8 and g[8]).size()],22,MINT)
 			text(w,p+Vector2(x,38),"ยังไม่มีฐานที่มั่น" if saved[20]==w.HOME else "ตั้งฐานที่มั่นแล้ว",20,SLATE)
 			action(w,0,"เล่นต่อ  [Enter]",true)
 			action(w,1,"เริ่มเกมใหม่  [N]",false)
 		return
 	var bio = candidates[0]
-	text(w,p+Vector2(-548,-280),"LAST FRONTIER  0.53.0   /   %03d"%rolls,20,AMBER)
+	text(w,p+Vector2(-548,-277),"เลือกผู้รอดชีวิต",34,UI.CREAM)
 	if replace_save: w.chip(back_rect(w),"กลับหน้าแรก")
-	text(w,p+Vector2(-548,-212),"ใครจะออกเดินทาง?",40)
-	text(w,p+Vector2(0,-211),"เริ่มคนเดียว   •   มือเปล่า   •   สุ่มจุดเกิด",21,SLATE,548,HORIZONTAL_ALIGNMENT_RIGHT)
-	var a = p+Vector2(-548,-180)
-	ui.draw_rect(Rect2(a,Vector2(1096,361)),Color("102124"))
-	w.tailor.cast.picture(ui,bio.face,Rect2(a,Vector2(360,360)))
+	text(w,p+Vector2(-548,-210),"ช่อง %02d    /    วันที่ 1"%(w.slot_id+1),21,UI.MINT)
+	UI.box(ui,Rect2(p+Vector2(-553,-190),Vector2(1106,384)),UI.PANEL,10.)
+	var a=p+Vector2(-536,-174)
+	w.tailor.cast.picture(ui,bio.face,Rect2(a,Vector2(348,282)))
 	if w.fitting.views.is_empty():
-		var origin=a+Vector2(362,4)
-		ui.draw_rect(Rect2(origin,Vector2(175,310)),Color("192f32"))
+		var origin=a+Vector2(359,0)
+		ui.draw_rect(Rect2(origin,Vector2(175,282)),Color("192f32"))
 		text(w,origin+Vector2(0,54),"สีเสื้อ",19,SLATE,175,HORIZONTAL_ALIGNMENT_CENTER)
 		var coat=Color(bio.coat)
 		ui.draw_colored_polygon(PackedVector2Array([origin+Vector2(15,107),origin+Vector2(58,81),origin+Vector2(87,102),origin+Vector2(117,81),origin+Vector2(160,107),origin+Vector2(143,144),origin+Vector2(129,135),origin+Vector2(129,216),origin+Vector2(46,216),origin+Vector2(46,135),origin+Vector2(32,144)]),coat)
 		ui.draw_line(origin+Vector2(87,102),origin+Vector2(87,215),coat.lightened(.32),2.)
-		text(w,origin+Vector2(0,268),"แตะดู 3D",20,MINT,175,HORIZONTAL_ALIGNMENT_CENTER)
+		text(w,origin+Vector2(0,268),"ชุดเริ่มต้น",20,MINT,175,HORIZONTAL_ALIGNMENT_CENTER)
 	else:
-		w.fitting.paint(w,bio,Rect2(a+Vector2(360,0),Vector2(180,318)))
-	ui.draw_rect(Rect2(a,Vector2(360,37)),Color("0d191bdf"))
-	text(w,a+Vector2(12,26),"ทรงผม  •  "+w.tailor.cast.STYLE[bio.face],18,MINT,339)
-	for j in 5:
-		w.chip(styling_rect(w,j),["หน้า F","ชุด D","หมุน T","ซูม Z","ลอง X"][j])
-	ui.draw_rect(Rect2(a+Vector2(540,0),Vector2(3,361)),AMBER)
-	a.x += 572
-	text(w,a+Vector2(0,52),bio.name,35)
-	text(w,a+Vector2(0,51),VOCATIONS[bio.perk],21,AMBER,496,HORIZONTAL_ALIGNMENT_RIGHT)
-	text(w,a+Vector2(0,89),"%d ซม.   •   "%roundi(177*bio.height)+w.tailor.cast.FRAME[bio.face]+"   •   "+w.instincts.name_of(bio)+"  •  "+w.skills.disposition(bio),17,SLATE)
-	ui.draw_line(a+Vector2(0,109),a+Vector2(496,109),Color("405455"))
-	var lines = ["ช่องบันทึก %02d    •    เอาชีวิตรอดอิสระ"%(w.slot_id+1),"เลือกที่ตั้งฐาน สำรวจ และขยายชุมชนได้ตามใจ","สองวันแรกจะพบเฉพาะซอมบี้ธรรมดา"]
-	for j in 3: text(w,a+Vector2(0,150+j*34),lines[j],19,Color("f1eee4"),505)
-	ui.draw_line(a+Vector2(0,250),a+Vector2(496,250),Color("405455"))
-	text(w,a+Vector2(0,292),"   •   ".join(w.HERO_TALENTS[bio.perk]),21,MINT)
-	var lead = [2,1,3,4,0,2][bio.perk]
-	text(w,a+Vector2(0,332),w.skills.TITLES[lead]+"  2 / 7   •   "+w.skills.profession(bio),19,SLATE)
-	action(w,0,"สุ่มคนใหม่  [R]",false)
-	action(w,1,"ออกเดินทางกับ "+bio.name+"  [Enter]",true)
+		w.fitting.paint(w,bio,Rect2(a+Vector2(359,0),Vector2(175,282)))
+	for j in 5: w.chip(styling_rect(w,j),["ใบหน้า","ชุด","หมุน","ซูม","ดู 3D"][j])
+	a.x+=572
+	chat.fit(w,a+Vector2(0,46),bio.name,481,38,UI.CREAM)
+	chat.fit(w,a+Vector2(0,90),VOCATIONS[bio.perk]+"   •   "+w.skills.profession(bio),481,22,UI.GOLD)
+	ui.draw_line(a+Vector2(0,117),a+Vector2(484,117),Color("385057"))
+	text(w,a+Vector2(0,161),"ความถนัด",19,UI.PALE)
+	chat.fit(w,a+Vector2(0,202),"   •   ".join(w.HERO_TALENTS[bio.perk]),482,23,UI.MINT)
+	var lead=[2,1,3,4,0,2][bio.perk]
+	chat.fit(w,a+Vector2(0,245),w.skills.TITLES[lead]+"  2 / 7     •     "+w.instincts.name_of(bio)+"     •     "+w.skills.disposition(bio),481,20,UI.CREAM)
+	ui.draw_line(a+Vector2(0,276),a+Vector2(484,276),Color("385057"))
+	chat.fit(w,a+Vector2(0,327),"เริ่มคนเดียวในจุดสุ่ม • ค้นเสบียงแล้วหาที่ตั้งฐาน",483,19,UI.PALE)
+	action(w,0,"สุ่มคนใหม่",false)
+	action(w,1,"ออกเดินทาง",true)
 
 func button(w,i):
 	return Rect2(Vector2(w.hud.size.x-446,w.hud.size.y*.5-180+i*72),Vector2(400,63))
@@ -349,7 +347,7 @@ func open(w,g):
 		w.rescue.greet(w,g)
 		w.hud.queue_redraw()
 		return
-	line = "จะให้ฉันไปไหนต่อ?" if g.joined else ["หยุดก่อน คุณมาคนเดียวเหรอ?","เบาเสียงหน่อย แถวนี้มีพวกมันอยู่","ฉันไม่ได้กินอะไรมาตั้งแต่เมื่อวาน","คุณพอจะรู้ทางไปคลินิกไหม?","ฉันเก็บของที่น่าจะมีประโยชน์มาได้","ระหว่างทางฉันโดนเล่นงานเข้า","เดี๋ยวก่อน คุณได้ยินเสียงวิทยุนั่นไหม?"][g.id]
+	line = "จะให้ฉันไปไหนต่อ?" if g.joined else ["หยุดก่อน คุณมาคนเดียวเหรอ?","เบาเสียงหน่อย แถวนี้มีพวกมันอยู่","ฉันไม่ได้กินอะไรมาตั้งแต่เมื่อวาน","คุณพอจะรู้ทางไปคลินิกไหม?","ฉันเก็บของที่น่าจะมีประโยชน์มาได้","ระหว่างทางฉันโดนเล่นงานเข้า","เดี๋ยวก่อน คุณได้ยินเสียงวิทยุนั่นไหม?"][g.id%7]
 	topic = request(g)
 	chat.greeting(w,g)
 	w.hud.queue_redraw()
@@ -434,6 +432,7 @@ func answer(w,i):
 		else:
 			if medical:
 				w.kits -= 1
+				if w.people[0].job==2: w.skills.work(w,0,2)
 				g.hp = minf(w.skills.max_hp(w,g),g.hp+40)
 			else:
 				w.meals -= 1
@@ -467,7 +466,7 @@ func input(w,e):
 		elif replace_save and (key==KEY_ESCAPE or tap and back_rect(w).has_point(e.position)):
 			w.get_tree().reload_current_scene()
 			return true
-		elif key==KEY_X or tap and Rect2(w.hud.size*.5+Vector2(-188,-180),Vector2(180,318)).has_point(e.position): styling(w,4)
+		elif key==KEY_X or tap and Rect2(w.hud.size*.5+Vector2(-177,-174),Vector2(175,282)).has_point(e.position): styling(w,4)
 		elif key in [KEY_F,KEY_D,KEY_T,KEY_Z]: styling(w,[KEY_F,KEY_D,KEY_T,KEY_Z].find(key))
 		elif tap and styling_rect(w,0).merge(styling_rect(w,4)).has_point(e.position):
 			for j in 5:

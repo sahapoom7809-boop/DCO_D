@@ -28,7 +28,7 @@ func at_table(w,site):
 func prepare(w,site):
 	if site in surveyed or site==w.camp: return
 	var f = w.forts[site]
-	var need = f.slots-1-count(w,site)
+	var need = mini(f.slots-1,w.defense.day)-count(w,site)
 	# Keep the entrance clear, with one occupant in the house and others in the yard.
 	var points = [Vector2(1,0),Vector2(-3,2),Vector2(3,-2),Vector2(-3,-3),Vector2(4,3)]
 	for i in 42:
@@ -45,6 +45,7 @@ func prepare(w,site):
 	if need<=0: surveyed.append(site)
 
 func tick(w,dt):
+	w.outskirts.tick(w)
 	for site in w.forts:
 		if w.player.distance_squared_to(site)<400. and site not in surveyed: prepare(w,site)
 	cooldown -= dt
@@ -87,6 +88,7 @@ func respond(w,g,dt):
 
 func house(w,i):
 	var site = w.SITES[i]
+	i=w.rooms.style(i)
 	var f = w.forts[site]
 	var tone = w.rooms.ROOF[i]
 	var roof = Node3D.new()
@@ -140,7 +142,23 @@ func house(w,i):
 	w.block(desk,Vector3(-.56,1.25,-.22),Vector3(.041,.65,.041),"655836")
 	w.drum(desk,Vector3(-.56,1.53,-.22),.18,.19,"dbab59",.1)
 
-	w.rooms.geometry(w,i)
+	w.rooms.geometry(w,w.SITES.find(site))
+	# Upper wall courses belong to the removable roof, so overhead cutaways stay open.
+	roof.position.y+=1.18
+	for s in [-1,1]:
+		for j in 10:
+			var h=rise*(1.-(j+.5)/10.)
+			w.block(roof,Vector3(s*width,2.17+h*.5,(j+.5)*.234),Vector3(.14,h+.1,.245),w.rooms.WALL[i])
+			w.block(roof,Vector3(s*width,2.17+h*.5,-(j+.5)*.234),Vector3(.14,h+.1,.245),w.rooms.WALL[i])
+	w.block(roof,Vector3(4,1.52,-6),Vector3(4.18,1.47,.22),w.rooms.WALL[i])
+	for a in [-1,1]:
+		var edge=w.rooms.extents(i)
+		w.block(roof,Vector3(0,1.49,a*2),Vector3(edge*2,1.28,.16),w.rooms.WALL[i])
+		w.block(roof,Vector3(a*edge,1.49,0),Vector3(.16,1.28,4.1),w.rooms.WALL[i])
+	for rect in [[0.,-3.5,2.,1.5],[4.,-4.,2.,2.]]:
+		for a in [-1,1]:
+			w.block(roof,Vector3(rect[0]+a*rect[2],1.49,rect[1]),Vector3(.16,1.3,2*rect[3]),w.rooms.WALL[i])
+		w.block(roof,Vector3(rect[0],1.49,rect[1]-rect[3]),Vector3(2*rect[2],1.3,.16),w.rooms.WALL[i])
 
 func roofs(w):
 	for site in w.forts: w.rooms.expose(w,site)

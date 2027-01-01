@@ -105,6 +105,12 @@ func build(w,site):
 					w.furnish(site,Vector2(side,z*2),"ENDTABLE")
 
 func bed(w,z):
+	put(w,1.28,.094,z*.83,Vector3(.65,.023,1.29),cloth)
+	for j in [-1,1]:
+		put(w,1.28,.109,z*.83+.52*j,Vector3(.64,.01,.046),CHINA)
+	# Reading lamp fixed to the side wall above the pillow.
+	put(w,2.61,1.3,2*z,Vector3(.33,.06,.08),IRON)
+	put(w,2.43,1.45,2*z,Vector3(.24,.27,.24),"e4c591",true)
 	for j in 3: put(w,2.1,.743,z*(.65+.082*j),Vector3(1.16,.03,.032),CHINA if j==1 else cloth)
 	put(w,2.1,.245,z*1.46,Vector3(1.23,.34,2.26),wood)
 	put(w,2.1,.55,z*2.56,Vector3(1.24,.99,.14),wood)
@@ -127,6 +133,11 @@ func bed(w,z):
 		put(w,2.04,1.7,-2.62,Vector3(.69,.52,.02),cloth)
 
 func bathroom(w,style):
+	# Wall-mounted towel rail, folded towel and a small bath mat.
+	put(w,2.68,1.52,-1.23,Vector3(.095,.05,.69),IRON)
+	put(w,2.62,1.26,-1.23,Vector3(.06,.55,.43),cloth)
+	put(w,2.58,1.06,-1.23,Vector3(.028,.046,.435),CHINA)
+	put(w,1.04,.116,-1.27,Vector3(.75,.022,.51),cloth)
 	for i in 5:
 		for j in 6:
 			put(w,.784+.44*i,.077,-.29-j*.44,Vector3(.433,.03,.432),"82a49e" if (i+j+style)%3 else "6d918c")
@@ -153,6 +164,13 @@ func bathroom(w,style):
 	put(w,2.14,1.21,-2.2,Vector3(.049,.05,.24),IRON)
 
 func kitchen(w,z):
+	# Two cupboards and the extractor above the hob, outside the aisle.
+	for j in [-1,1]:
+		put(w,2.52,1.99,z+.267*j,Vector3(.42,.54,.51),wood)
+		put(w,2.29,1.98,z+.267*j,Vector3(.04,.47,.457),paint)
+		put(w,2.24,1.86,z+.11*j,Vector3(.049,.12,.036),IRON)
+	put(w,2.25,1.64,z,Vector3(.99,.13,1.02),IRON)
+	put(w,2.13,1.56,z,Vector3(.43,.025,.71),CHINA)
 	for i in 4:
 		for j in 5:
 			put(w,.86+i*.54,.073,z*(.32+.526*j),Vector3(.534,.022,.52),"b7a88e" if (i+j)%2 else "928673")

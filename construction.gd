@@ -79,7 +79,7 @@ func start(w,k,site,at,cost,minutes):
 			report(w,"รอให้งานเดิมเสร็จก่อน")
 		elif position_of(k)>=0: report(w,"มีงานนี้ในรายการแล้ว")
 		elif pending.size()>=2: report(w,"คิวเต็มแล้ว")
-		elif k<TOWER and w.level(k)==0 and w.forts[site].levels.size()+slots_reserved(w)>=w.forts[site].slots:
+		elif k<TOWER and w.level(k)==0 and w.daily.full(w,k):
 			report(w,"พื้นที่ก่อสร้างถูกจองครบแล้ว")
 		elif budget(w,site)<cost: report(w,"อะไหล่ไม่พอ")
 		else:
@@ -176,7 +176,7 @@ func update_frame():
 		if node.has_meta("stage"): node.visible = job.done/job.total>=node.get_meta("stage")
 
 func work(w,g,dt):
-	if job.is_empty() or w.homestead.alarm or g.get("tower",false) or not g.joined or g.order not in ["base","follow"] or g.hp<55 or g.life.energy<22 or g.p.distance_to(job.at)>19 or g.life.preference==8:
+	if job.is_empty() or w.homestead.alarm or (g.order=="base" and (w.patrol.shift(w,g)!=0 or g.life.job in [6,7] or g.life.food<34 and w.stash.get("Food",0)>0)) or g.get("tower",false) or not g.joined or g.order not in ["base","follow"] or g.hp<55 or g.life.energy<22 or g.p.distance_to(job.at)>19 or g.life.preference==8:
 		if g.life.job==9: w.end_shift(g)
 		return false
 	if g.life.job!=9:
@@ -299,7 +299,7 @@ func limit(w,p):
 func anchor(w,p,index):
 	if index==3: return p+Vector2(-11,7)
 	if index==0: return w.gate(p)+Vector2.UP
-	var i = w.SITES.find(p)
+	var i = w.rooms.style(w.SITES.find(p))
 	var offset = [Vector2(-4,4),Vector2(-3,6),Vector2(-4,8),Vector2(-4,8),Vector2(-4,4),Vector2(-4,6)][i]
 	if index==2: offset = Vector2(8,5) if i==2 else Vector2(6,8)
 	return p+offset
@@ -333,8 +333,9 @@ func vacant(w,g):
 	if not towers.has(w.camp) or not g.joined or g.order!="base": return false
 	if g.get("tower",false): return true
 	if not w.supply.ready(w,g) or free_post(w,g)<0: return false
-	var pool = w.guards.filter(func(a):return a.joined and not w.recovery_team.resting(a) and w.supply.ready(w,a) and not a.get("tower",false) and a.order=="base" and a.hp>=84 and a.life.food>=34 and a.life.energy>=28 and a.life.preference in [-1,8] and a.p.distance_to(w.camp)<18. and not a.in_car)
-	var assigned = pool.filter(func(a):return a.life.preference==8)
+	var pool = w.guards.filter(func(a):return a.joined and not w.recovery_team.resting(a) and w.supply.ready(w,a) and not a.get("tower",false) and a.order=="base" and a.hp>=84 and a.life.food>=34 and a.life.energy>=28 and w.patrol.shift(w,a)!=1 and (a.life.preference in [-1,8] or w.patrol.shift(w,a)==2) and a.p.distance_to(w.camp)<18. and not a.in_car)
+	var assigned = pool.filter(func(a):return w.patrol.shift(w,a)==2)
+	if assigned.is_empty(): assigned=pool.filter(func(a):return a.life.preference==8)
 	if not assigned.is_empty(): pool = assigned
 	if pool.is_empty(): return false
 	for a in pool:
@@ -347,15 +348,15 @@ func watch(w,g,dt):
 	var front = w.gate(w.camp)+Vector2(0,.95)
 	if g.get("post",0)>0: front.x = anchor(w,w.camp,g.post).x
 	var target = null
-	var limit_m = 15.+w.rank_of(g.life.shots)*.6
+	var limit_m = (19. if 2 in w.daily.addons(w) else 15.)+w.rank_of(g.life.shots)*.6
 	var best = INF
 	for e in w.enemies:
 		var inner = w.homestead.inside(w,w.camp,e.p)
-		var from_point = g.p if inner else front
+		var from_point = g.p
 		var d = from_point.distance_to(e.p)
 		# Prefer a visible breach, then cover the gate from the parapet.
 		var score = d if inner else limit_m+d
-		if d<limit_m and score<best and w.clear_line(from_point,e.p):
+		if d<limit_m and score<best and w.daily.shot(w,from_point,e.p):
 			target = e
 			best = score
 	w.routine(g,dt)
@@ -378,7 +379,7 @@ func watch(w,g,dt):
 		g.fire = (.94-.04*w.rank_of(g.life.shots))*w.instincts.cadence(g.bio)
 		g.ammo -= 1
 		w.blast(g.body,target.p,true,true)
-		w.skills.award(w,0,1,g)
+		w.skills.shot(w,g.p.distance_to(target.p),"Rifle",g)
 		target.hp -= w.instincts.shot(w,1,g.p.distance_to(target.p),g)
 		if target.hp<=0:
 			w.collapse(target.body,dir)

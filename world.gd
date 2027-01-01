@@ -96,15 +96,22 @@ var crossings
 var ops
 var bonds
 var outbreak
+var daily=preload("res://daily.gd").new()
+var field=preload("res://site_search72.gd").new()
+var traverse=preload("res://traverse74.gd").new()
+var facilities=preload("res://facilities73.gd").new()
+var patrol=preload("res://patrol.gd").new()
 
-func spawn(p,kind=-1,mutation=-1):
+func spawn(p,kind=-1,mutation=-1,raider=false):
+	if enemies.size()>=(128 if raider or not game_ready else 112): return
 	p = free_place(p)
-	if p==null: return
+	if p==null or (game_ready and not raider and daily.buffer(self,p)): return
 	enemies.append({"body":actor(p,false),"p":p,"hp":2,"delay":0.0,"target":p})
 	if mutation<0: mutation=outbreak.roll(self,p)
 	if kind<0: kind=0 if defense.day<=2 else randi_range(0,2)
 	infected.assign(enemies.back(),kind)
 	outbreak.assign(self,enemies.back(),mutation)
+	enemies.back().hp+=mini(5,int((defense.day-1)/3))
 
 var transfer
 var journey
@@ -205,7 +212,12 @@ func _ready():
 	elif not resume.is_empty(): journey.menu(self,resume)
 	else: prepare_world([])
 
+var coastlands=preload("res://coastlands.gd").new()
+var outskirts=preload("res://outskirts.gd").new()
+
 func prepare_world(resume):
+	coastlands.enabled=resume.is_empty() or (resume[24].size()>23 and resume[24][23].get("coast64",{}).get("enabled",false))
+	outskirts.expanded=resume.is_empty() or (resume[24].size()>23 and resume[24][23].get("district63",{}).get("expanded",false))
 	city.regional = resume.is_empty() or (resume[24].size()>=24 and resume[24][23].get("regional",false)==true)
 	legacy_cast = not resume.is_empty() and (resume[24].size()<24 or resume[24][23].get("legacy_cast",true))
 	if not resume.is_empty():
@@ -220,6 +232,8 @@ func prepare_world(resume):
 	else:
 		# Save the actual layout, including older islands with the original spacing.
 		SITES = resume[22].keys()
+	if SITES.size()==6: SITES.append_array(NEW_BASES)
+	if resume.is_empty(): SITES.append_array(facilities.SITES)
 	profile_rng=roll_profiles()
 	journey.prepare(self)
 	if resume.is_empty():
@@ -339,8 +353,12 @@ func finish_map():
 	landscape()
 	stock.ration(self)
 	stock.distribute(self)
+	coastlands.provision(self)
 	journal.bind(self)
 	crossings.build(self)
+	stock.loose_supplies(self)
+	daily.snapshot(self)
+	streets.flush(self)
 	roll_locations(profile_rng)
 
 func begin_world(resume):
@@ -352,10 +370,11 @@ func begin_world(resume):
 	RESCUE = origins[4]
 	hero = actor(player,true,0)
 	setup_supplies()
+	outskirts.newcomers(self)
 	fleet.setup(self,resume[17][9] if not resume.is_empty() and resume[17].size()>9 else [])
 	mark_medic()
 	setup_district()
-	for p in [Vector2(-11,2),Vector2(11,5),Vector2(2,-9),Vector2(-5,11),Vector2(0,0),Vector2(7,-11)]:
+	for p in [Vector2(-11,2),Vector2(11,5)]:
 		spawn(p)
 	setup_weather()
 	if resume.is_empty():
@@ -364,7 +383,7 @@ func begin_world(resume):
 				e.body.queue_free()
 				enemies.erase(e)
 		if start_region<6:
-			for i in 6: spawn_local()
+			for i in 2: spawn_local()
 		notice = people[0].name+"  •  "+HERO_TALENTS[people[0].perk][0]
 		notice_time = 4
 	else:
@@ -374,6 +393,7 @@ func begin_world(resume):
 	var expansion = resume[24][23] if not resume.is_empty() and resume[24].size()>23 else {}
 	ops.restore(self,expansion.get("ops",[]))
 	if expansion.has("social"): bonds.data=expansion.social.duplicate(true)
+	outbreak.roaming.restore(self,expansion.get("groups66",[]))
 	outbreak.elapsed=expansion.get("elapsed48",0.)
 	outbreak.countdown=expansion.get("wave48",105.)
 	personal.restore(expansion)
@@ -387,7 +407,13 @@ func begin_world(resume):
 	homestead.surveyed = expansion.get("surveyed",[]).filter(func(pt):return forts.has(pt))
 	if camp!=HOME and camp not in homestead.surveyed: homestead.surveyed.append(camp)
 	tenure.setup(self,expansion.get("tenure",[]))
-	supply.automatic = expansion.get("auto_ammo",false)
+	coastlands.found=expansion.get("coast64",{}).get("found",[])
+	if city.target in city.avenues.camps: city.target=null
+	supply.automatic = expansion.get("auto_ammo",true) if expansion.has("orders53") else true
+	patrol.stance=expansion.get("orders53",1)
+	patrol.car_away=guards.any(func(g):return g.life.has("trip") and g.life.trip.car)
+	truck.visible=not patrol.car_away
+	daily.home_addons=expansion.get("yards53",{})
 	command.restore(self,expansion.get("batches",{}))
 	frontier.restore(self,expansion)
 	tracks.restore(expansion.get("paths",null))
@@ -395,6 +421,13 @@ func begin_world(resume):
 	defense.restore(self,expansion.get("defenses",[]))
 	for pt in frontier.panels: frontier.reinforce(self,pt)
 	distress.restore(self,expansion.get("distress",[]))
+	for i in expansion.get("climbs53",{}):
+		if i<enemies.size() and enemies[i] in defense.horde: enemies[i].cross=expansion.climbs53[i]
+	daily.refresh(self)
+	outskirts.populate(self,expansion.get("district63",{}))
+	daily.decorate(self)
+	relay_online=true
+	boxes.clear()
 	reseat()
 	setup_effects()
 	mixer.setup(self)
@@ -549,9 +582,13 @@ func vehicle_gap(p,center,yaw):
 	return ((p-center).rotated(yaw).abs()-TRUCK_HALF).max(Vector2.ZERO).length()
 
 func drive_step(axis,dt):
-	if fleet.hp<=0:
+	if fleet.hp<=0 or ops.car[0]<=0.:
+		if ops.car[0]<=0.:
+			notice="น้ำมันหมด • เติมน้ำมันในเมนูรถ"
+			notice_time=1.
 		velocity = Vector2.ZERO
 		return
+	var engine=.45+.005*fleet.motor.state(ops.car)[6]
 	var starting_point = player
 	var yaw = truck.rotation.y
 	# Integrate acceleration at the same small intervals used by vehicle sweeps.
@@ -561,20 +598,20 @@ func drive_step(axis,dt):
 		ram_cooldown = maxf(0.,ram_cooldown-tick)
 		var throttle=frontier.pedal if frontier.pedal else -axis.y if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_S) else 0.
 		var speed=velocity.dot(Vector2.UP.rotated(-yaw))
-		var target_speed=throttle*fleet.SPEED[fleet.kind]*(.48 if ops.car[1] else 1.)*(.18 if ops.car[0]<=0. else 1.)*(.34 if throttle<0 else 1.)
+		var target_speed=engine*throttle*fleet.SPEED[fleet.kind]*(.48 if ops.car[1] else 1.)*(.34 if throttle<0 else 1.)
 		var accel=27. if speed*throttle<0 else 5.8 if throttle==0 else fleet.ACCEL[fleet.kind]*(1.+.1*people[0].get("driver",0))*(.53 if throttle<0 else 1.)
 		speed=move_toward(speed,target_speed,accel*tick)
 		if absf(speed)<.001:
 			velocity=Vector2.ZERO
 			continue
-		var angle=yaw-axis.x*tick*2.32*clampf(speed/3.,-1.,1.)
+		var angle=yaw-axis.x*tick*fleet.TURN[fleet.kind]*clampf(speed/3.,-1.,1.)
 		if truck_clear(player,angle): yaw=angle
 		velocity=Vector2.UP.rotated(-yaw)*speed
 		var target = player+velocity*tick
 		if not truck_clear(target,yaw,true,false):
 			if velocity.length()>4.5:
 				if velocity.length()>9.5: ops.car[1]=true
-				fleet.damage(self,roundi(velocity.length()*1.25))
+				fleet.damage(self,roundi(velocity.length()*1.25),"impact")
 				mixer.play(self,"slam",player,-3.,6.,.57)
 			velocity = Vector2.ZERO
 			break
@@ -585,7 +622,7 @@ func drive_step(axis,dt):
 		car_pos = player
 		truck.rotation.y = yaw
 	truck.rotation.y = yaw
-	ops.car[0]=maxf(0.,ops.car[0]-player.distance_to(starting_point)*.068)
+	ops.car[0]=maxf(0.,ops.car[0]-player.distance_to(starting_point)*fleet.FUEL[fleet.kind])
 	fleet.turn_wheels(self,(player-starting_point).dot(Vector2.UP.rotated(-yaw)))
 
 func bump(at,yaw):
@@ -598,7 +635,7 @@ func bump(at,yaw):
 		var damage = clampi(floori(speed/2.6),1,4)
 		distress.hit(e)
 		e.hp -= damage
-		fleet.damage(self,damage)
+		fleet.damage(self,damage,"impact")
 		kick = minf(.22,.018*speed)
 		if ram_cooldown<=0:
 			sounds[3].pitch_scale = .68+speed*.035
@@ -757,13 +794,18 @@ func _input(e):
 			get_tree().reload_current_scene()
 		return
 	if team_input(e): return
+	if patrol.controls(self,e): return
 	if managing:
 		fort_input(e)
 		return
 	if opened!=null or pack:
 		bag_input(e)
 		return
-	if not openings.vault.is_empty(): return
+	if not openings.vault.is_empty() or traverse.burst>0.: return
+	if not traverse.route.is_empty():
+		if (e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_E) or ((e is InputEventScreenTouch or e is InputEventMouseButton) and e.pressed and action_button().has_point(e.position)): traverse.route.clear()
+		return
+	if not map_open and traverse.handle(self,e): return
 	if not map_open and activities.handle(self,e): return
 	if not map_open and frontier.input(self,e): return
 	if not map_open and scavenging.handle(self,e): return
@@ -808,6 +850,12 @@ func _notification(what):
 			waiting = false
 			hud.queue_redraw()
 		elif tenure.panel!=null: tenure.close(self)
+		elif team_open: hub.back(self)
+		elif map_open: toggle_map()
+		elif pack or opened!=null: bag_action(7)
+		elif managing:
+			managing=false
+			hud.queue_redraw()
 		elif hero!=null: pause_game()
 		elif journey.confirm:
 			journey.confirm = false
@@ -876,16 +924,12 @@ func fire(direction):
 			continue
 		if direction!=Vector2.ZERO and (direction.dot(delta_p)<0 or abs(direction.cross(delta_p))>(1.35 if selected=="Shotgun" else .61)):
 			continue
-		var visible = true
-		for i in range(1,ceil(length_p*6)):
-			if not clear_at(player.lerp(enemy.p,i/(length_p*6))) or inside_car(player.lerp(enemy.p,i/(length_p*6)),.01):
-				visible = false
-				break
+		var visible=daily.shot(self,player,enemy.p)
 		if visible:
 			victim = enemy
 			distance = length_p
 	if victim:
-		skills.award(self,0,1)
+		skills.shot(self,distance,selected)
 		direction = player.direction_to(victim.p)
 		victim.stagger = .13+.06*skills.effect(0,2)
 		skills.follow_through(self,null,victim,player,true)
@@ -950,12 +994,26 @@ func _process(dt):
 
 func _physics_process(dt):
 	if not game_ready: return
+	field.close_trunk(self,dt)
 	if waiting or journey.choosing or journey.talking!=null: return
 	if tenure.panel!=null or team_open or managing or pack or map_open or opened!=null: return
 	if result!="":
 		return
+	if not fleet.cabin.approach.is_empty():
+		fleet.cabin.walk_in(self,dt)
+		follow()
+		hud.queue_redraw()
+		return
+	if fleet.cabin.remaining>0:
+		fleet.cabin.tick(self,dt)
+		follow()
+		hud.queue_redraw()
+		return
 	frontier.push_delay=maxf(0.,frontier.push_delay-dt)
-	var climbing = not openings.vault.is_empty() or frontier.climb>=0
+	traverse.rest=maxf(0.,traverse.rest-dt)
+	var on_steps=not traverse.route.is_empty()
+	var leaping=traverse.burst>0.
+	var climbing = not openings.vault.is_empty() or frontier.climb>=0 or on_steps or leaping
 	openings.tick(self,dt)
 	update_fx(dt)
 	mixer.tick(self,dt)
@@ -987,15 +1045,19 @@ func _physics_process(dt):
 		else:
 			advance_search(dt)
 			if opened!=null: return
-	if not climbing:
+	if on_steps: traverse.advance(self,dt)
+	elif leaping: traverse.move(self,dt)
+	elif not climbing:
 		travel(walk.limit_length(),dt)
 		hero.position = pos(player,hero.position.y if not driving else 0.)
+	fleet.cabin.tick(self,dt)
 	tracks.record(self)
 	motion.soil(hero,hp,skills.max_hp(self))
 	recovery_team.hero_tick(self,dt,walk.length()>.05)
 	follow()
 	var right = stick(false)
-	if swing_time>0:
+	if climbing: pass
+	elif swing_time>0:
 		hero.rotation.y = atan2(-swing_dir.x,-swing_dir.y)
 	elif not driving and (shooting or right.length()>.2 or (shoulder and (aim_time>0. or walk.length()<.1))):
 		var manual = aim_world(hud.get_local_mouse_position()-hud.size/2 if shooting else right)
@@ -1007,6 +1069,7 @@ func _physics_process(dt):
 	elif not climbing: animate_player(dt,walk.length())
 	crossings.tick(self)
 	ops.tick(self,dt)
+	facilities.update(self)
 	bonds.tick(self,dt)
 	outbreak.tick(self,dt,walk.length()<.1 and not climbing and not shooting)
 	aftermath.tick(self,dt)
@@ -1034,8 +1097,8 @@ func _physics_process(dt):
 					var axis = stick(false)
 					fire(aim_world(axis) if shoulder or axis.length()>.2 else Vector2.ZERO)
 					break
-	if wave<=0 and enemies.filter(func(e):return e.p.distance_squared_to(player)<2500.).size()<26:
-		wave = 2.7 if night() else 4.0
+	if wave<=0 and enemies.filter(func(e):return e.p.distance_squared_to(player)<2500.).size()<mini(28,4+2*(defense.day-1)):
+		wave = maxf(3.,12.-defense.day)*(.8 if night() else 1.)
 		spawn_local()
 	for e in enemies:
 		if e.get("ram_lock",0.)>0: e.ram_lock -= dt
@@ -1050,12 +1113,13 @@ func _physics_process(dt):
 			e.sleep_time = sense_dt
 			continue
 		e.sleep_time = 0.
+		if daily.attack(self,e,dt): continue
 		var contact = senses.perceive(self,e,sense_dt)
 		outbreak.react(self,e,contact,sense_dt)
 		mixer.enemy(self,e,sense_dt,contact!=null and contact[2])
 		if outbreak.vault(self,e,contact,dt): continue
 		if crossings.attack(self,e,dt): continue
-		if frontier.siege(self,e,dt): continue
+		if e in defense.horde and frontier.siege(self,e,dt): continue
 		if doors.attack(self,e,contact,dt): continue
 		if contact==null:
 			frontier.roam(self,e,sense_dt)
@@ -1082,7 +1146,7 @@ func _physics_process(dt):
 					mixer.play(self,"hurt",e.p,-4.,6.,.86)
 					if driving: fleet.damage(self,4)
 					else:
-						var injury=instincts.bite(self)+(6 if e.get("variant",0)==5 else 0)
+						var injury=instincts.bite(self)+mini(8,int((defense.day-1)/2))+(6 if e.get("variant",0)==5 else 0)
 						hp-=injury
 						recovery_team.wound(self,null,injury,e.get("strain",0))
 					grace = .75
@@ -1091,7 +1155,7 @@ func _physics_process(dt):
 						result = "SIGNAL LOST"
 				continue
 			if prey.hit<=0:
-				harm_survivor(prey,instincts.bite(self,prey)+(6 if e.get("variant",0)==5 else 0),e.get("strain",0))
+				harm_survivor(prey,instincts.bite(self,prey)+mini(8,int((defense.day-1)/2))+(6 if e.get("variant",0)==5 else 0),e.get("strain",0))
 
 	hud.queue_redraw()
 
@@ -1113,7 +1177,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.53.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.76.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1176,11 +1240,7 @@ func draw_hud():
 			var note="ส่งยาเข้าฐาน" if i==0 else "ส่งอะไหล่เข้าฐาน"
 			journey.chat.fit(self,hud.size*.5+Vector2(-225,-176),crossings.NAMES[i]+" • "+(note if i in crossings.claimed else "เคลียร์รัศมี 15 ม. แล้วเดินไปกลางสี่แยก"),480,17,mint)
 	if current_room==null and player.distance_to(HOME)<15 and not camera.is_position_behind(pos(HOME,1.9)): label_at(camera.unproject_position(pos(HOME,1.9))-Vector2(125,0),"สถานี • เปิดแผนที่แล้ว" if relay_online else "สถานี • ใส่แบตเตอรี่ 3 ก้อนเพื่อเปิดแผนที่",18,mint)
-	if relay_online and camp==HOME:
-		var nearest = closest_shelter()
-		for site in SITES:
-			if forts[site].slots==3 and (forts[nearest].slots!=3 or site.distance_to(player)<nearest.distance_to(player)): nearest=site
-		target = tenure.next_point(self,nearest)
+	if relay_online and camp==HOME: target=player
 	if boxes.has(target) and current_room!=boxes[target]: target = boxes[target]+Vector2(0,3.3)
 	var contact = radio_contact()
 	if contact!=null and city.target==null:
@@ -1197,7 +1257,7 @@ func draw_hud():
 			if not friend.in_car and (player.distance_to(friend.p)>7. or rescue.arrived(self,friend)): target = friend.p
 		elif room_at(player)==city.target: target = friend.p
 	if tenure.focus!=null and city.target==null: target = tenure.next_point(self,tenure.focus)
-	if distress.active(): target = distress.gate(self)
+	if distress.active() and townsfolk.groups[distress.faction].base in outskirts.discovered: target = distress.gate(self)
 	if city.upstairs(player):
 		var level = city.levels[current_room]
 		target = current_room+Vector2(1-level.x,level.z-2)
@@ -1212,7 +1272,10 @@ func draw_hud():
 	hud.draw_rect(Rect2(42,73,226,10),Color("354448"))
 	hud.draw_rect(Rect2(42,73,226.*maxf(0,hp)/skills.max_hp(self),10),mint if grace<.5 else Color.SALMON)
 	hud.draw_rect(Rect2(hud.size.x-302,22,278,64),ink)
-	label_at(Vector2(hud.size.x-289,61),"วันที่ %d  •  %s"%[defense.day,["ทั่วไป","เสี่ยง","เสี่ยงสูง"][outbreak.risk(self,player)]],20,tint)
+	label_at(Vector2(hud.size.x-289,48),"วันที่ %d  •  %s"%[defense.day,["ทั่วไป","เสี่ยง","เสี่ยงสูง"][outbreak.risk(self,player)]],19,tint)
+	var sky=climate.title+(" • กลางคืน" if night() else "")
+	if climate.storm>.35: sky+=" • เสียงเบาลง"
+	journey.chat.fit(self,Vector2(hud.size.x-289,74),sky,252,17,Color("b5dbea"))
 	for left in [true,false]:
 		if driving and not left: continue
 		var anchor = Vector2(146 if left else hud.size.x-146,hud.size.y-145)
@@ -1220,6 +1283,9 @@ func draw_hud():
 			if f.left==left:
 				anchor = f.start
 				break
+		if driving:
+			fleet.cabin.wheel(self,anchor)
+			continue
 		hud.draw_circle(anchor,83,Color("10212a55"))
 		hud.draw_arc(anchor,83,0,TAU,64,Color("ffffff99"),3,true)
 		hud.draw_circle(anchor+stick(left)*65,33,Color("ffffff45"))
@@ -1238,6 +1304,7 @@ func draw_hud():
 			townsfolk.warning(self)
 			tenure.hud(self)
 			mixer.draw_caption(self)
+			patrol.controls(self)
 	if result!="":
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),ink)
 		hud.draw_string(ui_font,center-Vector2(300,24),"ขาดการติดต่อ",HORIZONTAL_ALIGNMENT_CENTER,600,48,tint)
@@ -1267,8 +1334,13 @@ func nearby_action():
 	var p = nearest_loot()
 	if searching!=null: return "CANCEL SEARCH"
 	if tenure.burning!=null: return "หยุดทำลายรัง"
+	var flight=city.stairs(player)
+	if flight!=null: return "ไปชั้น %d ด้วยบันได"%(city.levels[flight.to].storey+1)
+	var step=traverse.label(self)
+	if step!="": return step
 	if tenure.near_nest(self)!=null: return "ทำลายรังเชื้อ • 2.4 วิ"
 	
+	if p!=null and caches[p].get("loose",false): return "หยิบ "+thai(caches[p].kind)
 	if p!=null: return ("OPEN " if caches[p].seen else "SEARCH ")+caches[p].kind
 
 	for site in forts:
@@ -1278,12 +1350,14 @@ func nearby_action():
 			return "CLAIM BASE"
 	if camp==HOME and not clinic and player.distance_to(camp)<2 and parts>=2:
 		return "BUILD CLINIC"
+	if field.trunk(self)!=-2: return "ค้นท้ายรถ"
 	if fleet.nearest(self)!=-2: return "DRIVE"
 	var people_here = near_people()
 	if not people_here.is_empty(): return "คุยกับ "+people_here[0].title
 	return ""
 
 func interact():
+	if fleet.cabin.remaining>0 or not fleet.cabin.approach.is_empty(): return
 	activities.stop(self)
 	if opened!=null or swing_time>0: return
 	aim_time = 0.0
@@ -1296,6 +1370,10 @@ func interact():
 	var flight = city.stairs(player)
 	if not driving and flight!=null:
 		city.climb(self,flight)
+		if city.room(player)==flight.to: defense.landing=flight.to
+		return
+	if traverse.label(self)!="":
+		traverse.start(self)
 		return
 	var nearby = nearest_loot()
 	if not driving and nearby!=null:
@@ -1312,7 +1390,9 @@ func interact():
 			hud.queue_redraw()
 		var action when action.begins_with("REPAIR GATE"):
 			repair(closest_shelter())
+		"ค้นท้ายรถ": field.open_trunk(self)
 		"DRIVE","EXIT TRUCK":
+			var prior=player
 			if driving:
 				var door = door_point(hero)
 				if door==null:
@@ -1324,14 +1404,18 @@ func interact():
 				var index = fleet.nearest(self)
 				if index==-2: return
 				fleet.swap(self,index)
+				if not fleet.cabin.approach_car(self): return
 				player = car_pos
 				if fleet.hp<=0:
 					notice = "รถเสีย • ใช้อะไหล่ซ่อมก่อน"
 					notice_time = 3.
 			velocity = Vector2.ZERO
 			driving = not driving
-			mixer.play(self,"slam",player,-7.,6.,.78)
 			sync_car()
+			fleet.cabin.start(self,prior if driving else player)
+			if driving and fleet.hp>0:
+				notice=fleet.TRAIT[fleet.kind]
+				notice_time=3.
 		var action when action.begins_with("คุยกับ "):
 			journey.open(self,near_people()[0])
 		"BUILD CLINIC":
@@ -1347,8 +1431,9 @@ func install_clinic():
 
 func use_kit():
 	if kits>0 and hp<recovery_team.cap(self):
-		hp = min(recovery_team.cap(self),hp+(64 if inherited(7) else 40))
+		hp = min(recovery_team.cap(self),hp+(64 if inherited(7) else 40)+(20 if fleet.kind==2 and not patrol.car_away and fleet.hp>0 and player.distance_to(car_pos)<3.6 else 0))
 		kits -= 1
+		if people[0].job==2: skills.work(self,0,1)
 
 func toggle_pack():
 	activities.stop(self)
@@ -1369,6 +1454,9 @@ func use_button():
 
 func action_button():
 	return Rect2(Vector2(hud.size.x/2-200,hud.size.y-112),Vector2(400,82))
+
+func inspection_button():
+	return Rect2(action_button().position+Vector2(212,0),Vector2(188,82))
 
 func handle_ui(e):
 	if extra_input(e): return true
@@ -1422,17 +1510,27 @@ func handle_ui(e):
 			use_kit()
 			hud.queue_redraw()
 			return true
+		if not pack and inspection_button().has_point(e.position) and nearby_action()=="DRIVE" and ops.local_car(self)!=-2:
+			team_open=true
+			ops.shown=true
+			ops.section=0
+			ops.reply=""
+			ops.yard=false
+			ops.choosing=false
+			shooting=false
+			fingers.clear()
+			hud.queue_redraw()
+			return true
 		if not pack and nearby_action()!="" and action_button().has_point(e.position):
 			interact()
 			return true
 	return pack
 
 func chip(rect,txt):
-	txt = thai(txt)
-	hud.draw_rect(rect,Color("101d22db"))
-	hud.draw_rect(rect,Color("e7c38066"),false,1.5)
-	hud.draw_rect(Rect2(rect.position,Vector2(4,rect.size.y)),Color("e7bd71"))
-	hud.draw_string(ui_font,rect.position+Vector2(0,rect.size.y/2+8),txt,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,21,Color("f2e3c7"))
+	txt=thai(txt)
+	if OS.has_feature("mobile") and txt.ends_with("]") and txt.contains(" ["):
+		txt=txt.left(txt.rfind(" [")).strip_edges()
+	UI.keycap(hud,ui_font,rect,txt)
 
 func draw_supplies():
 	var mint = Color("9affdf")
@@ -1444,13 +1542,18 @@ func draw_supplies():
 			chip(talk_button(),"คุยกับ "+nearby[0].title+"  [T]")
 	if not map_open and not scavenging.draw(self):
 		var action = nearby_action()
-		if action!="": chip(action_button(),"[E]  "+action)
+		if action=="DRIVE" and ops.local_car(self)!=-2:
+			chip(Rect2(action_button().position,Vector2(200,82)),"ขับรถ [E]")
+			chip(inspection_button(),"ตรวจรถ")
+		elif action!="": chip(action_button(),"[E]  "+action)
 	var hour = int(clock*MINUTES_PER_TICK/60.)
 	label_at(Vector2(510,65),"%02d:%02d   ตั้งค่า"%[hour,int(clock*MINUTES_PER_TICK)%60],21,Color.WHITE)
 	if not map_open and recovery_team.remaining(people[0])>0:
 		var b=people[0]
 		var hint="ไปที่ห้องพยาบาลแล้วกดรักษา" if recovery_team.has_ward(self) else "ยังไม่มีห้องพยาบาล • ใช้ชุดยาได้"
 		if activities.active==6: hint="รักษาอยู่"
+		elif recovery_team.needs_dose(b) and not recovery_team.medicine(self,true): hint="ต้องมียาก่อนรักษา"
+		elif recovery_team.has_ward(self) and not recovery_team.can_admit(self,null): hint="เตียงรักษาเต็ม"
 		elif camp==HOME and clinic: hint="ไปรักษาที่คลินิกสถานี"
 		if recovery_team.infected(b) and stock.counts.Cure>0: hint="มียาแก้เชื้อในกระเป๋า"
 		var left=recovery_team.remaining(b)/recovery_team.speed(self)
@@ -1468,7 +1571,7 @@ func draw_supplies():
 	
 	chip(torch_button(),"ไฟ "+("ปิด" if not lamp_on else "เปิด")+" [L]")
 	chip(pack_button(),"กระเป๋า [Tab]")
-	chip(team_button(),"ชุมชน [C]")
+	chip(team_button(),"SOS • ชุมชน" if patrol.emergency(self) else "ชุมชน [C]")
 
 const ARMORY = Vector2(-14,4)
 var unlocked = false
@@ -1527,18 +1630,18 @@ func setup_district():
 	lamp.omni_attenuation = .74
 	lamp.omni_range = 4.2
 	lamp.light_color = Color("ffe8bc")
-	for x in [-16,16]:
-		spawn(Vector2(x,0))
-		spawn(Vector2(x,-11))
+
 
 func checkpoint():
 	if not game_ready or journey.choosing or hero==null or result!="": return
 	var foes = []
+	var climbs={}
 	for e in enemies:
+		if e.has("cross"): climbs[foes.size()]=e.cross
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"portals":openings.changed.keys(),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"coast64":{"enabled":coastlands.enabled,"found":coastlands.found},"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"portals":openings.changed.keys().filter(func(pt):return openings.entries[pt].get("wood",1)>0),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"groups66":outbreak.roaming.save(self),"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
 	save_timer = 15.0
 	save_status = "SAVED" if store_run(state) else "SAVE FAILED"
 
@@ -1581,6 +1684,7 @@ func restore(state):
 		if state[24].size()<16 and caches[p].room in city.levels: continue
 		if legacy and caches[p].kind in ["PANTRY","ENDTABLE"]: continue
 		if caches[p].room in crossings.rooms and (state[24].size()<24 or not state[24][23].has("crossings")): continue
+		if caches[p].get("loose",false) and key not in state[13]: continue
 		if key not in state[13]:
 			open_drawer(p)
 			caches.erase(p)
@@ -1588,6 +1692,7 @@ func restore(state):
 			open_drawer(p)
 			caches[p].seen = true
 			caches[p].items = state[19][key]
+			caches[p].items.erase("Power cell")
 	for e in enemies: e.body.queue_free()
 	enemies.clear()
 	car_pos = state[17][2]
@@ -1621,9 +1726,6 @@ func restore(state):
 		view_mode = state[24][8]
 		zoom = clampf(state[24][20],.5,2.2) if state[24].size()>20 else [1.,.53,1.35][view_mode]
 		show_armor()
-		if state[24].size()>23:
-			for site in state[24][23].get("layouts",{}):
-				if site in forts: forts[site].layout=state[24][23].layouts[site].duplicate()
 		load_forts(state[22])
 		supply_time = state[23]
 		camp = state[20]
@@ -1652,7 +1754,7 @@ func restore(state):
 			g.ammo = entry[4]
 			g.visited = entry[5]
 			g.life = entry[6]
-			if g.life.job in [8,9] or g.life.job>=0 and camp!=HOME and (g.life.job>=6 or g.life.get("focus")!=pad_at(camp,g.life.job)):
+			if g.life.job in [0,2,8,9] or g.life.job>=0 and camp!=HOME and (g.life.job>=6 or g.life.get("focus")!=pad_at(camp,g.life.job)):
 				g.life.job=-1
 				g.life.time=0.
 			skills.seed_member(g)
@@ -1715,10 +1817,7 @@ func sync_car():
 		ready_time = 0.
 		motion.reset()
 	for g in guards:
-		if driving and g.order=="follow" and g.hp>0 and g.p.distance_to(car_pos)<6 and room_at(g.p)==null and can_board(g.p):
-			g.in_car = true
-			g.body.visible = false
-		elif not driving and g.in_car:
+		if not driving and g.in_car and not g.life.has("trip"):
 			var exit_point = door_point(g.body)
 			if exit_point==null: continue
 			g.in_car = false
@@ -1755,7 +1854,7 @@ func move_member(g,d):
 		g.steps = 0.
 		senses.noise(self,g.p,3.7*instincts.steps(g.bio))
 		mixer.step(self,g.p,-16.,.94)
-	if not g.has("faction"): skills.award(self,2,old.distance_to(g.p)*.056,g)
+	if not g.has("faction"): skills.on_foot(self,old.distance_to(g.p),false,g.order=="follow",g)
 
 func pause_yield(g,dt):
 	if g.get("sidestep",0.)<=0.: return false
@@ -1821,6 +1920,7 @@ func make_way(g,dt):
 
 func travel(axis,dt):
 	walking = axis
+	fleet.cabin.steering=axis.x if driving else 0.
 	senses.quiet = not driving and (Input.is_key_pressed(KEY_SHIFT) or (searching!=null and scavenging.mode==scavenging.QUIET) or frontier.stance==2)
 	if loading>0:
 		loading -= dt
@@ -1832,16 +1932,18 @@ func travel(axis,dt):
 	food = maxf(0,food-dt*.045)
 	if driving:
 		if axis.length()>.1 or frontier.pedal!=0 or not velocity.is_zero_approx():
+			var car_before=player
 			drive_step(axis,dt)
+			skills.travel_extra(self,0,player.distance_to(car_before))
 			senses.engine -= dt
 			if senses.engine<=0:
-				senses.noise(self,player,16.-people[0].get("driver",0)*2.)
+				senses.noise(self,player,climate.engine(self))
 				senses.engine = .42
 		car_pos = player
 		refresh_vehicle()
 		truck.position = pos(player)
 		for g in guards:
-			if g.in_car: g.p = player
+			if g.in_car and not g.life.has("trip"): g.p = player
 	else:
 		if axis.length()<=.1 and swing_time<=0:
 			energy = minf(skills.max_energy(self),energy+dt*(15 if player.distance_to(camp)<3 else 7)*(1.4 if talent(5) else 1.0)*(1.+.1*skills.effect(2,2))*(1.25 if instincts.temperament(people[0])==4 else 1.))
@@ -1849,6 +1951,8 @@ func travel(axis,dt):
 		if frontier.stance==0: speed=2.95
 		if senses.quiet: speed = 1.72
 		speed *= (1.+.02*skills.effect(2,0))*instincts.pace(people[0])
+		var strain=field.strain(self) if axis.length()>.1 else 0.
+		if not senses.quiet and frontier.stance!=0: speed*=1.-.32*strain
 		if swing_time>0: speed *= .40 if swing_key in ["Spade","Axe","Bat"] else .64
 		var before = player
 		player = move_actor(player,axis*dt*speed)
@@ -1861,9 +1965,9 @@ func travel(axis,dt):
 			if senses.steps>=.87:
 				senses.steps = 0.
 				senses.noise(self,player,(1.1 if senses.quiet else 2.7 if frontier.stance==0 else 5.8)*(1.-.12*people[0].get("stealth",0))*instincts.steps(people[0]))
-			skills.award(self,2,meters*.056)
+			skills.on_foot(self,meters,senses.quiet,frontier.stance==1 and not senses.quiet and speed>=4.)
 			if senses.quiet or frontier.stance==0: energy=minf(skills.max_energy(self),energy+dt*3.)
-			else: energy = maxf(0,energy-(.55 if inherited(3) else 1.)*(1.-.1*skills.effect(2,1))*dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2]))*instincts.stamina(people[0]))
+			else: energy = maxf(0,energy-(.55 if inherited(3) else 1.)*(1.-.1*skills.effect(2,1))*dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2]))*instincts.stamina(people[0])*(1.+strain*1.6))
 		stride(hero,dt,axis.length()*(.48 if swing_time>0 else 1.) if meters>.001 else 0.)
 
 func road_clear(point):
@@ -1947,12 +2051,13 @@ func draw_extras():
 			hud.draw_rect(Rect2(text_at.position+Vector2(14,45),Vector2(216*(1-clampf(cooldown/stats[2],0,1)),7)),mint)
 		else: chip(reload_rect(),"หมด • "+thai(backup()) if mag()+ammo()==0 else status)
 		if current_room==null:
-			if not camera.is_position_behind(pos(car_pos,2.13)): label_at(camera.unproject_position(pos(car_pos,2.13))-Vector2(36,0),fleet.NAMES[fleet.kind],19,mint)
+			if not patrol.car_away and not camera.is_position_behind(pos(car_pos,2.13)): label_at(camera.unproject_position(pos(car_pos,2.13))-Vector2(36,0),fleet.NAMES[fleet.kind],19,mint)
 			for c in fleet.parked:
 				if c.p.distance_squared_to(player)<620 and not camera.is_position_behind(pos(c.p,2.13)):
 					label_at(camera.unproject_position(pos(c.p,2.13))-Vector2(36,0),fleet.NAMES[c.kind],19,mint)
 	else:
 		label_at(hud.size/2+Vector2(-68,85),"%d กม./ชม."%roundi(velocity.length()*3.6),22,mint)
+		fleet.cabin.seating(self)
 	hud.draw_rect(Rect2(24,309,186,64),ink)
 	label_at(Vector2(34,334),"อาหาร     %d"%food,19,mint if food>25 else Color.SALMON)
 	label_at(Vector2(34,359),"กำลัง  %d"%energy,19,mint if energy>10 else Color.SALMON)
@@ -2122,6 +2227,7 @@ func storefront(x,z):
 	add_child(roof)
 	roof.position = origin
 	roofs[site] = roof
+	roof.scale.y=1.36
 	botany.verge(self,site,roof)
 	var paint = ["a95339","657864","c19766","597579","aa875e"][int(abs(x+z))%5]
 	var trim = "973b2a" if x*z>0 else "2a625e"
@@ -2134,8 +2240,8 @@ func storefront(x,z):
 				grid.set_point_solid(Vector2i(x+i,z+j))
 	for i in range(14):
 		prop(origin+Vector3(0,.027,-2.6+i*.4),Vector3(5.66,.05,.394),["845e42","966d4d","a47c57"][i%3] if residential(site) else "706e61")
-	prop(origin+Vector3(0,1.25,-3),Vector3(6.34,2.5,.42),paint)
-	prop(origin+Vector3(-3,1.25,0),Vector3(.42,2.5,6.14),paint)
+	prop(origin+Vector3(0,1.7,-3),Vector3(6.34,3.4,.42),paint)
+	prop(origin+Vector3(-3,1.7,0),Vector3(.42,3.4,6.14),paint)
 	prop(origin+Vector3(3,.24,0),Vector3(.42,.48,6.14),paint)
 	block(roof,Vector3(3,1.48,0),Vector3(.42,2.02,6.14),paint)
 	for side in [-1,1]:
@@ -2195,11 +2301,20 @@ func storefront(x,z):
 		homes.build(self,site)
 	else:
 		var style = posmod(int(x-z)+run_seed,3)
-		furnish(site,Vector2(-2,-1 if style==0 else -2),"MEDICINE")
-		furnish(site,Vector2(0,-2),"POWER BANK" if site in CELL_ROOMS else "DRAWERS")
-		furnish(site,Vector2(2,-2),"GUN LOCKER" if site==Vector2(-16,6) else "TOOLBOX")
-		furnish(site,Vector2(-2,2 if style else 1),"AMMO")
-		furnish(site,Vector2(2,1 if site==Vector2(16,6) or style==0 else 2),"AMMO")
+		var supply_type="TOOLS"
+		if district==1 or site==Vector2(16,6): supply_type="CLINIC"
+		elif district==4 or district in [0,3] and district_sites[district].find(site)==(3 if district==0 else 1): supply_type="GROCERY"
+		elif site==Vector2(-16,6): supply_type="SECURITY"
+		var fixtures={
+			"CLINIC":["MEDICINE","DRAWERS","MEDICINE","VANITY","MEDICINE"],
+			"GROCERY":["FRIDGE","DRAWERS","PANTRY","PANTRY","FRIDGE"],
+			"TOOLS":["TOOLBOX","DRAWERS","TOOLBOX","TOOLBOX","DRAWERS"],
+			"SECURITY":["MEDICINE","DRAWERS","GUN LOCKER","AMMO","AMMO"]}[supply_type]
+		furnish(site,Vector2(-2,-1 if style==0 else -2),fixtures[0])
+		furnish(site,Vector2(0,-2),"POWER BANK" if site in CELL_ROOMS else fixtures[1])
+		furnish(site,Vector2(2,-2),fixtures[2])
+		furnish(site,Vector2(-2,2 if style else 1),fixtures[3])
+		furnish(site,Vector2(2,1 if site==Vector2(16,6) or style==0 else 2),fixtures[4])
 		city.desk(self,site+Vector2(1 if style==1 else -1,1 if style==0 else 0),style!=2)
 		for j in 3:
 			prop(pos(site+Vector2(-1.91,0),.26+j*.44),Vector3(.77,.063,.61),"77533b")
@@ -2211,26 +2326,33 @@ var homes
 func furnish(site,offset,kind):
 	var p = site+offset
 	grid.set_point_solid(Vector2i(p))
-	var tall = kind in ["FRIDGE","GUN LOCKER","MEDICINE"]
+	var tall = kind in ["FRIDGE","GUN LOCKER","MEDICINE","ตู้เสื้อผ้า"]
 	var h = 1.68 if tall else .49 if kind in ["NIGHTSTAND","ENDTABLE"] else .80 if kind=="VANITY" else .86
-	var frame = "d2cdb6" if kind in ["FRIDGE","MEDICINE"] else "845337" if kind in ["DRAWERS","NIGHTSTAND","ENDTABLE","PANTRY"] else "69837b" if kind=="VANITY" else "394949"
+	var frame = "845337" if kind=="ตู้เสื้อผ้า" else "d2cdb6" if kind in ["FRIDGE","MEDICINE"] else "845337" if kind in ["DRAWERS","NIGHTSTAND","ENDTABLE","PANTRY"] else "69837b" if kind=="VANITY" else "394949"
 	var base = pos(p,.06)
 	var small = kind in ["NIGHTSTAND","ENDTABLE","DRAWERS"]
 	var bottom = .17 if small else .035
+	if small: rig.low[Vector2i(p)]=1.22
 	prop(base+Vector3(0,(h+bottom)/2,0),Vector3(.89,h-bottom,.784),frame)
 	prop(base+Vector3(0,h+.02,0),Vector3(.965,.065,.848),"a98258" if small else "d8d6bb" if kind=="FRIDGE" else "65675b")
 	var unit = Node3D.new()
 	add_child(unit)
 	unit.position = base
-	if kind in ["FRIDGE","PANTRY","VANITY"]: unit.rotation.y = -signf(offset.x)*PI*.5
+	if site in city.landmarks or kind in ["FRIDGE","PANTRY","VANITY"]: unit.rotation.y = -signf(offset.x)*PI*.5
 	elif residential(site) and offset.y>0: unit.rotation.y = PI
 	homes.detailing(self,unit,kind,h,frame)
 	var face = block(unit,Vector3(0,(h+bottom)*.5,.415),Vector3(.86,h-bottom-.053,.062),frame)
-	var count = 3 if kind=="DRAWERS" else 0 if kind=="FRIDGE" else 1
+	var count = 3 if kind=="DRAWERS" else 0 if kind in ["FRIDGE","ตู้เสื้อผ้า"] else 1
 	for i in count:
 		var y = (i+.5)*h/count-h*.5
 		block(face,Vector3(0,y,.05),Vector3(.39,.045,.079),"2a3233")
 		block(face,Vector3(0,y-h/count*.44,.04),Vector3(.86,.022,.018),"393531")
+	if kind=="ตู้เสื้อผ้า":
+		block(face,Vector3(0,0,.039),Vector3(.023,1.55,.02),"372b24")
+		for side in [-1,1]:
+			block(face,Vector3(side*.19,.24,.042),Vector3(.32,.81,.018),"ae784d")
+			block(face,Vector3(side*.058,-.14,.08),Vector3(.032,.18,.05),"dfbc74")
+			block(unit,Vector3(side*.22,.85,0),Vector3(.32,1.41,.29),"536676" if side==1 else "a89a72")
 	if kind=="MEDICINE":
 		block(face,Vector3(0,.4,.06),Vector3(.36,.098,.031),"ae3b2e")
 		block(face,Vector3(0,.4,.06),Vector3(.098,.36,.031),"ae3b2e")
@@ -2242,14 +2364,13 @@ func furnish(site,offset,kind):
 	cache_rooms[site].append(p)
 	caches[p] = {"kind":kind,"room":site,"face":face,"height":h,"seen":false,"items":contents(kind)}
 	if kind=="AMMO": caches[p].items["Helmet"] = 1
-	if district_ids.has(site) and offset==Vector2(0,-2):
+	if district_ids.has(site) and offset==Vector2(0,-2) and kind=="DRAWERS":
 		var bonus = ["Bat","Medkit","Parts","Food","Food","Crowbar"][district_ids[site]]
 		caches[p].items[bonus] = caches[p].items.get(bonus,0)+[1,2,3,2,4,1][district_ids[site]]
 	if kind=="TOOLBOX":
-		caches[p].items["Vest"] = 1
 		caches[p].items["Axe" if site.x>0 else "Crowbar"] = 1
 	if kind=="NIGHTSTAND":
-		caches[p].items["Knife" if site.x>0 else "Bat"] = 1
+		caches[p].items["Alarm" if site.x>0 else "Bandage"] = 1
 	if kind=="AMMO" and offset.x>0 and site.x>0: caches[p].items["Pistol"] = 1
 	stock.fill(self,site,p,kind)
 
@@ -2261,12 +2382,14 @@ func marker_visible(p):
 func nearest_loot():
 	var here = room_at(player)
 	var found = null
-	var distance = 1.62
+	var distance = 1.83
 	if here==null: return null
 	for p in cache_rooms.get(here,[]):
-		if not caches.has(p) or player.distance_to(p)>=distance or (caches[p].seen and caches[p].items.is_empty()): continue
+		if not caches.has(p) or (caches[p].seen and caches[p].items.is_empty()): continue
+		if player.distance_to(p)>=distance and not (caches[p].get("loose",false) and player.distance_to(p)<=1.48): continue
 		if here in city.levels and not clear_line(player,p.move_toward(player,.6)): continue
 		if homes.unobstructed(here,player,p):
+			if caches[p].get("loose",false) and player.distance_to(p)<=1.48: return p
 			found = p
 			distance = player.distance_to(p)
 	return found
@@ -2289,9 +2412,12 @@ func add_guard(point,title,existing=null):
 
 func defend(dt):
 	homestead.tick(self,dt)
-	if not driving and guards.any(func(g):return g.in_car): sync_car()
+	if not driving and guards.any(func(g):return g.in_car and not g.life.has("trip")): sync_car()
 	for g in guards:
 		if g.order=="retired": continue
+		if g.life.has("trip"):
+			patrol.tick(self,g,dt)
+			continue
 		if recovery_team.coma(g):
 			recovery_team.critical(self,g,dt)
 			continue
@@ -2335,6 +2461,7 @@ func defend(dt):
 			g.goal = null
 			if not g.joined: g.ammo = 12
 
+		supply.prepare(self,g,dt)
 		var mobilized = homestead.called(self,g)
 		if mobilized and g.life.job>=0 and not g.get("tower",false): end_shift(g)
 		if not mobilized and recovery_team.resting(g) and recovery_team.has_ward(self) and not homestead.alarm and not danger(g.p):
@@ -2344,9 +2471,14 @@ func defend(dt):
 		if g.joined and g.ammo==0 and supply.automatic and supply.on_site(self,g):
 			if supply.issue(self,g)>0: g.fire=maxf(g.fire,.85)
 		var foe = null
-		var reach = (9.6 if g.bio.perk==4 else 6.8)+.75*skills.effect(0,0,g)
+		var reach = 9.6 if g.bio.perk==4 else 6.8
 		if mobilized and g.ammo>0: reach = 14.+.4*rank_of(g.life.shots)
+		if mobilized and 2 in daily.addons(self): reach+=4.
+		if patrol.following(g) and patrol.stance==0: reach=14.
+		reach+=.75*skills.effect(0,0,g)
 		foe=instincts.target(self,g,mobilized,reach)
+		if patrol.move_first(self,g,dt,foe): continue
+		if patrol.following(g) and patrol.stance==1 and foe!=null and foe.p.distance_to(player)>6. and foe.p.distance_to(g.p)>3.: foe=null
 		if foe!=null: reach=g.p.distance_to(foe.p)
 		if foe==null and not mobilized and (make_way(g,dt) or pause_yield(g,dt)): continue
 		if foe==null and mobilized and homestead.respond(self,g,dt): continue
@@ -2365,7 +2497,7 @@ func defend(dt):
 			g.body.rotation.y = atan2(g.p.x-foe.p.x,g.p.y-foe.p.y)
 			if g.fire<=0:
 				g.fire = .85*(1.-.05*rank_of(g.life.fight))
-				skills.award(self,3,1,g)
+				skills.award(self,3,1,g,1 if mobilized else 3)
 				g.punch = .22
 				skills.follow_through(self,g,foe,g.p,false)
 				distress.hit(foe)
@@ -2381,14 +2513,14 @@ func defend(dt):
 			continue
 		if foe!=null and g.ammo==0:
 			g.task = "กระสุนหมด • สู้ประชิด"
-			if not mobilized and reach>2.3 and instincts.seek_bullets(self,g,dt): continue
-			if not mobilized and (g.hp<35 or (reach<3. and instincts.outnumbered(self,g))):
+			if not mobilized and not patrol.following(g) and reach>2.3 and instincts.seek_bullets(self,g,dt): continue
+			if not mobilized and not patrol.following(g) and (g.hp<35 or (reach<3. and instincts.outnumbered(self,g))):
 				if instincts.retreat(self,g,foe.p,dt): continue
 			go_to(g,foe.p,dt,3.8,.91)
 			continue
 		if foe!=null and (reach<instincts.resolve(g.bio) or (g.hp<40 and reach<5.) or (reach<3.6 and instincts.outnumbered(self,g))):
 			instincts.retreat(self,g,foe.p,dt)
-			if not clear_line(g.p,foe.p): continue
+			if not daily.shot(self,g.p,foe.p): continue
 		if foe!=null and g.ammo>0:
 			g.task = "DEFEND" if reach>2.15 and g.hp>=40 else "RETREAT"
 			var aim = g.p.direction_to(foe.p)
@@ -2396,7 +2528,7 @@ func defend(dt):
 			if g.fire<=0:
 				g.fire = (.84 if g.bio.job!=2 else 1.25)*(1.0-.05*rank_of(g.life.shots))*(.72 if g.bio.perk==0 else 1.0)
 				g.fire *= (1.-.04*skills.effect(0,1,g))*instincts.cadence(g.bio)
-				skills.award(self,0,1,g)
+				skills.shot(self,reach,"Rifle",g)
 				g.beam = .115
 				g.aim = foe.p
 				g.ammo -= 1
@@ -2482,6 +2614,7 @@ func contents(kind):
 		"AMMO": return {"Pistol rounds":12,"Rifle rounds":8}
 		"GUN LOCKER": return {"Rifle":1,"Rifle rounds":12}
 		"TOOLBOX": return {"Parts":2}
+		"NIGHTSTAND","DRAWERS": return {}
 	return {"Parts":1}
 
 func loot_save():
@@ -2491,6 +2624,14 @@ func loot_save():
 	return saved
 
 func begin_search(p,mode=0):
+	if caches[p].get("loose",false):
+		if caches[p].seen or nearest_loot()!=p: return
+		opened=p
+		caches[p].seen=true
+		caches[p].face.hide()
+		take(-1)
+		if auto_save: checkpoint()
+		return
 	scavenging.begin(self,p,mode)
 
 func advance_search(dt):
@@ -2503,7 +2644,7 @@ func advance_search(dt):
 	opened = searching
 	searching = null
 	if not caches[opened].seen:
-		skills.award(self,1,1)
+		skills.award(self,1,1,null,skills.search_style(caches[opened].items))
 		skills.scavenge(caches[opened].items)
 		if not caches[opened].items.is_empty(): tenure.earn(10)
 		open_drawer(opened)
@@ -2560,6 +2701,7 @@ var blocked_paths = {}
 var last_pose = Vector3.INF
 
 func car_distance(p):
+	if patrol.car_away: return INF
 	return vehicle_gap(p,car_pos,truck.rotation.y)
 
 func inside_car(p,padding=RADIUS):
@@ -2581,7 +2723,7 @@ var parking_cells = []
 
 func refresh_vehicle():
 	var pose = Vector3(car_pos.x,car_pos.y,truck.rotation.y)
-	if last_pose==pose and parked_stamp==truck.get_instance_id(): return
+	if last_pose==pose and not patrol.car_away and not occupied.is_empty() and parked_stamp==truck.get_instance_id(): return
 	last_pose = pose
 	blocked_paths.clear()
 	if nav.region.size==Vector2i.ZERO:
@@ -2596,7 +2738,7 @@ func refresh_vehicle():
 		if not grid.is_point_solid(cell) and not terrain.blocked.has(cell) and not homes.blocked.has(cell):
 			nav.set_point_solid(cell,false)
 	occupied.clear()
-	var centers = [car_pos]
+	var centers = [] if patrol.car_away else [car_pos]
 	if parked_stamp!=truck.get_instance_id() or parking_cells.is_empty():
 		parked_stamp = truck.get_instance_id()
 		for cell in parking_cells:
@@ -2667,7 +2809,9 @@ func next_step(p,goal):
 func survive(g,dt):
 	var refuge = g.home if not g.joined else camp if camp!=HOME else g.watch
 
-	if g.stock>=2 or (not g.joined and g.ammo<=3) or g.hp<=55:
+	if g.joined and g.order=="scout":
+		g.life.scout_minutes=g.life.get("scout_minutes",0.)+dt*GAME_MINUTES_PER_SECOND
+	if g.stock>=(5 if g.joined else 2) or (g.order=="scout" and g.life.get("scout_minutes",0.)>=360.) or (not g.joined and g.ammo<=3) or g.hp<=55:
 		g.goal = refuge
 		g.task = "RETURN"
 	if g.goal==null:
@@ -2699,24 +2843,29 @@ func survive(g,dt):
 			if not g.joined: g.hp = minf(skills.max_hp(self,g),g.hp+dt*.6)
 			if not g.joined: g.ammo = 12
 			if g.joined and g.stock>0:
-				meals += 1
-				parts += maxi(0,g.stock-1)+g.stock*skills.supplies(1,g)
-				meals += g.stock*skills.supplies(2,g)
-				kits += g.stock*skills.supplies(3,g)
-				skills.award(self,4,g.stock,g)
+				supply.store(self,"Food",1+g.stock*skills.supplies(2,g))
+				supply.store(self,"Parts",maxi(0,g.stock-1)+g.stock*skills.supplies(1,g))
+				supply.store(self,"Medkit",1+g.stock*skills.supplies(3,g))
+				supply.store(self,"Rifle rounds",4*g.stock)
+				if g.bio.job==9: skills.award(self,4,g.stock,g)
 				bonds.delivered(self,g)
 				notice = g.title+" ส่งเสบียงแล้ว"
 				notice_time = 2.5
 			g.stock = 0
-			if g.hp<skills.max_hp(self,g)-1: return
+			g.life.scout_minutes=0.
+			if g.joined and camp!=HOME and g.hp<skills.max_hp(self,g)-1:
+				g.order="base"
+				g.goal=camp
+				return
+			if not g.joined and g.hp<skills.max_hp(self,g)-1: return
 		else:
 			g.task = "SEARCH"
 			g.body.rotation.y = PI/2
 			bend_arm(g.body,1,Vector3(.298,1.085,-.247),Vector3(.135,1.137,-.53+.127*sin(g.wait*7)))
 		g.wait += dt
-		if g.wait>=2.4*(.78 if g.joined and bonds.role(g.bio)==1 else 1.)*(1.-.06*rank_of(g.life.sense))*(1.-.04*skills.effect(1,0,g)):
+		if g.wait>=(48. if g.joined and g.goal!=refuge else 2.4)*(.78 if g.joined and bonds.role(g.bio)==1 else 1.)*(1.-.06*rank_of(g.life.sense))*(1.-.04*skills.effect(1,0,g)):
 			if g.goal!=refuge:
-				skills.award(self,1,1,g)
+				skills.award(self,1,1,g,2)
 				g.stock += 1
 				g.visited.append(g.goal)
 			g.goal = null
@@ -2870,27 +3019,32 @@ func draw_shots():
 					var mark = Vector2.ONE.rotated(i*PI/2)
 					hud.draw_line(end+mark*4,end+mark*9,Color("fff1d3"),2,true)
 
+const NEW_BASES=[Vector2(-125,115),Vector2(116,-112)]
 const TOWNS = [Vector2(-88,-70),Vector2(32,-116),Vector2(105,-38),Vector2(83,81),Vector2(-41,111),Vector2(-119,28)]
-const NAMES = ["ซีดาร์","เฮเวน","ไอรอนฮิลล์","ปาล์มเบย์","เวสต์ฟิลด์","โคฟ"]
+const NAMES = ["ซีดาร์","เฮเวน","ไอรอนฮิลล์","ปาล์มเบย์","เวสต์ฟิลด์","โคฟ","ป้อมศิลา","ชุมทางเหนือ","รพ.สนเหนือ","เรือนจำหินแดง","ห้างริมน้ำ","สนามบินตะวันตก"]
 var shelters = {}
 var coast = PackedVector2Array()
 var routes = []
+var streets=preload("res://streetplan.gd").new()
 var highway = {}
 var camp = HOME
 var clinic_sign
 var flag = Node3D.new()
-var relay_online = false
+var relay_online = true
 var sector_timer = 0.0
 var groves = []
 
 func shore(angle):
+	if coastlands.enabled: return coastlands.radius(angle)
 	return 301+31*cos(4*angle)+13*sin(angle*3+.7)+8*sin(angle*7)+5*cos(angle*11)
 
 func residential(site):
+	if site in city.landmarks: return false
 	if district_ids.has(site): return district_sites[district_ids[site]].find(site) in [0,2]
 	return abs(site.x)==6 or shelters.has(site) or site.length()>25 and int(site.x+site.y)%2==0
 
 func build_island():
+	coastlands.setup(self)
 	for i in 240:
 		var angle = TAU*i/240
 		coast.append(Vector2.from_angle(angle)*shore(angle))
@@ -2919,13 +3073,22 @@ func build_island():
 			district_art.street_details(self,i,site)
 		district_art.decorate(self,i,town)
 	make_road(ring,true)
-	for i in 6:
+	make_road([SITES[6]+Vector2(0,17),Vector2(-105,141),Vector2(-80,134),TOWNS[4]],false)
+	make_road([SITES[7]+Vector2(0,12),Vector2(103,-89),TOWNS[2]],false)
+	for i in SITES.size():
+		shelters[SITES[i]]=NAMES[i]
 		build_fort(i)
 		partitions(i)
 		homestead.house(self,i)
 		tenure.paint_parking(self,SITES[i])
+		facilities.build(self,i)
 	city.plan_city(self)
+	outskirts.extend(self)
+	coastlands.build(self)
 	frontier.build(self)
+	for x in [-16,-6,6,16]:
+		for z in [-6,6]: streets.reserve(Vector2(x,z),3,3)
+	streets.flush(self)
 	for i in 10600:
 		var extent = 184 if i<4400 else 356
 		var p = Vector2(randi_range(-extent,extent),randi_range(-extent,extent))
@@ -2939,7 +3102,7 @@ func build_island():
 		for t in TOWNS:
 			if maxf(abs(t.x-p.x),abs(t.y-p.y))<18: skip = true
 		for t in SITES:
-			if p.distance_to(t)<(24 if t==SITES[3] else 16): skip = true
+			if p.distance_to(t)<(24 if t==SITES[3] or t in facilities.SITES else 16): skip = true
 		if skip: continue
 		var v = randf_range(.7,1.52)
 		if i%3==0:
@@ -2975,6 +3138,9 @@ func make_road(points,closed):
 		for k in steps:
 			line.append(b.cubic_interpolate(c,a,d,float(k)/steps))
 	line.append(points[0] if closed else points.back())
+	streets.pending.append(line)
+
+func paint_road(line):
 	routes.append(line)
 	var mesh = SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -2990,7 +3156,7 @@ func make_road(points,closed):
 		for uv in [Vector2(0,0),Vector2(1,0),Vector2(0,1),Vector2(0,1),Vector2(1,0),Vector2(1,1)]:
 			mesh.set_uv(Vector2(uv.x,run+uv.y*axis.length()))
 			mesh.set_normal(Vector3.UP)
-			mesh.add_vertex(pos(start+axis*uv.y+n*(uv.x*2-1),.018+routes.size()*.001))
+			mesh.add_vertex(pos(start+axis*uv.y+n*(uv.x*2-1),.018+(routes.size()%12)*.00045))
 		run += axis.length()
 	var road = MeshInstance3D.new()
 	road.mesh = mesh.commit()
@@ -3019,7 +3185,10 @@ func claim(site):
 	tenure.open(self,site,false)
 
 func establish(site):
+	facilities.move_services(self,site)
 	camp = site
+	daily.refresh(self)
+	daily.decorate(self)
 	radio_message = ""
 	radio_id = -1
 	position_camp()
@@ -3055,7 +3224,7 @@ func draw_camp_hint():
 		label_at(anchor+Vector2(-96,23),hint,17,Color.WHITE if not n else Color("ffb397"))
 
 func spawn_local():
-	if city.upstairs(player): return
+	if city.upstairs(player) or daily.buffer(self,player): return
 	for i in 14:
 		var point = (player+Vector2.from_angle(randf()*TAU)*randf_range(14,20)).round()
 		if not SITES.any(func(p):return point.distance_to(p)<15) and not guards.any(func(g):return g.p.distance_to(point)<3.2) and clear_at(point) and not inside_car(point) and room_at(point)==null and point.distance_to(camp)>8 and not ops.protected_post(point):
@@ -3068,7 +3237,7 @@ func region_tick(dt):
 	if sector_timer>0: return
 	sector_timer = 1.4
 	for enemy in enemies.duplicate():
-		if enemy.p.distance_to(player)>49 and not SITES.any(func(site):return homestead.inside(self,site,enemy.p)) and enemy not in defense.horde and enemy not in distress.attackers:
+		if not enemy.get("roaming",false) and enemy.p.distance_to(player)>49 and not SITES.any(func(site):return homestead.inside(self,site,enemy.p)) and enemy not in defense.horde and enemy not in distress.attackers:
 			enemy.body.queue_free()
 			enemies.erase(enemy)
 	var metro=city.within(player,0)
@@ -3095,7 +3264,7 @@ func draw_island_map():
 		label_at(mid+Vector2(-603,240),"แตะเพื่อปิด   /   M",18,Color("bad1cc"))
 		if not frontier.details: label_at(mid+Vector2(-603,139),"ปีนเสาเปิดพื้นที่   %d / 4"%frontier.surveyed.size(),18,cream)
 		if not frontier.details: label_at(mid+Vector2(-603,171),"สถานีเปิดเขตกลาง" if relay_online else "สถานีต้องใช้แบตเตอรี่ 3 ก้อน",16,green)
-		var legend = {"คุณ":"ffffff","รถ":"fd8258","ที่มั่น":"ffcf70","แบตเตอรี่":"ffae3d","เสาสัญญาณ":"80dbff"}
+		var legend = {"คุณ":"ffffff","รถ":"fd8258","ที่มั่น":"ffcf70","แบตเตอรี่":"ffae3d","เสาสัญญาณ":"80dbff","ทีมสำรวจ":"5de9f5"}
 		for i in legend.size():
 			var point = mid+Vector2(-597+119*(i%2),-151+int(i/2)*28)
 			hud.draw_circle(point,5,Color(legend.values()[i]))
@@ -3142,11 +3311,22 @@ func draw_island_map():
 		if not rect.grow(-10).has_point(q): continue
 		hud.draw_rect(Rect2(q-Vector2.ONE*2.7*scale_px,Vector2.ONE*5.4*scale_px),Color("6c7665"))
 	city.draw(self,rect,origin,scale_px)
+	outbreak.roaming.draw(self,rect,origin,scale_px)
+	for house in outskirts.alerted:
+		var mark=origin+house*scale_px
+		if rect.grow(-7).has_point(mark):
+			hud.draw_circle(mark,6,Color("6a1821"))
+			hud.draw_circle(mark,3,Color("ff866e"))
 	if map_open:
 		tracks.draw(self,origin,scale_px)
 		for post in ops.posts: hud.draw_circle(origin+post*scale_px,4,Color("91e6ff"))
+		for site in ops.outposts.sites:
+			var center=origin+site*scale_px
+			if rect.grow(-6).has_point(center):
+				hud.draw_circle(center,16.*scale_px,Color("44eaba44"))
+				hud.draw_circle(center,5,Color("44eaba"))
 	for p in shelters:
-		if map_open and p!=camp and p!=tenure.focus and not frontier.known(self,p): continue
+		if p!=camp and p not in outskirts.discovered: continue
 		var q = origin+p*scale_px
 		if rect.grow(-10).has_point(q):
 			var color = green if p==camp else Color("ff9070") if p in tenure.nests else cream
@@ -3173,6 +3353,7 @@ func draw_island_map():
 		for e in enemies:
 			if e.p.distance_to(player)<10.: pin(rect,origin,e.p,scale_px,"ff5c55",3)
 	defense.mark(self,rect,origin,scale_px)
+	patrol.mark(self,rect,origin,scale_px)
 	relief.pins(self,rect,origin,scale_px)
 	distress.mark(self,rect,origin,scale_px)
 	for g in guards:
@@ -3188,11 +3369,11 @@ func draw_island_map():
 	pin(rect,origin,camp,scale_px,"6aedac",6)
 	if not map_open:
 		for c in fleet.parked: pin(rect,origin,c.p,scale_px,"fd8258",4)
-	pin(rect,origin,car_pos,scale_px,"fd8258",4)
+	if not patrol.car_away: pin(rect,origin,car_pos,scale_px,"fd8258",4)
 	pin(rect,origin,player,scale_px,"ffffff",5)
 	hud.draw_rect(rect,Color("95bfae"),false,1.5)
 	if map_open:
-		chip(tenure.map_button(self),"ดูที่มั่นทั้ง 6 แห่ง [B]")
+		chip(tenure.map_button(self),"ฐานที่เดินพบแล้ว [B]")
 		chip(journal.tab(self),"บันทึก %d / 4   [N]"%journal.total(self))
 		chip(frontier.more(self),"ซ่อนรายชื่อ" if frontier.details else "สถานที่และภารกิจ")
 		if frontier.details:
@@ -3281,9 +3462,9 @@ func item_art(center,key):
 	hud.draw_set_transform(Vector2.ZERO)
 
 var SITES = [Vector2(-99,-94),Vector2(21,-140),Vector2(78,-45),Vector2(72,55),Vector2(-15,92),Vector2(-92,34)]
-const TYPES = ["ค่ายป่าไม้","โรงพยาบาลสนาม","โรงถลุงเหล็ก","คลังทหาร","ไร่นา","อู่ต่อเรือ"]
-const FAC = ["ห้องพยาบาล","แปลงผัก","โรงช่าง","ห้องอาวุธ","ลานรีไซเคิล","ศูนย์วิทยุ"]
-const EFFECT = ["รักษาและผลิตชุดยา","อาหาร","กระสุนปืนพก • ซ่อมรถดีขึ้น","กระสุนไรเฟิล","อะไหล่","ค้นหาผู้รอดชีวิต"]
+const TYPES = ["ค่ายป่าไม้","โรงพยาบาลสนาม","โรงถลุงเหล็ก","คลังทหาร","ไร่นา","อู่ต่อเรือ","ค่ายทหาร","ศูนย์ขนส่ง","โรงพยาบาล","เรือนจำ","ห้างสรรพสินค้า","สนามบิน"]
+const FAC = ["ห้องพยาบาล","แปลงผัก","ห้องนอน","โรงกระสุน","ลานรีไซเคิล","ศูนย์วิทยุ"]
+const EFFECT = ["รักษาและผลิตชุดยา","อาหาร","เตียงนอน","ปืนพก • ไรเฟิล • ลูกซอง","อะไหล่และซ่อมรถ","ค้นหาผู้รอดชีวิต"]
 const BONUS = [5,0,2,3,1,4]
 const PAINT = ["477870","7a8544","af632e","536272","93795b","88624c"]
 var tenure
@@ -3301,9 +3482,11 @@ func gate(site):
 
 func build_fort(i):
 	var site = SITES[i]
+	var index=i
+	i=rooms.style(i)
 	var tier = [0,1,2,2,0,1][i]
 	var r = 6+tier*2
-	var f = {"r":r,"cost":tier+2,"slots":[3,4,6][tier],"size":["เล็ก","กลาง","ใหญ่"][tier],"title":TYPES[i],"fixed":false,"levels":{},"bonus":BONUS[i],"models":{}}
+	var f = {"r":r,"cost":tier+2,"slots":[3,4,6][tier],"size":["เล็ก","กลาง","ใหญ่"][tier],"title":TYPES[index],"fixed":false,"levels":{},"bonus":BONUS[i],"models":{}}
 	if i==3:
 		f.size="ใหญ่มาก"
 		f.cost=6
@@ -3320,6 +3503,7 @@ func build_fort(i):
 			corner=(corner*1.3).round()
 		outline.append(corner)
 	f.outline = outline
+	f.rear=site+Vector2(-3,[-10,-11,-12,-16,-11,-10][i])
 	meadow(site)
 	for j in outline.size()-1:
 		var start = outline[j]
@@ -3333,9 +3517,11 @@ func build_fort(i):
 				var cell = Vector2(x,z)
 				if cell.distance_to(Geometry2D.get_closest_point_to_segment(cell,start,end))<.73:
 					grid.set_point_solid(Vector2i(site+cell))
+					daily.boundary[Vector2i(site+cell)]=site
 		for n in count:
 			var point = site+start+axis*n/count
 			var panel = point+axis*.5/count
+			if absi(roundi(panel.y-f.rear.y))<=1 and absf(panel.x-f.rear.x)<.83: continue
 			if j==outline.size()-2 and n in [count-4,count-3,count-2] and axis.y==0 and count>=5:
 				if n==count-4: frontier.wall(self,site,site+Vector2(-3,r),turn,2.,paint)
 				continue
@@ -3358,7 +3544,20 @@ func build_fort(i):
 				if i in [2,5]:
 					for k in range(1,5):
 						prop(pos(point+axis*k/(5*count),h*.52),Vector3(.043,h,.31),"524c41",turn)
+	grid.set_point_solid(Vector2i(f.rear))
+	for x in [-.86,.86]: prop(pos(f.rear+Vector2(x,0),1.22),Vector3(.27,2.44,.46),"4e453a")
+	prop(pos(f.rear,2.33),Vector3(2.,.24,.46),"65533d")
+	for side in [-1,1]:
+		var deck=gate(site)+Vector2(3*side,-1.32)
+		for j in 4:
+			prop(pos(deck+Vector2(0,.30*(j-4)),.18*(j+1)),Vector3(2.24,.20,.32),"87613d")
+		for j in 5:
+			prop(pos(deck+Vector2(0,.18*j),1.26),Vector3(2.24,.20,.19),"815739")
+		for x in [-.97,.97]:
+			prop(pos(deck+Vector2(x,.44),1.),Vector3(.14,2.,.15),"494644")
+			prop(pos(deck+Vector2(x,-.47),1.51),Vector3(.09,.09,1.88),"aa845b",Vector3(-.51,0,0))
 	grid.set_point_solid(Vector2i(gate(site)))
+	daily.boundary[Vector2i(gate(site))]=site
 	places.entrance(self,gate(site),i)
 	for x in [-1,1]:
 		var p = gate(site)+Vector2(x*1.21,0)
@@ -3389,7 +3588,7 @@ func build_fort(i):
 	var signboard = Label3D.new()
 	add_child(signboard)
 	signboard.font = ui_font
-	signboard.text = NAMES[i]+"  //  "+f.title
+	signboard.text = NAMES[index]+"  //  "+f.title
 	signboard.position = pos(gate(site)+Vector2(0,.23),2.91)
 	signboard.pixel_size = .005
 	signboard.font_size = 43
@@ -3408,6 +3607,22 @@ func build_fort(i):
 		floor_node.mesh = surface.commit()
 		add_child(floor_node)
 		floor_node.material_override = patina("797162" if i!=1 else "988f7c",false,true)
+	if index==6:
+		var mast=site+Vector2(8,-7)
+		prop(pos(mast,3.5),Vector3(.12,7.,.12),"6e7567")
+		prop(pos(mast+Vector2(1,0),6.25),Vector3(2.,1.23,.06),"445839")
+		prop(pos(mast+Vector2(1,0),6.25),Vector3(.23,.78,.08),"ebe5c0")
+		prop(pos(mast+Vector2(1,0),6.25),Vector3(.8,.23,.08),"ebe5c0")
+		for s in [-1,1]:
+			for j in 5:
+				for h in 2:
+					prop(pos(site+Vector2(s*(6.+.68*j),10),.23+.38*h),Vector3(.71,.39,.58),"827655",Vector3.ZERO,true)
+	elif index==7:
+		for j in 2:
+			var cargo=site+Vector2(-8+j*2.,-6)
+			for y in range(-2,3): grid.set_point_solid(Vector2i(cargo+Vector2(0,y)))
+			prop(pos(cargo,1.12),Vector3(1.93,2.24,4.92),["9c553c","426572"][j])
+			for x in 6: prop(pos(cargo+Vector2(-.8+.32*x,2.47),1.12),Vector3(.063,2.17,.07),"3c4a4b")
 	var landmark_at = site+[Vector2(1,-9),Vector2(0,-10),Vector2(-7,-10),Vector2(6,-10),Vector2(-8,-4),Vector2(-10,-4)][i]
 	grid.set_point_solid(Vector2i(landmark_at))
 	if i==1:
@@ -3464,6 +3679,12 @@ func repair(site,restoring=false):
 		return
 	f.fixed = true
 	openings.add(self,gate(site),false)
+	openings.add(self,f.rear,false)
+	for j in [-1,0,1]:
+		var rear_cell=Vector2i(f.rear)+Vector2i(0,j)
+		grid.set_point_solid(rear_cell,false)
+		if nav.region.has_point(rear_cell): nav.set_point_solid(rear_cell,false)
+		daily.boundary[rear_cell]=site
 	f.debris.visible = false
 	var cell = Vector2i(gate(site))
 	grid.set_point_solid(cell,false)
@@ -3499,6 +3720,7 @@ func scan_radio():
 		return
 	var ids = list.map(func(g):return g.id)
 	radio_id = ids[(ids.find(radio_id)+1)%ids.size()]
+	if people[0].job in [4,7]: skills.work(self,5,1)
 	var g = guards[radio_id]
 	radio_message = "รับสัญญาณ • "+g.title+"  %d ม."%roundi(city.surface(g.p).distance_to(camp))
 	notice = radio_message+" • ดูแผนที่ [M]"
@@ -3526,6 +3748,9 @@ func production(dt):
 	if 1 in crossings.claimed: supply.store(self,"Parts",3)
 	ops.production(self)
 	if ops.network>0: supply.store(self,"Parts",ceili(sqrt(float(ops.network))))
+	daily.harvest(self)
+	if 0 in daily.addons(self): supply.store(self,"Food",2)
+	if 1 in daily.addons(self): supply.store(self,"Cure",1)
 	skills.tick_base(self)
 	supply.store(self,"Food",output(1))
 	supply.store(self,"Parts",output(4))
@@ -3540,7 +3765,7 @@ func build_cost(k):
 func improve(k):
 	if k<0 or k>=FAC.size() or not near_store(): return
 	var f = forts[camp]
-	if level(k)>=3 or (level(k)==0 and f.levels.size()>=f.slots): return
+	if level(k)>=3 or (level(k)==0 and daily.full(self,k)): return
 	if construction.budget(self,camp)<build_cost(k):
 		construction.report(self,"อะไหล่ไม่พอ")
 		return
@@ -3644,8 +3869,7 @@ func fort_input(e):
 	else:
 		managing = false
 		if i==6:
-			energy = skills.max_energy(self)
-			if auto_save: checkpoint()
+			daily.rest(self)
 	hud.queue_redraw()
 
 func draw_fort():
@@ -3660,7 +3884,7 @@ func draw_fort():
 	hud.draw_rect(Rect2(p-Vector2(533,303),Vector2(1066,606)),Color("111e23fa"))
 	chip(fort_rect(14),shelters[camp]+"  •  เปิดคลังฐาน [Tab]")
 	label_at(p+Vector2(-498,-234),"คลัง   อาหาร %d    ยา %d    อะไหล่ %d    กระสุน %d / %d"%[stash.get("Food",0),stash.get("Medkit",0),stash.get("Parts",0),stash.get("Pistol rounds",0),stash.get("Rifle rounds",0)],17,mint)
-	label_at(p+Vector2(-498,-202),"ใช้ได้ %d ชิ้น   •   อาคาร %d/%d   •   คนในฐาน %d   •   %s"%[construction.budget(self,camp),f.levels.size(),f.slots,guards.filter(func(g):return supply.on_site(self,g)).size(),"รับมือการบุก" if homestead.alarm else "ปลอดภัย"],17,gold)
+	label_at(p+Vector2(-498,-202),daily.summary(self)+"  •  "+daily.bonus(self,camp),17,gold)
 	var scale_map = 125.0/maxf(11.,f.r+2.)
 	var mid = p+Vector2(-278,-48)
 	var outline = PackedVector2Array()
@@ -3680,7 +3904,7 @@ func draw_fort():
 		var rect = fort_rect(k)
 		var v = rect.position+Vector2(8,26)
 		var n = level(k)
-		var full = n==0 and f.levels.size()+construction.slots_reserved(self)>=f.slots
+		var full = n==0 and daily.full(self,k)
 		var cost = build_cost(k)
 		if n:
 			var at = mid+(pad_at(camp,k)-camp)*scale_map
@@ -3819,7 +4043,7 @@ func container_items():
 	return personal.contents() if personal.weapons_page else stash
 
 func carried():
-	var inventory = {"Knife":int("Knife" in owned),"Bat":int("Bat" in owned),"Crowbar":int("Crowbar" in owned),"Axe":int("Axe" in owned),"Pistol":int("Pistol" in owned),"Rifle":int(unlocked),"Medkit":kits,"Food":meals,"Parts":parts,"Pistol rounds":reserve[0],"Rifle rounds":reserve[1],"Power cell":3-boxes.size(),"Helmet":gear.Helmet,"Vest":gear.Vest}
+	var inventory = {"Knife":int("Knife" in owned),"Bat":int("Bat" in owned),"Crowbar":int("Crowbar" in owned),"Axe":int("Axe" in owned),"Pistol":int("Pistol" in owned),"Rifle":int(unlocked),"Medkit":kits,"Food":meals,"Parts":parts,"Pistol rounds":reserve[0],"Rifle rounds":reserve[1],"Power cell":0,"Helmet":gear.Helmet,"Vest":gear.Vest}
 
 	inventory.merge(stock.counts)
 	for key in stock.EXTRA:
@@ -4014,7 +4238,7 @@ func draw_bag():
 	journey.chat.fit(self,p+Vector2(-218,-267),hint,662,20,mint)
 	label_at(p+Vector2(-555,-203),"อุปกรณ์ที่สวม",23,plain)
 	label_at(p+Vector2(-209,-201),"ช่องด่วน   1–4",22,gold)
-	label_at(p+Vector2(-209,-71),"กระเป๋าเป้",22,plain)
+	journey.chat.fit(self,p+Vector2(-209,-71),"เป้ • %.1f กก. • วิ่ง %d%%"%[field.mass(self),roundi(100.-32.*field.strain(self))],350,20,gold)
 	var remote = opened!=null or near_store()
 	var preview = "" if remote else inspect_key()
 	label_at(p+Vector2(226,-201),thai(caches[opened].kind) if opened!=null else ("ตู้อาวุธ" if personal.weapons_page else "คลังฐาน") if remote else "ตรวจอาวุธ" if preview!="" else "คลังอยู่ที่โต๊ะแผนที่",22,gold)
@@ -4047,7 +4271,7 @@ func draw_bag():
 	var chosen = slot_key(selection)
 	if chosen!="":
 		label_at(p+Vector2(-555,176),thai(chosen),20,gold)
-		var info="อ่านเพื่อเพิ่มทักษะหรือความชำนาญ" if chosen in stock.BOOKS else INFO.get(chosen,stock.NOTES.get(chosen,""))
+		var info="พกไว้ • ฝึกจากการกระทำเร็วขึ้น 25%" if chosen in stock.BOOKS else INFO.get(chosen,stock.NOTES.get(chosen,""))
 		if at_desk and personal.weapons_page and selection>=16 and selection<32:
 			info="มีอาวุธนี้แล้ว" if chosen in owned else "กระสุนในปืน %d นัด"%personal.locker[chosen][0] if chosen in stock.GUNS else "แตะซ้ำเพื่อหยิบอาวุธ"
 		journey.chat.fit(self,p+Vector2(-555,211),info,302,18,plain)
@@ -4055,7 +4279,7 @@ func draw_bag():
 	else: label_at(p+Vector2(-555,193),"แตะอาวุธเพื่อดูภาพขยาย",18,mint)
 	for i in 8:
 		if i==1 or (not remote and i in [4,5]): continue
-		chip(bag_button(i),[("เลือกสิ่งของเพื่อใช้" if chosen=="" else ("หยิบ " if selection>=16 and selection<32 else "ใช้ ")+thai(chosen)+"  [Enter]"),"",("ให้หมอตาม" if stationed else "ให้หมอรอ") if recruited and player.distance_to(camp)<=2.5 and guards[3].p.distance_to(player)<=4 and not driving else "ไปที่ฐานพร้อมหมอ",thai(save_status),"หยิบอาวุธ [E]" if at_desk and personal.weapons_page else "เก็บหมด [E]",("ฝากชิ้นนี้ [P]" if selection>=0 and selection<16 and chosen in owned else "ฝากทุกชิ้น [P]") if at_desk and personal.weapons_page else "ฝากหมด [P]","จัดเรียง [T]","ปิด"][i])
+		chip(bag_button(i),[("เลือกสิ่งของเพื่อใช้" if chosen=="" else ("หยิบ " if selection>=16 and selection<32 else "ดูผล " if chosen in stock.ALL_MANUALS else "ใช้ ")+thai(chosen)+"  [Enter]"),"",("ให้หมอตาม" if stationed else "ให้หมอรอ") if recruited and player.distance_to(camp)<=2.5 and guards[3].p.distance_to(player)<=4 and not driving else "ไปที่ฐานพร้อมหมอ",thai(save_status),"หยิบอาวุธ [E]" if at_desk and personal.weapons_page else "เก็บหมด [E]",("ฝากชิ้นนี้ [P]" if selection>=0 and selection<16 and chosen in owned else "ฝากทุกชิ้น [P]") if at_desk and personal.weapons_page else "ฝากหมด [P]","จัดเรียง [T]","ปิด"][i])
 	if held_slot>=0 and slot_key(held_slot)!="" and pointer.distance_to(bag_rect(held_slot).get_center())>36:
 		item_art(pointer,slot_key(held_slot))
 
@@ -4063,18 +4287,18 @@ func draw_bag():
 var skills
 var xp = [0,0,0.0,0,0]
 var team_open = false
-const DUTY = ["รักษาแผล","พรวนดิน","ตีชิ้นส่วน","จัดกระสุน","คัดเศษโลหะ","ติดต่อทางวิทยุ","พักผ่อน","กินข้าว","เฝ้าประตู","ก่อสร้าง"]
+const DUTY = ["รักษาแผล","พรวนดิน","นอนพัก","จัดกระสุน","คัดเศษโลหะ","ติดต่อทางวิทยุ","พักผ่อน","กินข้าว","เฝ้าประตู","ก่อสร้าง"]
 const ROLES = ["ลาดตระเวน","คุ้มกัน","สำรวจ","แพทย์","เกษตรกร","ช่าง","สื่อสาร","กู้ภัย","กู้ภัย"]
 
 func rank_of(value):
 	return mini(7,int(value/8.0))
 
 func init_member(g,id):
-	g.life = {"energy":float([85,75,90,89,78,17,72,64,69][id]),"food":80.0,"mood":70.0,"work":0,"shots":0,"job":-1,"time":0.0,"target":Vector2.ZERO,"focus":Vector2.ZERO,"cursor":[2,3,4,0,1,2,5,5,1][id],"preference":-1}
+	g.life = {"energy":float([85,75,90,89,78,17,72,64,69][id%9]),"food":80.0,"mood":70.0,"work":0,"shots":0,"job":-1,"time":0.0,"target":Vector2.ZERO,"focus":Vector2.ZERO,"cursor":[2,3,4,0,1,2,5,5,1][id%9],"preference":-1}
 	g.id = id
 	g.joined = false
 	g.order = "free"
-	g.need = ["","","food","","","med","","",""][id]
+	g.need = ["","","food","","","med","","",""][id%9] if id<7 else ""
 	g.watch = g.p
 	g.event_time = 0.0
 	g.encounter = false
@@ -4118,7 +4342,7 @@ func members():
 	return guards.filter(func(g):return g.joined)
 
 func give_order(g,order):
-	if g.hp<=0: return
+	if g.hp<=0 or g.life.has("trip"): return
 	if recovery_team.infected(g.bio) and camp!=HOME and recovery_team.has_ward(self): order="base"
 	if g.id==radio_id:
 		radio_message = ""
@@ -4126,9 +4350,10 @@ func give_order(g,order):
 	end_shift(g)
 	if not g.joined:
 		tenure.earn(100)
-		skills.award(self,4,4)
+		if people[0].job==9: skills.award(self,4,2)
 	g.joined = true
 	g.order = order
+	g.life.scout_minutes=0.
 	g.watch = g.p
 	g.goal = camp if order=="base" else null
 	g.visited.clear()
@@ -4206,7 +4431,7 @@ func orders(g,dt):
 			return
 		survive(g,dt)
 		if g.task=="SCOUT":
-			g.task = ["สำรวจถนน","วิ่งหาที่หลบ","ตามหาอาหาร","ค้นหายา","หาเมล็ดพันธุ์","หาเครื่องมือ","ตามหาวิทยุ"][g.id]
+			g.task = ["สำรวจถนน","วิ่งหาที่หลบ","ตามหาอาหาร","ค้นหายา","หาเมล็ดพันธุ์","หาเครื่องมือ","ตามหาวิทยุ"][g.id%7]
 		return
 	match g.order:
 		"follow":
@@ -4215,10 +4440,7 @@ func orders(g,dt):
 			var d = g.p.distance_to(target)
 			if driving:
 				g.task = "ตามไปที่รถ"
-				if d<3 and room_at(g.p)==null and can_board(g.p):
-					g.in_car = true
-					g.body.visible = false
-					return
+				if d<7 and room_at(g.p)==null and fleet.motor.board(self,g,dt): return
 				target = safe_tile(outside_car(player+Vector2(1,0)))
 			var followers = guards.filter(func(a):return a.order=="follow" and not a.in_car)
 			var index = followers.find(g)
@@ -4253,6 +4475,9 @@ func open_spot(origin,look):
 	return best
 
 func end_shift(g):
+	if g.active and g.life.job in [0,6]:
+		g.body.position=pos(g.p)
+		g.body.get_node("Contact").show()
 	g.rearming = false
 	if g.get("tower",false) and g.active and occupied_by_actor(g.p,g.body):
 		var at = free_place(g.p,g.body)
@@ -4287,14 +4512,22 @@ func available_job(k,applicant=null):
 
 func choose_job(g):
 	var s = g.life
-	if g.hp<84 and available_job(0): return 0
-	if s.energy<28 or g.hp<55: return 6
-	if s.food<34: return 7
-	if s.preference>=0 and (s.preference>=6 or available_job(s.preference,g)): return s.preference
+	if g.hp<84 and recovery_team.can_admit(self,g): return 0
+	if (s.energy<28 or g.hp<55) and daily.can_sleep(self): return 6
+	if s.food<34 and stash.get("Food",0)>0: return 7
+	var shift=patrol.shift(self,g)
+	if shift==1 and daily.can_sleep(self) and s.energy<skills.max_energy(self,g)-5: return 6
+	if patrol.mealtime(self,g) and stash.get("Food",0)>0: return 7
+	if shift==2: return 8
+	if s.preference in [2,6] and daily.can_sleep(self): return 6
+	if s.preference==7 and stash.get("Food",0)>0: return 7
+	if s.preference==8 or s.preference in [1,3,4,5] and available_job(s.preference,g): return s.preference
+	var priority=command.priority(self,g)
+	if priority>=0: return priority
 	for task in command.batches:
-		if available_job(task,g): return task
+		if task!=2 and (task!=0 or not recovery_team.infected(g.bio)) and available_job(task,g): return task
 	if construction.vacant(self,g): return 8
-	if g.bio.job==2 and available_job(0) and not members().any(func(other):return other.hp>0 and other.hp<84): return 0
+	if g.bio.job==2 and not recovery_team.infected(g.bio) and available_job(0) and not members().any(func(other):return other.hp>0 and other.hp<84): return 0
 	var specialty=skills.JOB_OUTPUT[g.bio.job]
 	if specialty>0 and specialty not in [2,3] and available_job(specialty,g): return specialty
 	for offset in 5:
@@ -4306,7 +4539,10 @@ func begin_shift(g,k):
 	var s = g.life
 	var origin = camp
 	var focus = camp
-	if k<6:
+	if k==6 and level(2)>0:
+		focus=pad_at(camp,2)
+		origin=focus+Vector2.DOWN
+	elif k<6:
 		focus = pad_at(camp,k)
 		origin = focus+Vector2.DOWN
 		if k!=0: s.cursor = k%5+1
@@ -4321,7 +4557,7 @@ func begin_shift(g,k):
 	if g.tower:
 		g.post = construction.free_post(self,g)
 		origin = construction.anchor(self,camp,g.post)
-	s.target = open_spot(origin,focus)
+	s.target = origin if k==3 else open_spot(origin,focus)
 	if g.tower and s.target.distance_to(origin)>1.6: g.tower = false
 	s.focus = focus
 	s.job = k
@@ -4331,7 +4567,7 @@ func begin_shift(g,k):
 	g.repath = 0.0
 
 func shift_length(g):
-	if g.get("tower",false): return 240./GAME_MINUTES_PER_SECOND
+	if g.get("tower",false) or g.life.job==8 and patrol.shift(self,g)==2: return 120./GAME_MINUTES_PER_SECOND
 	return [13.0,17.0,16.0,15.0,15.0,14.0,12.0,7.0,11.0,12.0][g.life.job]
 
 func walk_to_duty(g,dt):
@@ -4340,7 +4576,7 @@ func walk_to_duty(g,dt):
 		g.delay_at_job=g.get("delay_at_job",0.)+dt
 		if g.delay_at_job>.77:
 			var alt=open_spot(s.target,s.focus)
-			if alt.distance_to(s.target)<=1.5 and alt!=s.target:
+			if s.job!=3 and alt.distance_to(s.target)<=1.5 and alt!=s.target:
 				s.target=alt
 				g.repath=0.
 			else: end_shift(g)
@@ -4371,13 +4607,26 @@ func walk_to_duty(g,dt):
 
 func routine(g,dt):
 	var s = g.life
+	var duty=patrol.shift(self,g)
+	if s.get("last_shift",duty)!=duty and s.job in [1,3,4,5,8]: end_shift(g)
+	s.last_shift=duty
+	if s.preference<0 and s.job in [1,4,5,8] and not g.get("tower",false) and not command.batches.has(s.job) and s.time>=1.:
+		var priority=command.priority(self,g)
+		if priority>=0 and priority!=s.job:
+			end_shift(g)
+			begin_shift(g,priority)
+	if s.job==8 and (s.energy<28 and daily.can_sleep(self) or patrol.mealtime(self,g) and stash.get("Food",0)>0): end_shift(g)
 	if s.job<0:
+		if duty==1 and g.p.distance_to(camp)<14. and not homestead.alarm and not recovery_team.resting(g):
+			var meal=(s.food<34 or patrol.mealtime(self,g)) and stash.get("Food",0)>0
+			if not meal and (not daily.can_sleep(self) or s.energy>=skills.max_energy(self,g)-5):
+				g.task="พักนอกเวร"
+				s.food=maxf(0.,s.food-dt*.03)
+				s.mood=minf(100.,s.mood+dt*.045)
+				go_to(g,camp+Vector2(1 if g.id%2 else -1,1),dt,2.2,1.85)
+				return true
 		if g.p.distance_to(camp)>17 and (g.id>=4 or g.goal==camp or s.preference>=0 or g.hp<84 or s.energy<=30):
 			begin_shift(g,8)
-		elif g.id<3 and not construction.vacant(self,g) and g.goal!=camp and g.hp>=84 and s.energy>30 and g.ammo>3 and s.preference<0:
-			s.energy = maxf(0,s.energy-dt*.75*(.55 if g.bio.perk==3 else 1.0)*(1.-.1*skills.effect(2,1,g)))
-			s.food = maxf(0,s.food-dt*.047)
-			return false
 		else: begin_shift(g,choose_job(g))
 	if s.job==8 and g.p.distance_to(camp)<14 and s.time==0 and not g.active and s.preference!=8:
 		var k = choose_job(g)
@@ -4387,6 +4636,9 @@ func routine(g,dt):
 		return true
 	if not g.active:
 		if not walk_to_duty(g,dt): return true
+		if s.job==7 and supply.withdraw(self,"Food",1)==0:
+			end_shift(g)
+			return true
 		g.active = true
 		g.p = s.target
 		g.body.position = pos(g.p)
@@ -4394,15 +4646,16 @@ func routine(g,dt):
 		prepare_pose(g)
 	var k = s.job
 	g.task = "เฝ้าป้อมยาม" if g.get("tower",false) else DUTY[k]
-	if k==0 and g.bio.job==2 and g.hp>=84: g.task = "เตรียมยา"
+	if k==0 and g.bio.job==2 and g.hp>=84: g.task = "ดูแลผู้ป่วย" if command.needs_doctor(self) else "เตรียมยา"
+	if k==4 and command.can_repair(self,g): g.task="ซ่อมรถประจำฐาน"
 	s.food = maxf(0,s.food-dt*.06)
 	var resting = k in [0,6,7]
 	var gain = (6.7 if k==6 else 1.1)*(1.+.1*skills.effect(2,2,g))
-	var drain = (.68 if g.get("tower",false) else 1.43)*(.55 if g.bio.perk==3 else 1.)*(1.-.1*skills.effect(2,1,g))
+	var drain = (.26 if k==8 else .46)*(.55 if g.bio.perk==3 else 1.)*(1.-.1*skills.effect(2,1,g))
 	s.energy = clampf(s.energy+dt*(gain if resting else -drain),0,skills.max_energy(self,g))
 	instincts.team_spirit(self,g,dt)
 	s.mood = clampf(s.mood+dt*(-1.6 if g.hp<45 or s.food<25 else 1.25 if resting else -.18),0,100)
-	if k==0 and level(0)>0 and not homestead.alarm: g.hp = minf(recovery_team.cap(self,g),g.hp+dt*(.42+.12*output(0)))
+	if k==0 and level(0)>0 and not homestead.alarm and not recovery_team.infected(g.bio): g.hp = minf(recovery_team.cap(self,g),g.hp+dt*(.42+.12*output(0)))
 	
 	if g.bio.perk==7 and k==6: s.energy = minf(skills.max_energy(self,g),s.energy+dt*3.5)
 	if k==7: s.food = minf(100,s.food+dt*11.0)
@@ -4410,9 +4663,12 @@ func routine(g,dt):
 	animate_duty(g)
 	if s.time>=shift_length(g):
 		if g.get("tower",false): construction.last_watch = g.id
-		if k in [1,2,3,4,5]:
-			skills.award(self,4,4 if k==skills.JOB_OUTPUT[g.bio.job] else 2,g)
+		if k in [1,3,4,5]:
+			if k!=3: skills.work(self,k,2,g)
 			var amount = 1+int(rank_of(s.work)>=3)+int(g.bio.perk==6)
+			if k==4 and command.repair_car(self,g):
+				end_shift(g)
+				return true
 			match k:
 				1: supply.store(self,"Food",amount)
 				2,3: pass
@@ -4421,8 +4677,8 @@ func routine(g,dt):
 			if k in [1,4] and player.distance_to(camp)<16:
 				notice = thai(g.title)+" ส่งเข้าคลัง • "+EFFECT[k]+" +"+str(amount*([1,1,3,2,1,1][k]))
 				notice_time = 1.8
-		elif k==0 and g.bio.job==2:
-			skills.award(self,4,4 if k==skills.JOB_OUTPUT[g.bio.job] else 2,g)
+		elif k==0 and g.bio.job==2 and g.hp>=84 and not recovery_team.resting(g):
+			skills.work(self,k,2,g)
 			supply.store(self,"Medkit",1)
 		if k==s.preference and k in [6,7,8] and not (k==8 and construction.towers.has(camp)): s.preference = -1
 		end_shift(g)
@@ -4469,21 +4725,27 @@ func animate_duty(g):
 func team_button():
 	return Rect2(hud.size.x-495,22,177,64)
 
-func member_row(i):
-	var step = 44 if members().size()>8 else 49 if members().size()>7 else 56
-	return Rect2(hud.size/2+Vector2(-550,-112+i*step),Vector2(1100,step-2))
+const UI=preload("res://interface.gd")
+var hub=preload("res://community.gd").new()
 
 func team_input(e):
 	if pack or map_open or managing or opened!=null: return false
 	var key = e.keycode if e is InputEventKey and e.pressed and not e.echo else 0
 	var tap = (e is InputEventScreenTouch or e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT) and e.pressed
-	if key==KEY_C or (not team_open and tap and team_button().has_point(e.position)) or (team_open and (key==KEY_ESCAPE or tap and Rect2(hud.size/2+Vector2(400,-308),Vector2(150,55)).has_point(e.position))):
+	if team_open and key==KEY_ESCAPE:
+		hub.back(self)
+		return true
+	if key==KEY_C or (not team_open and tap and team_button().has_point(e.position)) or (team_open and not crossings.shown and (tap and Rect2(hud.size/2+Vector2(400,-308),Vector2(150,55)).has_point(e.position))):
 		team_open = not team_open
+		hub.selected=-1
+		hub.page=0
 		bonds.shown=false
 		ops.shown=false
+		ops.yard=false
 		crossings.shown=false
 		recovery_team.shown=false
 		supply.shown = false
+		patrol.panel=false
 		skills.shown = false
 		fitting.clear()
 		fingers.clear()
@@ -4491,35 +4753,27 @@ func team_input(e):
 		hud.queue_redraw()
 		return true
 	if not team_open: return false
+	if crossings.shown: return crossings.input(self,e,tap)
+	if patrol.input(self,e,tap,key): return true
 	if crossings.input(self,e,tap): return true
 	if ops.input(self,e,tap): return true
 	if bonds.input(self,e,tap): return true
 	if not skills.shown and not supply.shown and recovery_team.handle(self,e,key,tap): return true
 	if supply.handle(self,e,key,tap): return true
 	if skills.handle(self,e,key,tap): return true
-	var roster = members()
-	for i in roster.size():
-		var g = roster[i]
-		if g.order!="base" or camp==HOME: continue
-		if key==KEY_1+i or (tap and member_row(i).has_point(e.position)):
-			var options = [-1]+forts[camp].levels.keys()+[6,7,8]
-			var next = options[(options.find(g.life.preference)+1)%options.size()]
-			end_shift(g)
-			g.life.preference = next
-			g.goal = camp
-			g.task = "รอเริ่มงาน"
-			hud.queue_redraw()
-			break
-	return true
+	return hub.handle(self,tap,e.position if tap else Vector2.ZERO,key)
 
 func draw_team():
-	var p = hud.size/2
-	var gold = Color("f5c374")
-	var mint = Color("8fdec1")
-	var pale = Color("b2c6c5")
-	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("060d12b7"))
-	hud.draw_rect(Rect2(p-Vector2(576,328),Vector2(1152,656)),Color("102026fa"))
-	chip(Rect2(p+Vector2(400,-308),Vector2(150,55)),"ปิด [C]")
+	var p=hud.size/2
+	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("071316d9"))
+	UI.box(hud,Rect2(p-Vector2(576,332),Vector2(1152,664)),UI.PANEL,14.)
+	if not crossings.shown: chip(Rect2(p+Vector2(400,-308),Vector2(150,55)),"ปิด [C]")
+	if not hub.active(self):
+		hub.draw(self)
+		return
+	if patrol.panel:
+		patrol.draw(self)
+		return
 	if crossings.shown:
 		crossings.draw(self)
 		return
@@ -4529,62 +4783,14 @@ func draw_team():
 	if bonds.shown:
 		bonds.draw(self)
 		return
-	if not skills.shown and not supply.shown:
-		if recovery_team.shown:
-			recovery_team.draw(self,p)
-			return
-		chip(recovery_team.button(self,-1),"สลับตัว / รักษา [V]")
-	if not skills.shown: chip(supply.button(self,-3),"สมาชิก [B]" if supply.shown else "กระสุน [B]")
-	if supply.shown:
+	if recovery_team.shown:
+		recovery_team.draw(self,p)
+	elif supply.shown:
+		chip(supply.button(self,-3),"กลับชุมชน [B]")
 		supply.draw(self,p)
-		return
-	chip(skills.toggle_rect(self),"ชุมชน [K]" if skills.shown else "ดูทักษะ [K]")
-	if skills.shown:
+	elif skills.shown:
+		chip(skills.toggle_rect(self),"กลับชุมชน [K]")
 		skills.draw(self)
-		return
-	chip(ops.rect(self,-1),"โรงรถ / ขยายฐาน")
-	chip(bonds.rect(self,-1),"สายสัมพันธ์ / จัดทีม")
-	var gift = TRAITS[people[0].perk].split(" • ") if people[0].has("origin_id") else HERO_TALENTS[people[0].perk]
-	label_at(p+Vector2(-541,-224),people[0].name+"   •   "+gift[0]+"   /   "+gift[1],20,mint)
-	for i in 5:
-		var left = p+Vector2(-543+skills.ORDER.find(i)*219,-185)
-		var rank = rank_of(skills.mastery[i] if skills.branches[i] else xp[i])
-		label_at(left,skills.title_of(people[0],i,skills.branches[i])+"   %d / 7"%rank,18,Color.WHITE)
-		for j in 7:
-			hud.draw_rect(Rect2(left+Vector2(j*27,10),Vector2(24,5)),gold if j<rank else Color("3c5157"))
-	var coords = [12,266,339,412,485,564,624,695,917]
-	for j in coords.size():
-		label_at(p+Vector2(-550+coords[j],-132),["สมาชิก","ชีวิต","กำลัง","อิ่ม","ขวัญ","ยิง","งาน","กิจกรรม","มอบหมาย"][j],18,pale)
-	var roster = members()
-	if not succession.memorial.is_empty():
-		label_at(p+Vector2(62,-219),"เสียชีวิต %d คน   •   ล่าสุด %s"%[succession.memorial.size(),succession.memorial.back()],17,Color("ffc3a4"))
-	if roster.is_empty():
-		label_at(p+Vector2(-316,0),"คุณยังเดินทางคนเดียว  •  ไปหาจุดสีม่วงบนแผนที่",24,mint)
-		label_at(p+Vector2(-316,48),"เข้าใกล้แล้วแตะคุย หรือกด T เพื่อชวนเข้าทีม",20,pale)
-	for i in roster.size():
-		var g = roster[i]
-		var row = member_row(i)
-		var a = row.position+Vector2(0,row.size.y*.5+7)
-		var s = g.life
-		hud.draw_rect(row,Color("1b3135" if g.id%2==0 else "16292f"))
-		tailor.cast.picture(hud,g.bio.face,Rect2(row.position+Vector2(2,1),Vector2.ONE*minf(row.size.y-2,48)))
-		label_at(a+Vector2(54,-10),str(i+1)+"  "+g.title+"   •   "+recovery_team.role(self,g.bio,g.id),17,Color.WHITE)
-		label_at(a+Vector2(54,12),(HERO_TALENTS[g.bio.perk][0] if g.bio.get("founder",false) else TRAITS[g.bio.perk].split(" • ")[0]),15,gold)
-		for j in 4:
-			var val = [g.hp,s.energy,s.food,s.mood][j]
-			var pt = a+Vector2(coords[1+j],-5)
-			var color = Color("eb8162") if val<30 else mint
-			label_at(pt,str(int(val)),16,color)
-			hud.draw_rect(Rect2(pt+Vector2(0,6),Vector2(59,4)),Color("35474a"))
-			hud.draw_rect(Rect2(pt+Vector2(0,6),Vector2(59.*val/[skills.max_hp(self,g),skills.max_energy(self,g),100,100][j],4)),color)
-		label_at(a+Vector2(560,0),str(rank_of(s.shots)),19,Color.WHITE)
-		label_at(a+Vector2(627,0),str(rank_of(s.work)),19,Color.WHITE)
-		label_at(a+Vector2(695,0),thai(g.task),18,mint if g.active else pale)
-		var label = "อัตโนมัติ" if s.preference<0 else DUTY[s.preference]
-		if g.life.preference==8 and construction.towers.has(camp): label = "เฝ้าป้อมยาม"
-		if g.order!="base": label = {"follow":"ติดตาม","wait":"รอที่นี่","scout":"หาเสบียง"}.get(g.order,"อิสระ")
-		label_at(a+Vector2(917,0),label,18,gold)
-	label_at(p+Vector2(-540,308),"สั่งกลับฐานก่อน แล้วแตะแถวหรือกดเลขเพื่อเปลี่ยนงาน   •   คนเจ็บและคนเหนื่อยจะพักก่อน",17,pale)
 
 # Reach, damage, cycle in seconds, stamina, sweep half-angle, display name, knockback.
 const CLOSE = {
@@ -4684,7 +4890,7 @@ func begin_swing(direction,kind):
 				direction = player.direction_to(e.p)
 				nearest = d
 	if direction==Vector2.ZERO: return
-	senses.noise(self,player,2.3 if kind in ["Fists","Knife"] else 5.6)
+	senses.noise(self,player,.65 if kind=="Knife" and senses.quiet else 2.3 if kind in ["Fists","Knife"] else 5.6)
 	for tool in hand_models.values(): tool.visible = false
 	ready_time = 2.6
 	motion.begin(kind,stats[2])
@@ -4713,10 +4919,14 @@ func resolve_swing():
 	for i in mini(targets.size(),3 if swing_key in ["Bat","Spade"] else 2 if swing_key in ["Crowbar","Pipe","Machete"] else 1):
 		var e = targets[i]
 		var push = player.direction_to(e.p)
-		skills.award(self,3,1)
+		skills.award(self,3,1,null,3 if swing_key=="Fists" else 2 if swing_key in ["Bat","Hammer","Pipe"] else 1 if swing_key in ["Crowbar","Spade"] else 0)
 		skills.follow_through(self,null,e,player,false)
 		distress.hit(e)
-		e.hp -= instincts.punch(self,stats[1],null,e.has("faction"))
+		if swing_key=="Knife" and traverse.behind(self,e):
+			e.hp=0
+			notice="ลอบสังหาร"
+			notice_time=1.3
+		else: e.hp -= instincts.punch(self,stats[1],null,e.has("faction"))
 		e.stagger = maxf(e.get("stagger",0.),(.56 if swing_key=="Hammer" else .34 if swing_key in ["Crowbar","Bat"] else .14)+.075*skills.effect(3,2))
 		dust_hits.append([pos(e.p,1.28),.22])
 		if e.hp<=0:
@@ -4740,10 +4950,20 @@ func holding_tool():
 func sling_weapon():
 	if holsters.is_empty(): return
 	var key = selected if swing_time<=0 and not holding_tool() and not hero.get_node("Gun").visible and not driving else ""
+	var spare=""
+	if not driving and selected not in ["Rifle","Shotgun","SMG","DMR"] and (selected in ["Pistol","Revolver","Knife","Fists","Hammer","Machete"]):
+		for k in ["Rifle","Shotgun","SMG","DMR"]:
+			if k in owned and k in holsters:
+				spare=k
+				break
+	for k in ["Rifle","Shotgun","SMG","DMR"]:
+		if k in holsters:
+			holsters[k].visible=k==spare or k==key
+			if k==spare: loadout.carrier(hero,holsters[k])
 	if key==last_slung:
 		if key in holsters: loadout.carrier(hero,holsters[key])
 		return
-	if holsters.has(last_slung): holsters[last_slung].visible = false
+	if last_slung!=spare and holsters.has(last_slung): holsters[last_slung].visible = false
 	last_slung = key
 	if holsters.has(key):
 		holsters[key].visible = true
@@ -4866,19 +5086,19 @@ func combat_pose(body,raised,dt):
 	if raised:
 		loadout.hands(self,body)
 		return
-	var walk_amount = cos(body.get_meta("gait",0.0)+.5)*body.get_meta("moving",0.0)
+	var walk_amount = cos(body.get_meta("gait",0.0)+.24)*body.get_meta("moving",0.0)
 	var run = body.get_meta("run",0.)
 	var direction = body.get_meta("walk_dir",Vector2.UP)
 	walk_amount *= direction.y
 	for i in 2:
 		var side = i*2-1
-		var sway = side*walk_amount*(.153 if body==hero and senses.quiet else .238+.073*run)
+		var sway = side*walk_amount*(.153 if body==hero and senses.quiet else .208+.043*run)
 		var h = .017*sin(breath*2.65+side*.5)+(.088 if body==hero and senses.quiet else .0)
 		var shape = body.get_meta("shape")
 		var center = body.get_node("Coat").transform
 		var spread = maxf(.224*shape[1],.186*shape[2]+.049)
 		var elbow = center*Vector3(side*spread,1.066+h+run*.05+absf(sway)*.24,.044+sway*.60+run*.081)
-		var wrist = center*Vector3(side*(.194*shape[3]+.048),.805+h+abs(sway)*.296+body.get_meta("moving",0.0)*.064+run*.172,-.087+sway-.11*run)
+		var wrist = center*Vector3(side*(.194*shape[3]+.048),.805+h+abs(sway)*.296+body.get_meta("moving",0.0)*.064+run*.255,-.087+sway-.175*run)
 		bend_arm(body,i,elbow,wrist)
 		body.get_meta("limbs")[i*3+2].rotation = Vector3(.17-sway,-side*.95,-side*.08)
 
@@ -4928,6 +5148,7 @@ func contact_phase():
 # Keep the hands on the same rigid handle. The chest leads the blade,
 # the planted leg flexes under load, then the arms trail the recovery.
 func strike_pose(t):
+	var ambush=swing_key=="Knife" and senses.quiet
 	var thrust = swing_key in ["Fists","Knife"]
 	var overhead = swing_key in ["Axe","Hammer"]
 	var grip = loadout.GRIPS[swing_key]
@@ -4946,6 +5167,7 @@ func strike_pose(t):
 	if reverse: twist *= -.88
 	if motion.chain==2: twist *= 1.17
 	var lean = (.024*weight+.059*push) if thrust else (.046*weight+.089*turn*weight)
+	if ambush: lean+=.17*weight
 	var coat = hero.get_node("Coat")
 	if motion.chain==2: lean += .069*push
 	coat.rotation = Vector3(-lean,twist,(.054 if reverse else -.04)*weight)
@@ -4955,13 +5177,13 @@ func strike_pose(t):
 	var head = hero.get_node("Head")
 	head.position = coat.transform*Vector3(0,1.624,-.052)
 	head.rotation = Vector3(.06-lean,.20*twist,-.04*weight)
-	hero.position.y = (.084 if current_room!=null else .019)-hero.scale.y*(.064*weight+.044*push)
+	hero.position.y = traverse.elevation(self)+(.084 if current_room!=null else .019)-hero.scale.y*(.064*weight+.044*push)
 	motion.brace(hero,weight,push,reverse)
 	var rest = grip[0]
 	var hand = Vector3(.35,1.37,-.235)
 	var angle = Vector3(.17,-.36,.0)
 	if thrust:
-		hand = hand.lerp(Vector3(.067,1.36 if swing_key=="Fists" else 1.19,-.78),push)
+		hand = hand.lerp(Vector3(.067,1.54 if ambush else 1.36 if swing_key=="Fists" else 1.19,-.78),push)
 		angle = Vector3(.19*(1.-push),-.34*(1.-push),-.23)
 	elif swing_key=="Hammer":
 		hand = Vector3(.317,1.58,-.19).lerp(Vector3(.095,1.06,-.51),smoothstep(load_t,end_t-.04,t))
@@ -5180,12 +5402,13 @@ func draw_county():
 		var a = (player-city.HUBS[n]).abs()
 		if city.within(player,n): name_text = city.NAMES[n]+" • "+(city.THEMES[n] if city.regional else city.avenues.THEMES[n])
 	if current_room in city.levels:
-		name_text = city.title(current_room)
+		name_text = ("บ้านติดเชื้อ • " if city.levels[current_room].root in tenure.nests else "")+city.title(current_room)
 		var level = city.levels[current_room]
 		for dir in [-1,1]:
 			var at = current_room+Vector2(dir*(level.x-1),level.z-2)
 			if city.stairways.has(at):
 				if not camera.is_position_behind(pos(at,1.48)): label_at(camera.unproject_position(pos(at,1.48))-Vector2(22,4),"ขึ้น" if dir>0 else "ลง",18,color)
+	elif current_room in outskirts.active: name_text="บ้านติดเชื้อ • รังอยู่ใกล้ประตู"
 	elif tenure.focus!=null and city.target==null:
 		name_text = shelters[tenure.focus]+" • %d ม."%roundi(player.distance_to(tenure.focus))
 	elif city.target!=null:
@@ -5212,6 +5435,7 @@ var torch = SpotLight3D.new()
 var lamp_on = true
 var quality = 1 if OS.has_feature("android") else 2
 var options_delay = 0.
+var climate=preload("res://climate76.gd").new()
 var rain = 0.0
 const DETAIL = ["ประหยัดพลังงาน","กลาง","สูง","สูงสุด"]
 const OPTIONS = "user://visual.cfg"
@@ -5283,10 +5507,11 @@ func toggle_lamp():
 
 func update_weather(daylight):
 	if not torch.is_inside_tree(): return
-	var phase = fposmod(clock+float(run_seed%240),240.)
-	rain = smoothstep(0.,10.,phase)*(1.-smoothstep(38.,54.,phase))
-	var fog = maxf(rain*.26,.37*(1.-smoothstep(3.,23.,absf(clock-61.))))
-	var flash = rain*maxf(0,1.-absf(phase-24.)*5.)
+	climate.sample(self)
+	var phase=climate.phase
+	var fog=climate.fog
+	var flash=climate.flash
+	camera.environment.fog_density=.014+fog*.029
 	sun.shadow_opacity *= 1.-rain*.48
 	camera.environment.ambient_light_energy += .035*rain+.14*flash
 	sun.light_energy *= 1.-rain*.63
@@ -5306,7 +5531,7 @@ func update_weather(daylight):
 	var cone = Vector4(player.x,player.y,axis.x*reach,axis.y*reach)
 	torch.spot_range = clampf(reach+1.6,3.,15.)
 	lamp.light_energy += strength*.76*(1.-daylight)
-	var water = smoothstep(1.,13.,phase)*(1.-smoothstep(40.,80.,phase))
+	var water = climate.wet
 	var wet = water if quality>0 else 0.
 	fleet.illuminate(self,maxf(1.-daylight,.53*rain),wet)
 	var drops = rain if quality>=2 else 0.
@@ -5324,9 +5549,9 @@ func update_weather(daylight):
 	asphalt.set_shader_parameter("drops",drops)
 	asphalt.set_shader_parameter("rain",wet)
 	grade.set_shader_parameter("rain",rain*[0.,.35,.75,1.][quality])
-	grade.set_shader_parameter("wind",sin(phase*.29)*.14+.13)
+	grade.set_shader_parameter("wind",sin(phase*.29)*.14+.13+climate.storm*.39)
 	grade.set_shader_parameter("flash",flash)
-	grade.set_shader_parameter("mist",fog*[0.,0.,.64,1.][quality])
+	grade.set_shader_parameter("mist",fog*[0.,.42,.72,1.][quality])
 	grade.set_shader_parameter("shelter",1. if room_at(player)!=null else 0.)
 	grade.set_shader_parameter("wound",1.-smoothstep(12.,40.,hp))
 	grade.set_shader_parameter("dusk",1.-smoothstep(3.,26.,absf(clock-175.)))
@@ -5337,6 +5562,7 @@ var interior_walls = []
 
 func partitions(i):
 	var site = SITES[i]
+	i=rooms.style(i)
 	var f = forts[site]
 	f.doors = []
 	f.dividers = []
@@ -5360,6 +5586,13 @@ func partitions(i):
 			door = Vector2(start.x,run[4]) if axis.x==0 else Vector2(run[4],start.y)
 			f.doors.append(site+door)
 			if wide: f.doors.append(site+door+shift*2)
+		if run[4]!=null:
+			for cell in ([site+door,site+door+shift*2] if wide else [site+door]):
+				openings.add(self,cell,false)
+				var entry=openings.entries[cell]
+				entry.node.get_parent().rotation.y=turn.y
+				entry.vertical=axis.x==0
+				entry.node.get_parent().scale.x=.71
 		if run[1]==2: f.front=top
 		interior_walls.append([site+start,top,site+end])
 		for j in int(start.distance_to(end))+1:
@@ -5368,7 +5601,7 @@ func partitions(i):
 			grid.set_point_solid(Vector2i(p))
 			f.dividers.append(p)
 			prop(pos(p,.234),Vector3(1.01,.41,.26),"433f38",turn)
-			var face = block(top,pos(p,1.176),Vector3(1.01,1.49,.181),paint)
+			var face = block(top,pos(p,1.176),Vector3(1.035,1.59,.215),paint)
 			face.rotation = turn
 			for h in [-.647,.698]:
 				block(face,Vector3(0,h,0),Vector3(1.01,.078,.231),"383c37")

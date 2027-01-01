@@ -12,6 +12,7 @@ var plan={"power":false,"water":false,"lead":-1,"reputation":[0,0,0,0],"final":f
 var event=180.
 var outage=0.
 
+var outposts=preload("res://outposts.gd").new()
 var posts={}
 var network=0
 
@@ -49,7 +50,10 @@ func expand(w):
 	return "จุดส่งเสบียงระดับ %d • ลดการเกิดซอมบี้ใกล้จุดนี้"%posts[point]
 
 func save(w):
-	return [plan,car,w.fleet.parked.map(func(c):return c.get("cargo",[70.,false,false,0,0,0])),event,outage]
+	var snapshot=plan.duplicate()
+	snapshot["services73"]=w.facilities.connections
+	snapshot["outposts67"]=outposts.save()
+	return [snapshot,car,w.fleet.parked.map(func(c):return c.get("cargo",[70.,false,false,0,0,0])),event,outage]
 
 func restore(w,x):
 	if x is Array and x.size()>0 and x[0] is Dictionary:
@@ -58,9 +62,16 @@ func restore(w,x):
 			network+=posts[p]
 			flag_post(w,p)
 	if x.is_empty(): return
-	plan=x[0]
+	plan=x[0].duplicate()
+	outposts.restore(w,plan.get("outposts67",[[],0,0]))
+	plan.erase("outposts67")
+	w.facilities.connections=plan.get("services73",{})
+	plan.erase("services73")
 	car=x[1]
-	for i in x[2].size(): w.fleet.parked[i].cargo=x[2][i]
+	w.fleet.motor.bumper(w,w.truck,car)
+	for i in x[2].size():
+		w.fleet.parked[i].cargo=x[2][i]
+		w.fleet.motor.bumper(w,w.fleet.parked[i].node,x[2][i])
 	event=x[3]
 	outage=x[4]
 
@@ -69,10 +80,21 @@ func valid(x,count):
 	for n in [x[3],x[4]]:
 		if not n is float or not (n>=0. and n<=500.): return false
 	for c in [x[1]]+x[2]:
-		if not c is Array or c.size()!=6 or not c[0] is float or not (c[0]>=0 and c[0]<=100) or not c[1] is bool or not c[2] is bool: return false
+		if not c is Array or c.size() not in [6,10] or not c[0] is float or not (c[0]>=0 and c[0]<=100) or not c[1] is bool or not c[2] is bool: return false
+		if c.size()==10:
+			if not c[9] is bool: return false
+			for index in [6,7,8]:
+				if not c[index] is int or c[index] not in range(101): return false
 		for i in range(3,6):
-			if not c[i] is int or c[i]<0 or c[i]>24: return false
+			if not c[i] is int or c[i]<0 or c[i]>48: return false
 	var p=x[0]
+	var fuel=p.get("can75",0.)
+	if not fuel is float or not (fuel>=0. and fuel<=25.): return false
+	var services=p.get("services73",{})
+	if not services is Dictionary or services.size()>12: return false
+	for site in services:
+		if not site is Vector2 or not site.is_finite() or not services[site] is int or services[site] not in range(4): return false
+	if not outposts.valid(p.get("outposts67",[[],0,0])): return false
 	if not p.get("posts",{}) is Dictionary: return false
 	for pt in p.get("posts",{}):
 		if not pt is Vector2 or not pt.is_finite() or pt.abs().x>370 or pt.abs().y>370 or not p.posts[pt] is int or p.posts[pt]<1 or p.posts[pt]>10000000: return false
@@ -92,7 +114,7 @@ func powered():
 func production(w):
 	if powered(): w.supply.store(w,"Parts",1)
 	if plan.water:
-		w.supply.store(w,"Water",2)
+		w.supply.store(w,"Water",5 if powered() else 2)
 		w.supply.store(w,"Food",1)
 	match plan.lead:
 		0: pass
@@ -134,30 +156,56 @@ func tick(w,dt):
 				w.bonds.news(w,"อาหารเสีย 1 มื้อ • สร้างระบบน้ำสะอาดเพื่อลดความเสี่ยง")
 			else: w.outbreak.countdown=minf(15.,w.outbreak.countdown)
 
+const UI=preload("res://interface.gd")
+const GROUPS=[[0,1,2,3,22,23,24],[4,7,5,8,6,9],[10,11],[12,13,14,15]]
+const TABS=["รถยนต์","สัมภาระ","อาวุธ","พัฒนาฐาน"]
+var section=0
+
+func tab(w,i):
+	return Rect2(w.hud.size*.5+Vector2(-548+277*i,-216),Vector2(263,62))
+
 func rect(w,i):
 	var p=w.hud.size*.5
-	if i>=16: return Rect2(p+Vector2(-536,-215+80*(i-16)),Vector2(320,63))
-	if i==-1: return Rect2(p+Vector2(275,-249),Vector2(275,47))
+	if yard and i>=16: return Rect2(p+Vector2(-536,-235+58*(i-16)),Vector2(315,52))
+	if i>=16 and i<22: return Rect2(p+Vector2(-536,-215+80*(i-16)),Vector2(320,63))
+	if i==-3: return Rect2(p+Vector2(-287,-309),Vector2(158,56))
+	if i==-1: return w.hub.tab(w,1)
 	if i==-2: return Rect2(p+Vector2(-548,-308),Vector2(244,55))
-	return Rect2(p+Vector2(-548+(i%4)*277,-174+int(i/4)*66),Vector2(262,56))
+	var j=GROUPS[section].find(i)
+	if j<0: return Rect2()
+	if section==0: return Rect2(p+Vector2(-548+(j%2)*554,-57+int(j/2)*68),Vector2(538,60))
+	return Rect2(p+Vector2(-548+(j%2)*554,-57+int(j/2)*90),Vector2(538,76))
 
 func at_base(w):
 	return w.camp!=w.HOME and w.homestead.inside(w,w.camp,w.player)
 
+func local_car(w):
+	if w.patrol.car_away: return -2
+	return -1 if w.driving else w.fleet.nearest(w)
+
 func act(w,i):
-	if i<=9:
-		if not w.driving and w.player.distance_to(w.car_pos)>3.6: return "เข้าใกล้รถคันที่ใช้อยู่ก่อน"
+	if (i<=9 or i>=22) and w.patrol.car_away: return "ทีมกำลังใช้รถออกหาเสบียง"
+	if i<=9 or i>=22:
+		var slot=local_car(w)
+		if slot==-2: return "เดินไปข้างรถก่อน"
+		if slot>=0: w.fleet.swap(w,slot)
 		if w.driving and w.velocity.length()>.1: return "จอดรถก่อน"
+		if i>=22: return w.fleet.motor.upgrade(w,self,i)
 		if i>=4:
 			var j=(i-4)%3
 			var sign_n=1 if i<7 else -1
-			if sign_n==1 and (w[GOODS[j]]<1 or car[3]+car[4]+car[5]>=24): return "ของไม่พอหรือท้ายรถเต็ม"
+			if sign_n==1 and (w[GOODS[j]]<1 or car[3]+car[4]+car[5]>=w.fleet.CARGO[w.fleet.kind]): return "ของไม่พอหรือท้ายรถเต็ม"
 			if sign_n<0 and car[3+j]<1: return "ท้ายรถไม่มีของชิ้นนี้"
 			w[GOODS[j]]-=sign_n
 			car[3+j]+=sign_n
 			return "ย้าย"+TH[j]+"แล้ว"
 		if i==0:
 			if car[0]>=100.: return "ถังเต็ม"
+			if not at_base(w) and outposts.fuel>0 and outposts.covers(w,w.car_pos,true):
+				var used=mini(outposts.fuel,ceili(100.-car[0]))
+				car[0]=minf(100.,car[0]+used)
+				outposts.fuel-=used
+				return "เติมจากปั๊ม • สำรองเหลือ %d%%"%outposts.fuel
 			if not at_base(w) and w.parts<1: return "เติมฟรีในฐาน หรือใช้อะไหล่ 1 แลกน้ำมันฉุกเฉิน"
 			if not at_base(w): w.parts-=1
 			car[0]=minf(100.,car[0]+(100. if at_base(w) else 45.))
@@ -167,16 +215,20 @@ func act(w,i):
 			if w.parts<1: return "ต้องมีอะไหล่ 1"
 			w.parts-=1
 			car[1]=false
+			if w.people[0].job in [1,6,8]: w.skills.work(w,4,1)
 			return "เปลี่ยนยางแล้ว"
 		if i==2:
 			if car[2]: return "ติดเกราะแล้ว"
 			if w.parts<4: return "ต้องมีอะไหล่ 4"
 			w.parts-=4
 			car[2]=true
+			if w.people[0].job in [1,6,8]: w.skills.work(w,4,1)
 			return "ติดเกราะ • ลดความเสียหายรถ 30%"
-		if w.fleet.hp>=w.fleet.HP[w.fleet.kind] or w.parts<1: return "สภาพเต็มหรืออะไหล่ไม่พอ"
+		if (w.fleet.hp>=w.fleet.HP[w.fleet.kind] and not w.fleet.motor.needs(car)) or w.parts<1: return "สภาพเต็มหรืออะไหล่ไม่พอ"
 		w.parts-=1
-		w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+30+10*w.level(2))
+		w.fleet.motor.service(car)
+		w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+30+10*w.level(4))
+		if w.people[0].job in [1,6,8]: w.skills.work(w,4,2)
 		return "ซ่อมรถแล้ว"
 	if i==10 or i==11:
 		if w.selected not in w.stock.GUNS: return "ถือปืนที่ต้องการก่อนเปิดเมนู"
@@ -184,13 +236,17 @@ func act(w,i):
 		if i==10:
 			if plan.wear[j]==0 or w.parts<1: return "ปืนสภาพดีหรืออะไหล่ไม่พอ"
 			plan.wear[j]=0
+			if w.people[0].job in [1,6,8]: w.skills.work(w,4,1)
 			w.parts-=1
 			return "ทำความสะอาดปืนแล้ว"
 		if plan.mods[j] or w.parts<3: return "ติดแล้วหรืออะไหล่ไม่พอ"
 		plan.mods[j]=true
+		if w.people[0].job in [1,6,8]: w.skills.work(w,4,1)
 		w.parts-=3
 		return "ติดตัวลดเสียง • ระยะเสียงปืนลดลง 40%"
-	if i==15: return expand(w)
+	if i==15:
+		var site=outposts.here(w)
+		return expand(w) if site==null else outposts.claim(w,site)
 	if not at_base(w): return "กลับเข้าฐานก่อน"
 	if i<14:
 		var k="power" if i==12 else "water"
@@ -210,17 +266,67 @@ func act(w,i):
 		return LEAD[plan.lead]+" • "+PERK[plan.lead]
 	return ""
 
+var yard=false
+var removing=-1
+
+func remove_button(w,i):
+	return Rect2(w.hud.size*.5+Vector2(325,-235+58*i),Vector2(211,52))
+
 func input(w,e,tap):
 	if not shown and (w.skills.shown or w.supply.shown or w.recovery_team.shown or w.bonds.shown): return false
 	if tap and rect(w,-2 if shown else -1).has_point(e.position):
+		if choosing or yard:
+			choosing=false
+			yard=false
+			reply=""
+			w.hud.queue_redraw()
+			return true
 		shown=not shown
+		section=0
+		yard=false
 		choosing=false
 		reply=""
 		w.hud.queue_redraw()
 		return true
 	if not shown: return false
+	if tap and not choosing and not yard and rect(w,-3).has_point(e.position):
+		if w.camp==w.HOME:
+			reply="ตั้งฐานก่อนสร้างในลาน"
+			w.hud.queue_redraw()
+			return true
+		removing=-1
+		yard=not yard
+		reply=""
+		w.hud.queue_redraw()
+		return true
+	if yard:
+		if tap:
+			var previous=removing
+			removing=-1
+			reply=""
+			for i in w.daily.EXTRA.size():
+				if rect(w,i+16).has_point(e.position):
+					reply=w.daily.build(w,i)
+				elif i in w.daily.addons(w) and remove_button(w,i).has_point(e.position):
+					if previous!=i:
+						removing=i
+						reply="แตะยืนยันเพื่อรื้อ"+w.daily.EXTRA[i]+" • แตะที่ว่างเพื่อยกเลิก"
+						break
+					reply=w.daily.salvage(w,i)
+				else: continue
+				if w.auto_save: w.checkpoint()
+				break
+			w.hud.queue_redraw()
+		return true
 	if tap:
-		for i in (range(16,22) if choosing else range(16)):
+		if not choosing:
+			for i in 4:
+				if tab(w,i).has_point(e.position):
+					section=i
+					reply=""
+					w.hud.queue_redraw()
+					return true
+		for i in (range(16,22) if choosing else GROUPS[section]):
 			if rect(w,i).has_point(e.position):
 				reply=act(w,i)
 				if w.auto_save: w.checkpoint()
@@ -231,7 +337,18 @@ func draw(w):
 	var p=w.hud.size*.5
 	var mint=Color("90e0c6")
 	var gold=Color("ffd18b")
-	w.chip(rect(w,-2),"กลับหน้าชุมชน")
+	w.chip(rect(w,-2),"กลับโรงรถ" if choosing or yard else "กลับชุมชน")
+	if not choosing and not yard: w.chip(rect(w,-3),"สร้างในลาน")
+	if yard:
+		w.journey.chat.fit(w,p+Vector2(-115,-272),"ลานฐาน • "+w.daily.summary(w)+"   อะไหล่ในคลัง %d"%w.stash.get("Parts",0),495,22,gold)
+		for i in w.daily.EXTRA.size():
+			w.chip(rect(w,16+i),("เต็นท์นอน ×%d • เพิ่ม 4 ชิ้น"%w.daily.addons(w).count(i)) if i==w.daily.BUNK else w.daily.EXTRA[i]+(" • สร้างแล้ว" if i in w.daily.addons(w) else " • %d ชิ้น"%w.daily.COST[i]))
+			w.journey.chat.fit(w,p+Vector2(-199,-201+58*i),w.daily.DESC[i],510,20,mint)
+			if i in w.daily.addons(w):
+				w.chip(remove_button(w,i),"ยืนยันรื้อ" if removing==i else "รื้อ • คืน %d ชิ้น"%floori(w.daily.COST[i]*.5))
+		w.journey.chat.fit(w,p+Vector2(-530,258),reply,1060,21,Color.WHITE)
+		w.journey.chat.fit(w,p+Vector2(-530,301),"นอน %d/%d • รักษา %d/%d • คน %d • ขาดเตียง %d ที่ (ขวัญ -2 ต่อรอบเมื่อขาด)"%[w.daily.sleeping(w),w.daily.beds(w),w.recovery_team.occupied(w),w.recovery_team.capacity(w),w.tenure.population(w),w.daily.shortage(w)],1060,19,mint)
+		return
 	if choosing:
 		w.label_at(p+Vector2(-274,-275),"เลือกแนวผู้นำ • ครั้งแรกฟรี เปลี่ยนครั้งละ 25 อิทธิพล",22,gold)
 		for i in 6:
@@ -239,16 +356,50 @@ func draw(w):
 			w.label_at(p+Vector2(-180,-175+80*i),PERK[i],21,mint)
 		return
 	w.chip(w.crossings.rect(w,-1),"กำแพงและประตู")
-	w.label_at(p+Vector2(-280,-273),"อะไหล่ %d   อิทธิพล %d"%[w.parts,w.tenure.influence],21,gold)
-	w.label_at(p+Vector2(-545,-216),"%s   สภาพ %d   น้ำมัน %d%%   %s   %s    |    ท้ายรถ  อาหาร %d   อะไหล่ %d   ยา %d"%[w.fleet.NAMES[w.fleet.kind],w.fleet.hp,car[0],"ยางแตก" if car[1] else "ยางดี","มีเกราะ" if car[2] else "ไม่มีเกราะ",car[3],car[4],car[5]],20,mint)
-	var labels=["เติมน้ำมัน","เปลี่ยนยาง  1","เกราะรถ  4","ซ่อมรถ  1","เก็บอาหาร","เก็บอะไหล่","เก็บยา","หยิบอาหาร","หยิบอะไหล่","หยิบยา","ล้างปืน  1","ลดเสียงปืน  3","ไฟสำรอง  4" if not plan.power else "ไฟดับชั่วคราว" if outage>0 else "มีไฟสำรอง","น้ำสะอาด  4" if not plan.water else "มีน้ำสะอาด","เปลี่ยนผู้นำ  25" if plan.lead>=0 else "เลือกแนวผู้นำ","พัฒนาจุดส่งเสบียง" if nearest_post(w)!=null else "ตั้งจุดส่งเสบียง  3"]
-	for i in 16: w.chip(rect(w,i),labels[i])
-	var gun="เลือกถือปืนเพื่อดูสภาพ"
-	if w.selected in w.stock.GUNS:
-		var j=w.gun_index()
-		gun="%s  %d%%  %s"%[w.thai(w.selected),100-plan.wear[j],"ลดเสียง" if plan.mods[j] else ""]
-	w.label_at(p+Vector2(-544,118),gun+"     /     "+(LEAD[plan.lead]+" • "+PERK[plan.lead] if plan.lead>=0 else "ยังไม่เลือกแนวผู้นำ"),20,mint)
-	w.label_at(p+Vector2(-544,159),"ชื่อเสียง  "+"   ".join(w.townsfolk.groups.map(func(f):return f.name+" "+str(plan.reputation[f.id]))),18,Color.WHITE)
-	w.label_at(p+Vector2(-544,202),"จุดส่งเสบียง %d แห่ง  •  ระดับรวม %d  •  อะไหล่ +%d ต่อรอบ  •  ตั้งได้กลางแจ้งห่างฐาน 19 ม."%[posts.size(),network,ceili(sqrt(float(network)))],19,gold)
-	w.journey.chat.fit(w,p+Vector2(-544,254),reply if reply!="" else "ตัวเลขบนปุ่มคือค่าอะไหล่ • เติมน้ำมันในฐานฟรี นอกฐานใช้อะไหล่ 1 • ท้ายรถจุ 24 ชิ้น",1080,21,mint)
-	w.label_at(p+Vector2(-544,298),"พันธมิตรที่มีชื่อเสียง 40 ขึ้นไปและมีอาหารเหลือ จะส่งอาหารเข้าคลังตอนเก็บผลผลิต",17,Color("a8bcbf"))
+	w.journey.chat.fit(w,p+Vector2(-115,-273),"อะไหล่ %d   อิทธิพล %d"%[w.parts,w.tenure.influence],210,20,gold)
+	for i in 4: UI.keycap(w.hud,w.ui_font,tab(w,i),TABS[i],section==i)
+	var summary=""
+	var hint=""
+	var slot=local_car(w)
+	if section<2 and slot==-2:
+		w.journey.chat.fit(w,p+Vector2(-490,0),"เดินไปข้างรถที่ต้องการตรวจ แล้วเปิดแท็บรถยนต์อีกครั้ง",990,26,gold)
+		return
+	var vehicle=w.fleet.parked[slot] if slot>=0 else {"kind":w.fleet.kind,"hp":w.fleet.hp,"cargo":car,"p":w.car_pos}
+	var info=vehicle.get("cargo",[70.,false,false,0,0,0])
+	match section:
+		0:
+			summary="%s    •    สภาพ %d / %d    •    น้ำมัน %d%%    •    %s    •    %s"%[w.fleet.NAMES[vehicle.kind],vehicle.hp,w.fleet.HP[vehicle.kind],info[0],"ยางแตก" if info[1] else "ยางปกติ","ติดเกราะ" if info[2] else "ไม่มีเกราะ"]
+			hint=w.fleet.TRAIT[vehicle.kind]+" • เติมฟรีในฐาน นอกฐานใช้อะไหล่ 1"
+		1:
+			summary="ท้ายรถ %d / %d     •     อาหาร %d     •     อะไหล่ %d     •     ยา %d"%[info[3]+info[4]+info[5],w.fleet.CARGO[vehicle.kind],info[3],info[4],info[5]]
+			hint="แตะเพื่อย้ายครั้งละ 1 ชิ้น"
+		2:
+			summary="เลือกถือปืนก่อนเปิดเมนูนี้"
+			if w.selected in w.stock.GUNS:
+				var j=w.gun_index()
+				summary="%s    •    สภาพ %d%%    •    %s"%[w.thai(w.selected),100-plan.wear[j],"มีตัวลดเสียง" if plan.mods[j] else "ไม่มีตัวลดเสียง"]
+			hint="ตัวลดเสียงช่วยลดระยะที่ซอมบี้ได้ยินลง 40%"
+		3:
+			summary=(LEAD[plan.lead]+"    •    "+PERK[plan.lead] if plan.lead>=0 else "ยังไม่เลือกแนวผู้นำ")+"    •    จุดส่งเสบียง %d แห่ง"%posts.size()
+			hint="ฐานนี้ • ไฟ "+("พร้อม" if powered() else "ดับ" if plan.power else "ยังไม่ติดตั้ง")+" • น้ำ "+("พร้อม" if plan.water else "ยังไม่ติดตั้ง")+" • เมื่อมีทั้งคู่ ปั๊มน้ำเพิ่ม 3 ต่อรอบ"
+			w.journey.chat.fit(w,p+Vector2(-540,176),"ชื่อเสียง   "+"    ".join(w.townsfolk.groups.map(func(f):return f.name+" "+str(plan.reputation[f.id]))),1080,18,mint)
+	UI.label(w.hud,w.ui_font,Rect2(p+Vector2(-541,-138),Vector2(1084,63)),summary,22,UI.CREAM,HORIZONTAL_ALIGNMENT_LEFT)
+	var labels=["เติมน้ำมัน","เปลี่ยนยาง   •   อะไหล่ 1","ติดเกราะ   •   อะไหล่ 4","ซ่อมรถ   •   อะไหล่ 1","เก็บอาหาร","เก็บอะไหล่","เก็บยา","หยิบอาหาร","หยิบอะไหล่","หยิบยา","ล้างปืน   •   อะไหล่ 1","ติดตัวลดเสียง   •   อะไหล่ 3","ไฟสำรอง  4" if not plan.power else "ไฟดับชั่วคราว" if outage>0 else "มีไฟสำรอง","น้ำสะอาด  4" if not plan.water else "มีน้ำสะอาด","เปลี่ยนผู้นำ  25" if plan.lead>=0 else "เลือกแนวผู้นำ","พัฒนาจุดส่งเสบียง" if nearest_post(w)!=null else "ตั้งจุดส่งเสบียง  3"]
+	if section==0:
+		labels.resize(22)
+		labels.append_array(["กันชน • ติดแล้ว" if info.size()==10 and info[9] else "ติดกันชน • อะไหล่ 3","ถ่ายลงถังพกพา • %.1f / 25"%plan.get("can75",0.),"เติมจากถังพกพา"])
+		var stats=info if info.size()==10 else [0,0,0,0,0,0,100,100,100]
+		w.journey.chat.fit(w,p+Vector2(18,185),"เครื่อง %d%% • ประตู %d%% • กระจก %d%%"%[stats[6],stats[7],stats[8]],515,20,mint)
+	if section==3:
+		var site=outposts.here(w)
+		summary+="   •   ฐานย่อย %d/4"%outposts.sites.size()
+		if site!=null:
+			labels[15]="ดูฐานย่อย" if site in outposts.sites else "ยึด • 100 อิทธิพล + 3 อะไหล่ในคลัง"
+			hint=outposts.LABEL[outposts.item(w,site)]+" ต่อวัน • เขตปลอดภัย 16 ม."
+		elif outposts.sites.is_empty(): hint="ยึดฐานย่อยในโรงพยาบาล ร้านอาหาร ปั๊ม หรือสถานีตำรวจ • จุดส่งเสบียงกลางแจ้งห่างฐาน 19 ม."
+	if section==0 and outposts.covers(w,vehicle.p,true):
+		hint="น้ำมันสำรอง %d%% • เมื่อหมด ใช้อะไหล่ 1 ชิ้น"%outposts.fuel
+	for i in GROUPS[section]:
+		w.chip(rect(w,i),labels[i])
+	UI.box(w.hud,Rect2(p+Vector2(-548,230),Vector2(1096,71)),Color("102126"))
+	UI.label(w.hud,w.ui_font,Rect2(p+Vector2(-527,230),Vector2(1054,71)),reply if reply!="" else hint,21,UI.GOLD if reply!="" else UI.PALE,HORIZONTAL_ALIGNMENT_LEFT)

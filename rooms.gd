@@ -10,14 +10,18 @@ const WOOD=["814f30","736555","5a4639","595441","956038","564c41"]
 const IRON="414948"
 const TRIM="443a32"
 
+func style(i):
+	return [3,1,1,2,5,3][i-6] if i>=6 else i
+
 func extents(i):
+	i=style(i)
 	return [5,7,7,6,5,7][i]
 
 func anchor(w,site,k):
 	return position(w,site,w.forts[site].layout.find(k))
 
 func position(w,site,k):
-	var i=w.SITES.find(site)
+	var i=style(w.SITES.find(site))
 	var side=extents(i)-1
 	var garden=[Vector2(3,4),Vector2(2,5),Vector2(4,6),Vector2(3,6),Vector2(4,4),Vector2(3,4)]
 	var salvage=[Vector2(-2,4),Vector2(-2,4),Vector2(-4,5),Vector2(-4,5),Vector2(-2,4),Vector2(-3,4)]
@@ -65,6 +69,7 @@ func inside(w,p):
 
 func geometry(w,i):
 	var site=w.SITES[i]
+	i=style(i)
 	var f=w.forts[site]
 	var edge=extents(i)
 	var span=f.width
@@ -287,23 +292,37 @@ func yard(w,t,k,n,small):
 func fit(w,site,k,t,n):
 	if t.get_meta("tier",0)>=n: return
 	t.set_meta("tier",n)
-	var i=w.SITES.find(site)
+	var i=style(w.SITES.find(site))
 	match k:
-		0: ward(w,t,n)
-		2: workshop(w,t,n,WOOD[i])
+		0:
+			if n==1: ward(w,t,n)
+			else: bunk(w,t,n,.5,true)
+		2:
+			var frame=Node3D.new()
+			t.add_child(frame)
+			frame.rotation.y=PI*.5
+			frame.position.x=[0.,-.96,.96][n-1]
+			for level in [1,2]: bunk(w,frame,level,0.,false)
+			for a in [-1,1]:
+				for b in [-1,1]:
+					w.block(frame,Vector3(.89*a,1.,.37*b),Vector3(.069,1.92,.069),IRON)
+				w.block(frame,Vector3(0,1.87,.37*a),Vector3(1.74,.08,.05),IRON)
+			for rung in 4:
+				w.block(frame,Vector3(.91,.32+rung*.32,0),Vector3(.06,.06,.71),IRON)
 		3: locker(w,t,n)
 		5: communications(w,t,n)
 		_: yard(w,t,k,n,false)
 	if k in INDOOR and n==1:
 		var x=[.5,0.,0.,-.5,0.,.27][k]
 		var z=-.345 if k!=5 else -.185
-		w.block(t,Vector3(x,1.931,z),Vector3(.81,.051,.145),"ded5b1")
-		w.block(t,Vector3(x,1.964,z),Vector3(.87,.041,.16),IRON)
+		w.block(t,Vector3(x,2.95,z),Vector3(.81,.051,.145),"ded5b1")
+		w.block(t,Vector3(x,2.99,z),Vector3(.87,.041,.16),IRON)
 
 # Service fixtures are mounted inside wall depth, leaving the entire passage
 # usable. Static crockery, rails and linen share the world's material batches.
 func domestic(w,i):
 	var site=w.SITES[i]
+	i=style(i)
 	var f=w.forts[site]
 	var outer=extents(i)
 	var timber=WOOD[i]
@@ -378,34 +397,62 @@ func mount(w,site,k,t):
 	t.position=w.pos(anchor(w,site,k)+Vector2(mid-center[k]*scale_x,0),.105 if k in INDOOR else .063)
 	t.scale.x=scale_x
 
-func place(w,slot,k):
-	var f=w.forts[w.camp]
-	var old=f.layout.find(k)
-	var other=f.layout[slot]
-	if slot==old: return ""
-	if (slot in INDOOR)!=(k in INDOOR): return "ตำแหน่งไม่เหมาะกับงานนี้"
-	for kind in [k,other]:
-		if w.construction.position_of(kind)>=0 or w.command.batches.has(kind): return "รอให้งานที่จุดนี้เสร็จก่อน"
-	f.layout[slot]=k
-	f.layout[old]=other
-	if w.level(k)>0 or w.level(other)>0:
-		for kind in [k,other]:
-			if w.level(kind)>0 and blocked(w,w.camp,kind):
-				f.layout[slot]=other
-				f.layout[old]=k
-				return "ย้ายตัวละครหรือรถออกจากพื้นที่ก่อน"
-		for g in w.members():
-			if g.life.job in [k,other]: w.end_shift(g)
-		for cell in f.get("built_cells",[]):
-			w.grid.set_point_solid(cell,false)
-			w.nav.set_point_solid(cell,false)
-		f.built_cells=[]
-		for kind in f.models:
-			var obj=f.models[kind]
-			obj.visible=false
-			obj.queue_free()
-		f.models.clear()
-		for kind in f.levels: w.model(w.camp,kind)
-		w.reseat()
-	if w.auto_save: w.checkpoint()
-	return ""
+func bunk(w,t,n,x,medical):
+	var y=.31+(n-1)*(.69 if medical else 1.12)
+	var fabric="6ba6a2" if medical else "829058"
+	for side in [-1,1]:
+		for edge in [-1,1]:
+			w.block(t,Vector3(x+side*.89,y-.05,edge*.37),Vector3(.064,.71,.06),IRON)
+	w.block(t,Vector3(x,y,0),Vector3(1.91,.08,.85),"6b5540")
+	w.block(t,Vector3(x,y+.107,0),Vector3(1.83,.15,.78),"e7ddc8")
+	w.block(t,Vector3(x+.25,y+.195,0),Vector3(1.22,.062,.79),fabric)
+	w.oval(t,Vector3(x-.64,y+.205,0),Vector3(.42,.16,.63),"faf0d5")
+	if medical:
+		for size in [Vector3(.18,.047,.02),Vector3(.046,.18,.02)]:
+			w.block(t,Vector3(x+.42,y+.1,.414),size,"cd5146")
+
+func at_station(w,p,k):
+	if w.camp==w.HOME or w.level(k)<=0: return false
+	var d=p-anchor(w,w.camp,k)
+	return absf(d.x)<=.82 and d.y>=.66 and d.y<=1.54 and w.clear_line(p,p-Vector2.DOWN*maxf(0.,d.y-.85))
+
+func lie_down(w,g,medical):
+	var b=g.body
+	var k=0 if medical else 2
+	var number=0
+	if b==w.hero:
+		number=w.recovery_team.used(w) if medical else w.guards.filter(func(a):return a.joined and a.life.job==6).size()
+	else:
+		for a in w.guards:
+			if a==g: break
+			if a.joined and (a.life.job==0 and (a.hp<84 or w.recovery_team.resting(a)) if medical else a.life.job==6): number+=1
+	var center=w.pos(w.recovery_team.ward(w),.9)
+	var yaw=-PI*.5
+	if w.camp!=w.HOME and k in w.forts[w.camp].models:
+		var model=w.forts[w.camp].models[k]
+		var capacity=w.level(k)*(1 if medical else 2)
+		if number>=capacity:
+			var remaining=number-capacity
+			for j in w.daily.yard_nodes.size():
+				if w.daily.addons(w)[j]!=(w.daily.MEDICAL if medical else w.daily.BUNK): continue
+				if not medical and remaining>=2:
+					remaining-=2
+					continue
+				center=w.daily.yard_nodes[j].position+Vector3(0. if medical else -.4+.8*remaining,.51,0)
+				yaw=PI
+				break
+		elif medical:
+			center=model.position+Vector3(.5,.865 if number==0 else .73+.69*number,-.05)
+		else:
+			center=model.position+Vector3([0.,-.96,.96][number/2]*model.scale.x,.735+1.12*(number%2),0)
+			yaw=0.
+	b.rotation=Vector3(PI*.5,yaw,0)
+	b.position=center-b.basis*Vector3(0,.9,0)
+	b.get_node("Contact").hide()
+	g.tool.hide()
+	w.motion.reset_ankles(b)
+	b.get_node("Coat").transform=Transform3D.IDENTITY
+	b.get_node("Head").position=Vector3(0,1.624,-.052)
+	for i in 2:
+		var s=i*2-1
+		w.bend_arm(b,i,Vector3(.26*s,1.1,-.07),Vector3(.11*s,.96,-.2))
