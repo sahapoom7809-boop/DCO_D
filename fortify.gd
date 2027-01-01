@@ -255,7 +255,7 @@ func draw(w):
 	if not alert and w.player.distance_to(door.at)>3.2: return
 	var h = health(w.camp)
 	var ratio = h/maximum(w.camp)
-	var p = Vector2(w.hud.size.x*.5,277)
+	var p = Vector2(w.hud.size.x*.5,w.hud.size.y-196 if w.traverse.stairs(w)!=null else 277)
 	var col = Color("ff896e") if ratio<.35 else Color("a8e2c0")
 	w.hud.draw_rect(Rect2(p-Vector2(204,0),Vector2(408,76 if alert else 46)),Color("101c21ed"))
 	if alert:
@@ -274,9 +274,9 @@ func stairs(w,axis):
 		landing = null
 		return
 	if landing==flight.room:
-		if w.player.distance_to(flight.at)>1.3: landing = null
+		if w.player.distance_to(flight.at)>1.65: landing = null
 		return
-	if axis.length()<.15 or w.player.distance_to(flight.at)>1.21: return
+	if axis.length()<.15 or w.player.distance_to(flight.at)>1.44: return
 	if axis.normalized().dot(w.player.direction_to(flight.at))<.38: return
 	w.city.climb(w,flight)
 	if w.city.room(w.player)==flight.to: landing = flight.to

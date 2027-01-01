@@ -128,6 +128,9 @@ func tick(w,dt):
 			if g.id==other.id or other.hp<=0 or g.p.distance_to(other.p)>9: continue
 			near=true
 			if role(other.bio)==4: stress-=.9
+			var tie=bond(b,other.bio)
+			if danger and tie>=35: stress-=.65
+			elif tie<=-15: stress+=.55
 			if g.id<other.id:
 				var n=.8 if danger else .35
 				if 7 in t or 7 in traits(other.bio) or role(b)==0 or role(other.bio)==0: n*=1.6

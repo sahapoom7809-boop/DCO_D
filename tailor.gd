@@ -252,6 +252,16 @@ func jacket(body,c,skin,alive,id,look,i):
 				patch("504735",0,1.44,.113,.33,.15,.217,0,0,24)
 			patch("bfa977",0,1.17,.425,.15,.063,.016)
 			# Four packs with different top silhouettes and straps.
+			var trim=["d8a14c","779e94","d5c6a1","a24b39"][i%4]
+			for side in [-1,1]:
+				if look in [0,2]:
+					patch(trim,side*.086,1.353,-.157,.089,.024,.018)
+					patch("353935",side*.086,1.331,-.153,.089,.015,.016)
+				patch(trim,side*.127,1.312,.436,.043,.026,.016)
+				patch(trim,side*.185,1.117,.288,.046,.12,.076)
+			if i%3==0:
+				patch("434942",.203,1.19,.35,.09,.195,.089,0,0,12)
+				patch(trim,.203,1.296,.35,.063,.028,.063,0,0,12)
 			var roll = ["657463","885034","5b6668","b69964"][look]
 			if look in [0,3]:
 				patch(roll,0,1.433,.31,.488,.154,.163,0,0,16)
@@ -293,7 +303,7 @@ func face(body,skin,i,alive):
 	head.name = "Head"
 	body.add_child(head)
 	head.position = Vector3(0,1.624,-.052)
-	head.scale = Vector3(1.181,1.069,1.102)/lerpf(1.,cast.SHAPE[i][0],.63)
+	head.scale = (Vector3(1.10+.014*(i%4),1.048,1.075) if alive else Vector3(1.181,1.069,1.102))/lerpf(1.,cast.SHAPE[i][0],.63)
 	var key = "hair"+str(i)+str(alive)
 	if not pieces.has(key):
 		start()
@@ -309,6 +319,9 @@ func face(body,skin,i,alive):
 		var shade = Color(cast.HAIR[i])
 		var width = cast.MARKS[i][3]*cast.unit(i)
 		var high = cast.CROWN[i]*cast.unit(i)
+		if alive and cut not in ["bare","buzz","crew","fade","undercut","rows"] and i%3==1:
+			patch(cast.HAIR[i],0,.024,.109,.108,.104,.114,0,0,16)
+			patch("744736",0,.024,.085,.094,.091,.022,0,0,16)
 		if cut not in ["bare","buzz","crew","fade","undercut","rows"]:
 			# Layers sweep from the crown down to the nape, leaving the
 			# brows and the photographed hairline unobstructed.

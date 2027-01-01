@@ -14,10 +14,7 @@ func move_services(w,site):
 	w.ops.outage=0.
 
 func height(w):
-	if w.driving or w.camp not in w.forts: return 0.
-	var v=w.player-w.gate(w.camp)
-	if absf(absf(v.x)-3.)>1.1 or v.y>-.65 or v.y< -2.68: return 0.
-	return clampf((v.y+2.77)*.76,.0,1.36)
+	return w.traverse.elevation(w)
 
 func build(w,i):
 	var p=w.SITES[i]

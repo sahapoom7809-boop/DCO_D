@@ -143,7 +143,7 @@ func tick(w,dt):
 		pose(e)
 		if e.t==float(e.open): moving.erase(p)
 	if vault.is_empty(): return
-	vault.t = minf(1.,vault.t+dt*1.85)
+	vault.t = minf(1.,vault.t+dt*(1.06 if vault.has("wall") else 1.85))
 	if not w.floor_clear(vault.to) or w.occupied_by_actor(vault.to,w.hero):
 		w.hero.position = w.pos(w.player)
 		vault = {}
@@ -151,7 +151,9 @@ func tick(w,dt):
 	var t = vault.t
 	var up = sin(t*PI)
 	w.motion.reset_ankles(w.hero)
-	w.hero.position = w.pos(vault.from.lerp(vault.to,smoothstep(0.,1.,t)),1.03*up)
+	var rise=1.03*up
+	if vault.has("wall"): rise=1.36*(1.-t)+1.64*up
+	w.hero.position = w.pos(vault.from.lerp(vault.to,smoothstep(0.,1.,t)),rise)
 	w.hero.rotation.y = PI if vault.to.y>vault.from.y else 0.
 	for i in 2:
 		var leg = w.hero.get_child(i)

@@ -74,7 +74,7 @@ func advance(w,dt):
 
 func target(w):
 	if w.driving or w.swing_time>0. or not w.doors.prep.is_empty() or not w.openings.vault.is_empty(): return null
-	if w.city.stairs(w.player)!=null: return null
+	if w.city.stairs(w.player)!=null or w.traverse.label(w)!="": return null
 	var p = w.nearest_loot()
 	if p==null or w.caches[p].get("loose",false) or w.caches[p].seen or (w.searching!=null and w.searching!=p): return null
 	return p

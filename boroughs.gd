@@ -223,7 +223,7 @@ func stairs(p):
 	if d.height<2: return null
 	var dir = 1 if p.x>=site.x else -1
 	var at = site+Vector2(dir*(d.x-1),d.z-2)
-	if stairways.has(at) and p.distance_to(at)<1.76: return stairways[at]
+	if stairways.has(at) and p.distance_to(at)<2.08: return stairways[at]
 	return null
 
 func climb(w,flight_data):

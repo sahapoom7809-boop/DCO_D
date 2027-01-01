@@ -98,6 +98,7 @@ var bonds
 var outbreak
 var daily=preload("res://daily.gd").new()
 var field=preload("res://site_search72.gd").new()
+var traverse=preload("res://traverse74.gd").new()
 var facilities=preload("res://facilities73.gd").new()
 var patrol=preload("res://patrol.gd").new()
 
@@ -796,7 +797,11 @@ func _input(e):
 	if opened!=null or pack:
 		bag_input(e)
 		return
-	if not openings.vault.is_empty(): return
+	if not openings.vault.is_empty() or traverse.burst>0.: return
+	if not traverse.route.is_empty():
+		if (e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_E) or ((e is InputEventScreenTouch or e is InputEventMouseButton) and e.pressed and action_button().has_point(e.position)): traverse.route.clear()
+		return
+	if not map_open and traverse.handle(self,e): return
 	if not map_open and activities.handle(self,e): return
 	if not map_open and frontier.input(self,e): return
 	if not map_open and scavenging.handle(self,e): return
@@ -1001,7 +1006,10 @@ func _physics_process(dt):
 		hud.queue_redraw()
 		return
 	frontier.push_delay=maxf(0.,frontier.push_delay-dt)
-	var climbing = not openings.vault.is_empty() or frontier.climb>=0
+	traverse.rest=maxf(0.,traverse.rest-dt)
+	var on_steps=not traverse.route.is_empty()
+	var leaping=traverse.burst>0.
+	var climbing = not openings.vault.is_empty() or frontier.climb>=0 or on_steps or leaping
 	openings.tick(self,dt)
 	update_fx(dt)
 	mixer.tick(self,dt)
@@ -1033,7 +1041,9 @@ func _physics_process(dt):
 		else:
 			advance_search(dt)
 			if opened!=null: return
-	if not climbing:
+	if on_steps: traverse.advance(self,dt)
+	elif leaping: traverse.move(self,dt)
+	elif not climbing:
 		travel(walk.limit_length(),dt)
 		hero.position = pos(player,hero.position.y if not driving else 0.)
 	fleet.cabin.tick(self,dt)
@@ -1042,7 +1052,8 @@ func _physics_process(dt):
 	recovery_team.hero_tick(self,dt,walk.length()>.05)
 	follow()
 	var right = stick(false)
-	if swing_time>0:
+	if climbing: pass
+	elif swing_time>0:
 		hero.rotation.y = atan2(-swing_dir.x,-swing_dir.y)
 	elif not driving and (shooting or right.length()>.2 or (shoulder and (aim_time>0. or walk.length()<.1))):
 		var manual = aim_world(hud.get_local_mouse_position()-hud.size/2 if shooting else right)
@@ -1162,7 +1173,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.73.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.74.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1316,6 +1327,10 @@ func nearby_action():
 	var p = nearest_loot()
 	if searching!=null: return "CANCEL SEARCH"
 	if tenure.burning!=null: return "หยุดทำลายรัง"
+	var flight=city.stairs(player)
+	if flight!=null: return "ไปชั้น %d ด้วยบันได"%(city.levels[flight.to].storey+1)
+	var step=traverse.label(self)
+	if step!="": return step
 	if tenure.near_nest(self)!=null: return "ทำลายรังเชื้อ • 2.4 วิ"
 	
 	if p!=null and caches[p].get("loose",false): return "หยิบ "+thai(caches[p].kind)
@@ -1348,6 +1363,10 @@ func interact():
 	var flight = city.stairs(player)
 	if not driving and flight!=null:
 		city.climb(self,flight)
+		if city.room(player)==flight.to: defense.landing=flight.to
+		return
+	if traverse.label(self)!="":
+		traverse.start(self)
 		return
 	var nearby = nearest_loot()
 	if not driving and nearby!=null:
@@ -4870,7 +4889,7 @@ func begin_swing(direction,kind):
 				direction = player.direction_to(e.p)
 				nearest = d
 	if direction==Vector2.ZERO: return
-	senses.noise(self,player,2.3 if kind in ["Fists","Knife"] else 5.6)
+	senses.noise(self,player,.65 if kind=="Knife" and senses.quiet else 2.3 if kind in ["Fists","Knife"] else 5.6)
 	for tool in hand_models.values(): tool.visible = false
 	ready_time = 2.6
 	motion.begin(kind,stats[2])
@@ -4902,7 +4921,11 @@ func resolve_swing():
 		skills.award(self,3,1,null,3 if swing_key=="Fists" else 2 if swing_key in ["Bat","Hammer","Pipe"] else 1 if swing_key in ["Crowbar","Spade"] else 0)
 		skills.follow_through(self,null,e,player,false)
 		distress.hit(e)
-		e.hp -= instincts.punch(self,stats[1],null,e.has("faction"))
+		if swing_key=="Knife" and traverse.behind(self,e):
+			e.hp=0
+			notice="ลอบสังหาร"
+			notice_time=1.3
+		else: e.hp -= instincts.punch(self,stats[1],null,e.has("faction"))
 		e.stagger = maxf(e.get("stagger",0.),(.56 if swing_key=="Hammer" else .34 if swing_key in ["Crowbar","Bat"] else .14)+.075*skills.effect(3,2))
 		dust_hits.append([pos(e.p,1.28),.22])
 		if e.hp<=0:
@@ -4926,10 +4949,20 @@ func holding_tool():
 func sling_weapon():
 	if holsters.is_empty(): return
 	var key = selected if swing_time<=0 and not holding_tool() and not hero.get_node("Gun").visible and not driving else ""
+	var spare=""
+	if not driving and selected not in ["Rifle","Shotgun","SMG","DMR"] and (selected in ["Pistol","Revolver","Knife","Fists","Hammer","Machete"]):
+		for k in ["Rifle","Shotgun","SMG","DMR"]:
+			if k in owned and k in holsters:
+				spare=k
+				break
+	for k in ["Rifle","Shotgun","SMG","DMR"]:
+		if k in holsters:
+			holsters[k].visible=k==spare or k==key
+			if k==spare: loadout.carrier(hero,holsters[k])
 	if key==last_slung:
 		if key in holsters: loadout.carrier(hero,holsters[key])
 		return
-	if holsters.has(last_slung): holsters[last_slung].visible = false
+	if last_slung!=spare and holsters.has(last_slung): holsters[last_slung].visible = false
 	last_slung = key
 	if holsters.has(key):
 		holsters[key].visible = true
@@ -5114,6 +5147,7 @@ func contact_phase():
 # Keep the hands on the same rigid handle. The chest leads the blade,
 # the planted leg flexes under load, then the arms trail the recovery.
 func strike_pose(t):
+	var ambush=swing_key=="Knife" and senses.quiet
 	var thrust = swing_key in ["Fists","Knife"]
 	var overhead = swing_key in ["Axe","Hammer"]
 	var grip = loadout.GRIPS[swing_key]
@@ -5132,6 +5166,7 @@ func strike_pose(t):
 	if reverse: twist *= -.88
 	if motion.chain==2: twist *= 1.17
 	var lean = (.024*weight+.059*push) if thrust else (.046*weight+.089*turn*weight)
+	if ambush: lean+=.17*weight
 	var coat = hero.get_node("Coat")
 	if motion.chain==2: lean += .069*push
 	coat.rotation = Vector3(-lean,twist,(.054 if reverse else -.04)*weight)
@@ -5141,13 +5176,13 @@ func strike_pose(t):
 	var head = hero.get_node("Head")
 	head.position = coat.transform*Vector3(0,1.624,-.052)
 	head.rotation = Vector3(.06-lean,.20*twist,-.04*weight)
-	hero.position.y = (.084 if current_room!=null else .019)-hero.scale.y*(.064*weight+.044*push)
+	hero.position.y = traverse.elevation(self)+(.084 if current_room!=null else .019)-hero.scale.y*(.064*weight+.044*push)
 	motion.brace(hero,weight,push,reverse)
 	var rest = grip[0]
 	var hand = Vector3(.35,1.37,-.235)
 	var angle = Vector3(.17,-.36,.0)
 	if thrust:
-		hand = hand.lerp(Vector3(.067,1.36 if swing_key=="Fists" else 1.19,-.78),push)
+		hand = hand.lerp(Vector3(.067,1.54 if ambush else 1.36 if swing_key=="Fists" else 1.19,-.78),push)
 		angle = Vector3(.19*(1.-push),-.34*(1.-push),-.23)
 	elif swing_key=="Hammer":
 		hand = Vector3(.317,1.58,-.19).lerp(Vector3(.095,1.06,-.51),smoothstep(load_t,end_t-.04,t))
