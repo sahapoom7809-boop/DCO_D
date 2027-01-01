@@ -24,13 +24,16 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.60.0 · Android ARM64</h2>
-<p>สั่งทีมเปลี่ยนไปหากระสุน ยา หรืออาหารระหว่างภารกิจได้ พร้อมเก็บของเดิมกลับฐาน</p>
+<h2>Last Frontier 0.61.0 · Android ARM64</h2>
+<p>กำหนดให้ทีมสำรวจกลับเมื่อได้ของตามเป้า แล้วลองเทียบเวลากลับในเครื่องมือวางแผนด้านล่าง</p>
 <a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.3 MB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.60.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.61.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
+<details class="card"><summary>ตั้งทีมกลับอัตโนมัติ</summary>
+<p>หลังส่งทีม เปิดชุมชน → ทีมสำรวจ / จัดเวร → ติดตามทุกทีม เลือกทีมแล้วแตะ “กลับที่” เพื่อเปลี่ยนเปอร์เซ็นต์ เป้าคิดจากช่องรวมของทีมและปัดขึ้น</p>
+<p>ระบบข้ามเป้าที่เก็บได้แล้ว หากต้องการกลับทันทีให้ใช้วิทยุเรียกกลับ</p></details>
 <details class="card"><summary>วิธีเปลี่ยนของที่ทีมกำลังหา</summary>
 <p>เปิดชุมชน → ทีมสำรวจ / จัดเวร → ติดตามทุกทีม เลือกทีม แล้วแตะชนิดของที่ต้องการระหว่างเดินทางขาไปหรือค้นหา</p>
 <p>ของที่พบแล้วและเปอร์เซ็นต์ที่ค้นหาไปยังอยู่ครบ หากทีมส่ง SOS ให้ช่วยก่อน ทีมที่กลับฐานแล้วเปลี่ยนเป้าหมายไม่ได้</p></details>
@@ -46,6 +49,7 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <label>วิธีเดินทาง<select id="ride"><option>เดินเท้า</option><option>รถยนต์</option></select></label>
 <label>เป้าหมาย<select id="kind"><option>กระสุน</option><option>ยา</option><option>อาหาร</option></select></label>
 <label>จำนวนสมาชิก<select id="crew"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+<label>กลับเมื่อเก็บได้<select id="goal"><option value="100">เต็มกระเป๋า</option><option value="25">25%</option><option value="50">50%</option><option value="75">75%</option></select></label>
 <label>ระดับไหวพริบต่อคน<select id="rank"></select></label>
 </div>
 <p id="bonus" class="muted"></p>
@@ -55,7 +59,7 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <div class="metric"><small>จำนวนช่องที่คาดว่าจะได้</small><strong id="bags"></strong></div>
 </div>
 <p><strong id="eta"></strong></p>
-<small>คำนวณจากแผนที่เกมใหม่ สมาชิกทุกคนมีไหวพริบระดับเดียวกัน ทีมจะกลับเมื่อเต็มหรือครบเวลา ตัวเลขอาจเปลี่ยนตามสายเชี่ยวชาญ เหตุฉุกเฉิน และการเรียกกลับ</small>
+<small>คำนวณจากแผนที่เกมใหม่ สมาชิกทุกคนมีไหวพริบระดับเดียวกัน ทีมกลับเมื่อถึงเป้าหรือครบเวลา หากเก็บได้พร้อมกันอาจเกินเป้า ตัวเลขอาจเปลี่ยนตามสายเชี่ยวชาญ เหตุฉุกเฉิน และการเรียกกลับ</small>
 </section>
 <style>
 select{font:inherit;display:block;width:100%;margin:5px 0 9px;background:#142033;color:inherit;border:1px solid #517095;border-radius:9px;padding:10px}
@@ -74,11 +78,12 @@ function estimate(){
  const [dx,dy]=z<0?[x,y]:[[0,-196],[196,0],[0,196],[-196,0]][z];
  const travel=2*Math.ceil(Math.hypot(x-dx,y-dy)*(car?.095:.21)),cap=car?10:5;
  const step=(car?32:76)*(1-.04*rank)*(z<0?1:z%3===k?.73:.87);
- const windowMins=(car?300:360)-travel,search=Math.min(windowMins,Math.ceil(step*cap)),slots=Math.min(cap,Math.floor(windowMins/step));
+ const goal=Math.ceil(cap*crew*Number($('goal').value)/100),perMember=Math.ceil(goal/crew);
+ const windowMins=(car?300:360)-travel,search=Math.min(windowMins,Math.ceil(step*perMember)),slots=Math.min(perMember,Math.floor(windowMins/step));
  $('bonus').textContent=name+' • โบนัสต่อรอบ '+perk;
  $('travel').textContent=fmt(travel);$('search').textContent=fmt(search);
  $('bags').textContent=slots*crew+' / '+cap*crew+' ช่อง';
- $('eta').textContent='คาดว่ากลับใน '+fmt(travel+search)+(slots===cap?' • กระเป๋าเต็ม':' • ครบเวลาสำรวจ')
+ $('eta').textContent='คาดว่ากลับใน '+fmt(travel+search)+(slots===cap?' • กระเป๋าเต็ม':slots*crew>=goal?' • ถึงเป้า '+goal+' ช่อง':' • ครบเวลาสำรวจ')
 }
 document.querySelectorAll('#planner select').forEach(n=>n.onchange=estimate);estimate()
 })();
@@ -113,7 +118,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.60.0.apk';
+ const name='Last-Frontier-0.61.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -124,7 +129,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='c5bdb88c57f62d8392d233917d9fadb937cdeef2bcb8735aaf8bb31d19f20c89')throw Error();
+  if(hash!=='9190dbcf3713954e61732024a8e8ac5cdd1349922e94f7e00c4b30b91f4dfb5d')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';
