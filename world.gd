@@ -97,6 +97,7 @@ var ops
 var bonds
 var outbreak
 var daily=preload("res://daily.gd").new()
+var field=preload("res://site_search72.gd").new()
 var patrol=preload("res://patrol.gd").new()
 
 func spawn(p,kind=-1,mutation=-1,raider=false):
@@ -982,6 +983,7 @@ func _process(dt):
 
 func _physics_process(dt):
 	if not game_ready: return
+	field.close_trunk(self,dt)
 	if waiting or journey.choosing or journey.talking!=null: return
 	if tenure.panel!=null or team_open or managing or pack or map_open or opened!=null: return
 	if result!="":
@@ -1157,7 +1159,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.71.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.72.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1323,6 +1325,7 @@ func nearby_action():
 			return "CLAIM BASE"
 	if camp==HOME and not clinic and player.distance_to(camp)<2 and parts>=2:
 		return "BUILD CLINIC"
+	if field.trunk(self)!=-2: return "ค้นท้ายรถ"
 	if fleet.nearest(self)!=-2: return "DRIVE"
 	var people_here = near_people()
 	if not people_here.is_empty(): return "คุยกับ "+people_here[0].title
@@ -1358,6 +1361,7 @@ func interact():
 			hud.queue_redraw()
 		var action when action.begins_with("REPAIR GATE"):
 			repair(closest_shelter())
+		"ค้นท้ายรถ": field.open_trunk(self)
 		"DRIVE","EXIT TRUCK":
 			var prior=player
 			if driving:
@@ -1921,6 +1925,8 @@ func travel(axis,dt):
 		if frontier.stance==0: speed=2.95
 		if senses.quiet: speed = 1.72
 		speed *= (1.+.02*skills.effect(2,0))*instincts.pace(people[0])
+		var strain=field.strain(self) if axis.length()>.1 else 0.
+		if not senses.quiet and frontier.stance!=0: speed*=1.-.32*strain
 		if swing_time>0: speed *= .40 if swing_key in ["Spade","Axe","Bat"] else .64
 		var before = player
 		player = move_actor(player,axis*dt*speed)
@@ -1935,7 +1941,7 @@ func travel(axis,dt):
 				senses.noise(self,player,(1.1 if senses.quiet else 2.7 if frontier.stance==0 else 5.8)*(1.-.12*people[0].get("stealth",0))*instincts.steps(people[0]))
 			skills.on_foot(self,meters,senses.quiet,frontier.stance==1 and not senses.quiet and speed>=4.)
 			if senses.quiet or frontier.stance==0: energy=minf(skills.max_energy(self),energy+dt*3.)
-			else: energy = maxf(0,energy-(.55 if inherited(3) else 1.)*(1.-.1*skills.effect(2,1))*dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2]))*instincts.stamina(people[0]))
+			else: energy = maxf(0,energy-(.55 if inherited(3) else 1.)*(1.-.1*skills.effect(2,1))*dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2]))*instincts.stamina(people[0])*(1.+strain*1.6))
 		stride(hero,dt,axis.length()*(.48 if swing_time>0 else 1.) if meters>.001 else 0.)
 
 func road_clear(point):
@@ -2294,9 +2300,9 @@ var homes
 func furnish(site,offset,kind):
 	var p = site+offset
 	grid.set_point_solid(Vector2i(p))
-	var tall = kind in ["FRIDGE","GUN LOCKER","MEDICINE"]
+	var tall = kind in ["FRIDGE","GUN LOCKER","MEDICINE","ตู้เสื้อผ้า"]
 	var h = 1.68 if tall else .49 if kind in ["NIGHTSTAND","ENDTABLE"] else .80 if kind=="VANITY" else .86
-	var frame = "d2cdb6" if kind in ["FRIDGE","MEDICINE"] else "845337" if kind in ["DRAWERS","NIGHTSTAND","ENDTABLE","PANTRY"] else "69837b" if kind=="VANITY" else "394949"
+	var frame = "845337" if kind=="ตู้เสื้อผ้า" else "d2cdb6" if kind in ["FRIDGE","MEDICINE"] else "845337" if kind in ["DRAWERS","NIGHTSTAND","ENDTABLE","PANTRY"] else "69837b" if kind=="VANITY" else "394949"
 	var base = pos(p,.06)
 	var small = kind in ["NIGHTSTAND","ENDTABLE","DRAWERS"]
 	var bottom = .17 if small else .035
@@ -2310,11 +2316,17 @@ func furnish(site,offset,kind):
 	elif residential(site) and offset.y>0: unit.rotation.y = PI
 	homes.detailing(self,unit,kind,h,frame)
 	var face = block(unit,Vector3(0,(h+bottom)*.5,.415),Vector3(.86,h-bottom-.053,.062),frame)
-	var count = 3 if kind=="DRAWERS" else 0 if kind=="FRIDGE" else 1
+	var count = 3 if kind=="DRAWERS" else 0 if kind in ["FRIDGE","ตู้เสื้อผ้า"] else 1
 	for i in count:
 		var y = (i+.5)*h/count-h*.5
 		block(face,Vector3(0,y,.05),Vector3(.39,.045,.079),"2a3233")
 		block(face,Vector3(0,y-h/count*.44,.04),Vector3(.86,.022,.018),"393531")
+	if kind=="ตู้เสื้อผ้า":
+		block(face,Vector3(0,0,.039),Vector3(.023,1.55,.02),"372b24")
+		for side in [-1,1]:
+			block(face,Vector3(side*.19,.24,.042),Vector3(.32,.81,.018),"ae784d")
+			block(face,Vector3(side*.058,-.14,.08),Vector3(.032,.18,.05),"dfbc74")
+			block(unit,Vector3(side*.22,.85,0),Vector3(.32,1.41,.29),"536676" if side==1 else "a89a72")
 	if kind=="MEDICINE":
 		block(face,Vector3(0,.4,.06),Vector3(.36,.098,.031),"ae3b2e")
 		block(face,Vector3(0,.4,.06),Vector3(.098,.36,.031),"ae3b2e")
@@ -4195,7 +4207,7 @@ func draw_bag():
 	journey.chat.fit(self,p+Vector2(-218,-267),hint,662,20,mint)
 	label_at(p+Vector2(-555,-203),"อุปกรณ์ที่สวม",23,plain)
 	label_at(p+Vector2(-209,-201),"ช่องด่วน   1–4",22,gold)
-	label_at(p+Vector2(-209,-71),"กระเป๋าเป้",22,plain)
+	journey.chat.fit(self,p+Vector2(-209,-71),"เป้ • %.1f กก. • วิ่ง %d%%"%[field.mass(self),roundi(100.-32.*field.strain(self))],350,20,gold)
 	var remote = opened!=null or near_store()
 	var preview = "" if remote else inspect_key()
 	label_at(p+Vector2(226,-201),thai(caches[opened].kind) if opened!=null else ("ตู้อาวุธ" if personal.weapons_page else "คลังฐาน") if remote else "ตรวจอาวุธ" if preview!="" else "คลังอยู่ที่โต๊ะแผนที่",22,gold)

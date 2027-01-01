@@ -68,6 +68,8 @@ func valid(s):
 				if not trip.pickups is Array or trip.pickups.size()!=trip.load: return false
 				for kind in trip.pickups:
 					if not kind is int or kind not in range(3): return false
+			if trip.has("site") and not trip.get("leg") is float: return false
+			if not preload("res://site_search72.gd").new().valid(trip): return false
 			if trip.has("lead"):
 				if not trip.lead is int or trip.lead not in range(s[18].size()): return false
 				if not trip.get("zone") is int or trip.zone not in range(-1,4) or not point(trip.get("start")) or not trip.get("risk") is bool: return false
@@ -84,6 +86,7 @@ func valid(s):
 		var first=s[18][leader][6].trip
 		for idx in teams[leader]:
 			var member=s[18][idx][6].trip
+			if member.get("site")!=first.get("site"): return false
 			if member.car!=first.car or member.kind!=first.kind or member.zone!=first.zone: return false
 	if not s[22] is Dictionary or s[22].size() not in [6,8]: return false
 	if s[20]!=Vector2(0,10) and not s[22].has(s[20]): return false

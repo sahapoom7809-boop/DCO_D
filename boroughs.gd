@@ -450,7 +450,7 @@ func decorate(w,p,kind,x,z,storey,n):
 		var wide = x>4
 		bed(w,p+Vector2(left,back),false)
 		if x>5: bed(w,p+Vector2(left+1,back),false)
-		fixture(w,p,-2,back,"NIGHTSTAND",{"Bandage":1,"Alarm":1} if storey else {"Alarm":1,"Bandage":1})
+		fixture(w,p,-2,back,"ตู้เสื้อผ้า" if wide else "NIGHTSTAND",{"Bandage":1,"Alarm":1} if storey else {"Alarm":1,"Bandage":1})
 		fixture(w,p,right,back,"VANITY",{"Bandage":2,"Medkit":1})
 		for a in range(2,x):
 			for b in range(back,0):

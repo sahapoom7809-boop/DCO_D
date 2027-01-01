@@ -147,17 +147,23 @@ func persist(w):
 func send(w,g,k,by_car):
 	return launch(w,[g.id],k,by_car,-1,false)
 
-func launch(w,ids,k,car,z,equip,slot=-1):
+func launch(w,ids,k,car,z,equip,slot=-1,site=null):
 	if ids.is_empty() or ids.size()>4: return "เลือกสมาชิกที่พร้อม 1–4 คน"
 	var team=[]
 	for i in ids:
 		if ids.count(i)>1 or i not in range(w.guards.size()) or not eligible(w,w.guards[i]): return "ต้องอยู่ในฐาน • ชีวิต 40 ขึ้นไป • ไม่ติดเชื้อหรือติดภารกิจ"
 		team.append(w.guards[i])
 	var cost=0
+	var route={}
+	if site!=null:
+		if car and slot not in choices(w): return "เลือกรถที่ช่อง P"
+		route=w.field.prepare(w,site,car,slot,k)
+		if route.is_empty(): return "ไม่มีของชนิดนี้ที่เข้าถึงได้ หรือเส้นทางไกลเกินไป"
+		z=posmod(roundi((site.angle()+PI*.5)/(PI*.5)),4)
 	if car:
 		if car_away or w.driving: return "รถติดภารกิจอยู่"
 		if slot< -1 or slot not in choices(w): return "เลือกคันที่พร้อมใช้งานในช่อง P ของฐาน"
-		cost=fuel_cost(w,z,slot)
+		cost=fuel_cost(w,z,slot) if site==null else route.cost
 		if cost<0 or cost>100: return fuel_hint(cost)
 		var tank=w.ops.car if slot<0 else w.fleet.parked[slot].get("cargo",[70.])
 		var required=maxi(MIN_FUEL,cost)
@@ -171,7 +177,7 @@ func launch(w,ids,k,car,z,equip,slot=-1):
 		car_away=true
 		w.truck.hide()
 		w.refresh_vehicle()
-	var leg=duration(w,z,car)
+	var leg=duration(w,z,car) if site==null else route.leg
 	var time=time_limit(car)
 	var danger=z>=0 and w.defense.day>=3 and (w.defense.day+z+ids[0])%3==0
 	for g in team:
@@ -179,18 +185,25 @@ func launch(w,ids,k,car,z,equip,slot=-1):
 		w.end_shift(g)
 		g.order="trip"
 		g.life.trip={"kind":k,"car":car,"time":time,"load":0,"progress":0.,"lead":ids[0],"zone":z,"leg":leg,"out":leg,"back":-1.,"sos":0.,"risk":danger,"start":w.camp}
+		if site!=null:
+			g.life.trip.merge({"site":site,"stop":route.stash,"checked":[],"haul":{},"pickups":[],"walk":0.,"waiting":0.,"leaving":false})
+			g.life.trip.risk=false
 		if car and g.id==ids[0]: g.life.trip.fuel_cost=cost
 		g.body.hide()
 		g.in_car=true
 		g.task="หา"+GOODS[k]
-	if not team.is_empty() and team[0].life.has("trip") and team[0].life.trip.has("lead"): display_trip(w,team,w.guards[team[0].life.trip.lead].life.trip,0.)
+	if site!=null:
+		w.field.attach(w,team[0].life.trip,route)
+		w.field.place(w,team[0].life.trip,route,team,0.)
+	elif not team.is_empty() and team[0].life.has("trip") and team[0].life.trip.has("lead"): display_trip(w,team,w.guards[team[0].life.trip.lead].life.trip,0.)
 	persist(w)
-	return "ส่งทีม %d คน • "%ids.size()+title(w,z)+" • หา"+GOODS[k]
+	return "ส่งทีม %d คน • "%ids.size()+(w.field.name_of(w,site) if site!=null else title(w,z))+" • หา"+GOODS[k]
 
 func crew(w,id):
 	return w.guards.filter(func(g):return g.life.has("trip") and g.life.trip.get("lead",g.id)==id)
 
 func position(w,t):
+	if t.has("site"): return travel_paths[t.lead].at if t.lead in travel_paths else t.site
 	if not t.has("lead") or t.zone<0: return w.camp
 	var end=destination(w,t.zone)
 	if t.back>=0.: return w.camp.lerp(end,t.back/maxf(1.,t.leg))
@@ -203,7 +216,7 @@ func recall(w,t):
 	if t.back>=0.: return
 	t.back=maxf(0.,t.leg-t.out)
 	t.out=0.
-	t.time=t.back
+	t.time=t.back+(ceilf(t.walk/3.)+1. if t.has("site") else 0.)
 	t.sos=0.
 	t.risk=false
 
@@ -214,7 +227,9 @@ func mark(w,r,o,s):
 		if t.get("lead",g.id)!=g.id: continue
 		var pt=travel_paths[g.id].at if travel_paths.has(g.id) else position(w,t)
 		var col="ff8062" if t.get("sos",0.)>0 else "5de9f5"
-		if w.map_open and t.has("lead") and t.zone>=0:
+		if w.map_open and g.id in travel_paths:
+			w.field.draw_path(w,travel_paths[g.id],o,s,col)
+		elif w.map_open and t.has("lead") and t.zone>=0:
 			w.hud.draw_dashed_line(o+t.start*s,o+destination(w,t.zone)*s,Color(col),1.8,7.)
 		w.pin(r,o,pt,s,col,6)
 		var at=o+pt*s
@@ -301,6 +316,10 @@ func redirect(w,t,k):
 func cargo(w,team,_kind):
 	var result={}
 	for g in team:
+		if g.life.trip.has("haul"):
+			var haul=g.life.trip.haul
+			for item in haul: result[item]=result.get(item,0)+haul[item]
+			continue
 		var slots=pickups(g.life.trip)
 		if slots.is_empty(): continue
 		# One skill bonus per member, determined by the first collected slot.
@@ -321,7 +340,7 @@ func cargo(w,team,_kind):
 	return result
 
 func manifest(items):
-	var names={"Parts":"อะไหล่","Medkit":"ชุดยา","Food":"อาหาร","Cure":"ยาแก้เชื้อ","Rifle rounds":"ไรเฟิล","Pistol rounds":"ปืนพก"}
+	var names={"Bandage":"ผ้าพันแผล","Shells":"ลูกซอง","Water":"น้ำ","Coffee":"กาแฟ","Snack":"ขนม","Parts":"อะไหล่","Medkit":"ชุดยา","Food":"อาหาร","Cure":"ยาแก้เชื้อ","Rifle rounds":"ไรเฟิล","Pistol rounds":"ปืนพก"}
 	var lines=[]
 	for key in items: lines.append(names[key]+" +"+str(items[key]))
 	return " • ".join(lines) if lines.size() else "ยังไม่มีของ"
@@ -342,7 +361,7 @@ func expedition_move(w,team,t,minutes):
 		var left=maxf(0.,w.ops.car[0]-t.fuel_cost*minutes/(2.*t.leg))
 		w.ops.car[0]=roundf(left) if absf(left-roundf(left))<0.0000001 else left
 	if t.zone<0: return
-	var meters=t.start.distance_to(destination(w,t.zone))*minutes/t.leg
+	var meters=t.start.distance_to(t.get("site",destination(w,t.zone)))*minutes/t.leg
 	if t.car:
 		w.skills.travel_extra(w,0,meters,w.guards[t.lead])
 	else:
@@ -352,6 +371,9 @@ func tick(w,g,dt):
 	var t=g.life.trip
 	if t.get("lead",g.id)!=g.id: return
 	var team=crew(w,g.id)
+	if t.has("site"):
+		w.field.tick(w,t,team,dt)
+		return
 	var mins=minf(t.time,dt*w.GAME_MINUTES_PER_SECOND)
 	if not t.has("lead"):
 		collect(w,g,mins)
@@ -442,7 +464,7 @@ func deliver(w,team):
 		viewing=-1
 		overview=from_list
 		from_list=false
-	w.bonds.news(w,"ทีม "+leader.title+" กลับจาก"+title(w,t.get("zone",-1))+" • "+manifest(items))
+	w.bonds.news(w,"ทีม "+leader.title+" กลับจาก"+(w.field.name_of(w,t.site) if t.has("site") else title(w,t.get("zone",-1)))+" • "+manifest(items))
 	persist(w)
 
 func leaders(w):
@@ -479,6 +501,7 @@ func assist(w,t):
 	var g=helper(w,t)
 	if g==null: return false
 	g.ammo-=3
+	if t.has("site") and t.lead in travel_paths: travel_paths[t.lead].timer=18.
 	t.sos=0.
 	t.risk=false
 	for member in crew(w,t.lead): member.task=status(t)
@@ -556,6 +579,7 @@ func choose_member(w,g):
 func input(w,e,tap,key):
 	if not panel and (w.skills.shown or w.bonds.shown or w.ops.shown or w.recovery_team.shown or w.supply.shown or w.crossings.shown): return false
 	if key==KEY_L or tap and rect(w,-1).has_point(e.position):
+		w.field.reset()
 		panel=not panel
 		overview=false
 		from_list=false
@@ -620,15 +644,28 @@ func input(w,e,tap,key):
 				viewing=-1
 				from_list=false
 		return true
+	if w.field.click(w,e.position): return true
+	if w.field.selected!=null:
+		if w.field.button(w,4).has_point(e.position):
+			w.field.options(w)
+			w.field.picking=true
+			return true
+		if w.field.button(w,5).has_point(e.position):
+			w.city.target=w.field.selected
+			w.team_open=false
+			panel=false
+			w.toggle_map()
+			return true
 	if rect(w,-2).has_point(e.position): cycle(w)
 	if rect(w,-3).has_point(e.position): armed=not armed
 	for i in 5:
-		if rect(w,20+i).has_point(e.position): zone=i if i<4 else -1
+		if w.field.selected==null and rect(w,20+i).has_point(e.position): zone=i if i<4 else -1
 	for k in 3:
 		if rect(w,k).has_point(e.position):
-			note=launch(w,chosen,k,vehicle,zone,armed,vehicle_slot)
+			note=launch(w,chosen,k,vehicle,zone,armed,vehicle_slot,w.field.selected)
 			if not chosen.is_empty() and w.guards[chosen[0]].life.has("trip"):
 				chosen.clear()
+				w.field.reset()
 				vehicle=false
 				vehicle_slot=-1
 	return true
@@ -673,7 +710,7 @@ func draw(w):
 	if t!=null:
 		var team_out=crew(w,viewing)
 		var total=load_total(team_out)
-		line(w,46,-165,"ทีม "+w.guards[viewing].title+" • "+title(w,t.get("zone",-1)),490,24,"ffcb81")
+		line(w,46,-165,"ทีม "+w.guards[viewing].title+" • "+(w.field.name_of(w,t.site) if t.has("site") else title(w,t.get("zone",-1))),490,24,"ffcb81")
 		line(w,46,-132,status(t)+"   /   "+("รถ" if t.car else "เดินเท้า")+"   /   %d คน"%team_out.size())
 		var limit=team_out.size()*bag_limit(t.car)
 		line(w,46,-101,"%d/%d ช่อง • ถึงฐานไม่เกิน "%[total,limit]+arrival(w,t.time),498,19)
@@ -699,7 +736,18 @@ func draw(w):
 		else: w.chip(rect(w,-6),action)
 		w.chip(rect(w,-5),"กำลังกลับฐาน" if t.get("back",-1.)>=0 else "วิทยุเรียกกลับ")
 		return
-	if chosen.is_empty(): line(w,46,-163,"แตะเขตบนแผนที่ • "+title(w,zone),498,21,"ffcb81")
+	w.field.choose_ui(w)
+	if w.field.picking: return
+	if w.field.selected!=null:
+		var valid_car=not vehicle or vehicle_slot in choices(w)
+		if valid_car:
+			var plan=w.field.plan(w,w.field.selected,vehicle,vehicle_slot,true)
+			line(w,45,120,"ไปกลับ %d นาที • จุ %d ช่อง"%[int(plan.leg*2),chosen.size()*bag_limit(vehicle)],495,18)
+			line(w,45,221,fuel_hint(plan.cost) if vehicle else "เลือกประเภทของที่ต้องการด้านล่าง",495,18,"ffce8f")
+		w.chip(rect(w,-2),ride(w))
+		w.chip(rect(w,-3),"เติมกระสุนจากคลัง" if armed else "กระสุนที่มีอยู่")
+		for k in 3: w.chip(rect(w,k),"หา"+GOODS[k])
+		return
 	for i in 4: h.draw_line(rect(w,24).get_center(),rect(w,20+i).get_center(),Color("51776b"),3.)
 	for i in 5:
 		var z=i if i<4 else -1
@@ -713,10 +761,10 @@ func draw(w):
 	if not chosen.is_empty():
 		var latest=0.
 		for k in 3: latest=maxf(latest,forecast(w,chosen,vehicle,zone,k)[1])
-		line(w,46,-164,"คาดว่ากลับไม่เกิน "+arrival(w,latest)+" หากไม่มีเหตุฉุกเฉิน",495,18,"97e3c8")
+		if not vehicle: line(w,46,222,"กลับไม่เกิน "+arrival(w,latest)+" • จำนวนโดยประมาณ",495,16)
 		if vehicle and vehicle_slot in choices(w):
 			line(w,46,222,fuel_hint(fuel_cost(w,zone,vehicle_slot,true)),495,18,"ffcb81")
-		else: line(w,46,222,"ตัวเลขบนปุ่มคือจำนวนช่องที่คาดว่าจะหาได้",495,16)
+		elif vehicle: line(w,46,222,"เลือกรถที่พร้อมใช้งานในช่อง P",495,16)
 	w.chip(rect(w,-2),ride(w))
 	w.chip(rect(w,-3),"เติมกระสุนจากคลัง" if armed else "กระสุนที่มีอยู่")
 	for k in 3:
@@ -743,7 +791,7 @@ func display_trip(w,team,t,dt):
 	var home=w.car_pos if t.car else t.start
 	var target=route_target(w,t.zone)
 	if not travel_paths.has(id):
-		var route=make_path(w,home,target)
+		var route=make_path(w,home,target) if t.car else w.field.road(w,home,target)
 		if route.point_count==0: return
 		var finish=point_on(route,1.)
 		var stash=finish+Vector2(6,5)
@@ -753,8 +801,8 @@ func display_trip(w,team,t,dt):
 			if gap<distance and not w.city.upstairs(pt):
 				stash=pt
 				distance=gap
-		var search=make_path(w,finish,stash)
-		if search.point_count<2: search=make_path(w,finish,finish+Vector2(6,5))
+		var search=w.field.access(w,w.caches[stash].room,stash,finish) if stash in w.caches else null
+		if search==null or search.point_count<2: search=make_path(w,finish,finish+Vector2(6,5))
 		var record={"stash":stash,"route":route,"search":search,"entry":{},"at":home}
 		for g in team:
 			record.entry[g.id]=make_path(w,g.p,home)
