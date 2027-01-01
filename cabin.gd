@@ -45,6 +45,16 @@ func build(w,crew):
 	vehicle.add_child(root)
 	roster=crew.duplicate()
 	var waist=[.812,.724,.883,.87][k]
+	var height=[1.41,1.223,1.825,1.57][k]
+	var depth=[.83,1.15,2.25,1.68][k]
+	var z=[-.11,.11,.29,.25][k]
+	var roof=w.block(root,Vector3(0,height,z),Vector3(1.32,.08,depth),w.fleet.PAINT[k])
+	roof.material_override=StandardMaterial3D.new()
+	roof.material_override.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	roof.material_override.albedo_color=Color(Color(w.fleet.PAINT[k]),.49)
+	for s in [-1,1]:
+		w.block(root,Vector3(s*.65,height,z),Vector3(.058,.076,depth+.04),w.fleet.PAINT[k])
+		w.block(root,Vector3(0,height,z+s*depth*.5),Vector3(1.31,.079,.062),w.fleet.PAINT[k])
 	w.block(root,Vector3(0,waist+.026,.21),Vector3(1.44,.055,1.86),"1a2428")
 	for s in [-1,1]:
 		var hinge=Node3D.new()
@@ -107,11 +117,16 @@ func tick(w,dt):
 	rider.visible=not w.hero.visible
 	if w.hero.visible:
 		w.hero.position=w.pos(outside).lerp(w.pos(w.car_pos),t*.67)
+		w.hero.position.y=-.27*t
+		w.hero.get_node("Coat").rotation.x=-.41*t
+		w.motion.stance(w.hero,0,Vector3(-.12,.13+.4*t,-.55*t),-.28*t,0.,-.12)
+		w.motion.stance(w.hero,1,Vector3(.12,.13+.22*t,.18*t),0.,0.,.12)
 		w.hero.rotation.y=side*PI*.5
 		w.bend_arm(w.hero,0,Vector3(-.26,1.16,-.19),Vector3(-.14,1.04,-.47))
 	if remaining==0:
 		w.hero.visible=not w.driving
 		w.hero.position=w.pos(w.player)
+		w.stride(w.hero,0.,0.)
 		w.mixer.play(w,"slam",w.player,-7.,6.,.78)
 		if not w.driving: clear_all(w)
 
@@ -141,3 +156,57 @@ func seating(w):
 		w.hud.draw_rect(Rect2(point,Vector2(132,31)),Color("0c1b23ed"))
 		var title=(["ขับ","หน้า","หลัง","หลัง"][i]+" • "+labels[i]) if i<labels.size() else "ว่าง"
 		w.journey.chat.fit(w,point+Vector2(7,22),title,118,16,Color("ffd189") if i==0 else Color("bde5de"))
+
+var approach=[]
+func driver_point(w):
+	return w.car_pos+Vector2(1.38,-.09).rotated(-w.truck.rotation.y)
+
+func approach_car(w):
+	var end=driver_point(w)
+	if w.player.distance_to(end)<.23: return true
+	var local=(w.player-w.car_pos).rotated(w.truck.rotation.y)
+	for sign_z in ([1.,-1.] if local.y>0 else [-1.,1.]):
+		var candidates=[]
+		if local.x<1.25:
+			if local.x<0 and absf(local.y)<1.96: candidates.append(Vector2(-1.42,sign_z*2.08))
+			candidates.append(Vector2(1.42,sign_z*2.08))
+		candidates.append(Vector2(1.38,-.09))
+		var start=w.player
+		var okay=true
+		var trail=[]
+		for point in candidates:
+			var goal=w.car_pos+point.rotated(-w.truck.rotation.y)
+			var steps=maxi(1,ceili(start.distance_to(goal)*15.))
+			for j in steps:
+				var test=start.lerp(goal,float(j+1)/steps)
+				if not w.floor_clear(test) or w.occupied_by_actor(test,w.hero):
+					okay=false
+					break
+			if not okay: break
+			start=goal
+			trail.append(goal)
+		if okay:
+			approach=trail
+			w.fingers.clear()
+			w.shooting=false
+			return false
+	w.notice="ทางไปประตูคนขับถูกขวาง"
+	w.notice_time=2.
+	return false
+
+func walk_in(w,dt):
+	var before=w.player
+	var goal=approach.front()
+	w.player=w.move_actor(before,before.move_toward(goal,2.55*dt)-before)
+	var delta=w.player-before
+	if delta.length()<.0001 and goal.distance_to(before)>.04:
+		approach.clear()
+		return
+	w.hero.position=w.pos(w.player)
+	if delta.length()>.001: w.hero.rotation.y=atan2(-delta.x,-delta.y)
+	w.hero.set_meta("travel_delta",delta)
+	w.stride(w.hero,dt,.75)
+	w.combat_pose(w.hero,false,dt)
+	if w.player.distance_to(goal)<.04:
+		approach.pop_front()
+		if approach.is_empty() and w.player.distance_to(driver_point(w))<.22: w.interact()

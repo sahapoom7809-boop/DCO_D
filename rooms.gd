@@ -404,3 +404,49 @@ func bunk(w,t,n,x,medical):
 	if medical:
 		for size in [Vector3(.18,.047,.02),Vector3(.046,.18,.02)]:
 			w.block(t,Vector3(x+.42,y+.1,.414),size,"cd5146")
+
+func at_station(w,p,k):
+	if w.camp==w.HOME or w.level(k)<=0: return false
+	var d=p-anchor(w,w.camp,k)
+	return absf(d.x)<=.82 and d.y>=.66 and d.y<=1.54 and w.clear_line(p,p-Vector2.DOWN*maxf(0.,d.y-.85))
+
+func lie_down(w,g,medical):
+	var b=g.body
+	var k=0 if medical else 2
+	var number=0
+	if b==w.hero:
+		number=w.recovery_team.used(w) if medical else w.guards.filter(func(a):return a.joined and a.life.job==6).size()
+	else:
+		for a in w.guards:
+			if a==g: break
+			if a.joined and (a.life.job==0 and (a.hp<84 or w.recovery_team.resting(a)) if medical else a.life.job==6): number+=1
+	var center=w.pos(w.recovery_team.ward(w),.9)
+	var yaw=-PI*.5
+	if w.camp!=w.HOME and k in w.forts[w.camp].models:
+		var model=w.forts[w.camp].models[k]
+		var capacity=w.level(k)*(1 if medical else 2)
+		if number>=capacity:
+			var remaining=number-capacity
+			for j in w.daily.yard_nodes.size():
+				if w.daily.addons(w)[j]!=(w.daily.MEDICAL if medical else w.daily.BUNK): continue
+				if not medical and remaining>=2:
+					remaining-=2
+					continue
+				center=w.daily.yard_nodes[j].position+Vector3(0. if medical else -.4+.8*remaining,.51,0)
+				yaw=PI
+				break
+		elif medical:
+			center=model.position+Vector3(.5,.865 if number==0 else .73+.69*number,-.05)
+		else:
+			center=model.position+Vector3([0.,-.96,.96][number/2]*model.scale.x,.735+1.12*(number%2),0)
+			yaw=0.
+	b.rotation=Vector3(PI*.5,yaw,0)
+	b.position=center-b.basis*Vector3(0,.9,0)
+	b.get_node("Contact").hide()
+	g.tool.hide()
+	w.motion.reset_ankles(b)
+	b.get_node("Coat").transform=Transform3D.IDENTITY
+	b.get_node("Head").position=Vector3(0,1.624,-.052)
+	for i in 2:
+		var s=i*2-1
+		w.bend_arm(b,i,Vector3(.26*s,1.1,-.07),Vector3(.11*s,.96,-.2))

@@ -66,7 +66,7 @@ func coma(g):
 	return g.joined and g.hp<=0 and g.order!="retired"
 
 func treatment(w):
-	return can_admit(w,null) and (remaining(w.people[0])>0 or w.hp<w.skills.max_hp(w)) and w.activities.near(w,ward(w))
+	return can_admit(w,null) and (remaining(w.people[0])>0 or w.hp<w.skills.max_hp(w)) and w.activities.near(w,ward(w)) and w.player.distance_to(ward(w))<=1.65
 
 func bed(w,g):
 	if g.get("bed_site")==w.camp and g.get("medical")==has_ward(w): return

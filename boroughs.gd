@@ -181,7 +181,7 @@ func build(w,site,kind,n,annex=false,storeys=0):
 		if i>0: w.prop(w.pos(p,.008),Vector3(30.9,.014,30.9),"171c1e")
 		for row in range(-z,z):
 			var boards = ["956d4c","896145"] if kind<3 or kind==7 else ["969586","8c8e84"]
-			w.prop(w.pos(p+Vector2(0,row+.5),.058),Vector3(x*2.,.07,.992),boards[posmod(row,2)])
+			w.prop(w.pos(p+Vector2(0,row+.5),.058),Vector3(x*2.+.04,.07,1.002),boards[posmod(row,2)])
 		w.prop(w.pos(p+Vector2(0,-z),1.745),Vector3(2*x+.32,3.49,.32),PAINT[kind])
 		w.prop(w.pos(p+Vector2(-x,0),1.745),Vector3(.32,3.49,2*z),PAINT[kind])
 		if p in wings:
@@ -271,6 +271,12 @@ func facade(w,root,kind,x,z,count,n):
 	var public_site = kind>=3 and kind<=6
 	var site = Vector2(root.position.x,root.position.z)
 	var sash = false
+	for s in [-1,1]:
+		w.block(root,Vector3(.801*s,1.21,z+.17),Vector3(.148,2.46,.26),accent)
+		w.block(root,Vector3(s*x,1.46,-z),Vector3(.39,2.94,.38),accent)
+	w.block(root,Vector3(0,2.31,z+.18),Vector3(1.81,.21,.28),accent)
+	w.block(root,Vector3(0,2.43,z+.51),Vector3(2.54,.115,1.08),accent).rotation.x=.12
+	w.block(root,Vector3(0,2.83,-z),Vector3(x*2+.4,.19,.33),accent)
 	for i in count:
 		var base = i*2.88
 		if i>0:

@@ -126,11 +126,11 @@ func launch(w,ids,k,car,z,equip,slot=-1):
 			if slot not in choices(w): return "รถคันนี้ไม่อยู่ในเขตฐาน"
 			var c=w.fleet.parked[slot]
 			var cargo=c.get("cargo",[70.,false,false,0,0,0])
-			if c.hp<=0 or cargo[1] or cargo[0]<5.: return "รถไม่พร้อม • ตรวจสภาพและน้ำมัน"
+			if c.hp<=0 or cargo[1]: return "รถไม่พร้อม • ตรวจสภาพรถและยาง"
 			w.fleet.swap(w,slot)
 		if w.car_pos.distance_to(w.camp)>28.: return "จอดรถคันปัจจุบันในระยะ 28 ม. จากฐานก่อน"
-		if w.fleet.hp<=0 or w.ops.car[1] or w.ops.car[0]<5.: return "ซ่อมรถและเติมน้ำมันอย่างน้อย 5% ก่อน"
-		w.ops.car[0]-=5.
+		if w.fleet.hp<=0 or w.ops.car[1]: return "ซ่อมรถและยางก่อน"
+		w.ops.car[0]=maxf(0.,w.ops.car[0]-5.)
 		car_away=true
 		w.truck.hide()
 		w.refresh_vehicle()
@@ -145,6 +145,7 @@ func launch(w,ids,k,car,z,equip,slot=-1):
 		g.body.hide()
 		g.in_car=true
 		g.task="หา"+GOODS[k]
+	if not team.is_empty() and team[0].life.has("trip") and team[0].life.trip.has("lead"): display_trip(w,team,w.guards[team[0].life.trip.lead].life.trip,0.)
 	persist(w)
 	return "ส่งทีม %d คน • "%ids.size()+title(w,z)+" • หา"+GOODS[k]
 
@@ -173,7 +174,7 @@ func mark(w,r,o,s):
 		if not g.life.has("trip"): continue
 		var t=g.life.trip
 		if t.get("lead",g.id)!=g.id: continue
-		var pt=position(w,t)
+		var pt=travel_paths[g.id].at if travel_paths.has(g.id) else position(w,t)
 		var col="ff8062" if t.get("sos",0.)>0 else "5de9f5"
 		if w.map_open and t.has("lead") and t.zone>=0:
 			w.hud.draw_dashed_line(o+t.start*s,o+destination(w,t.zone)*s,Color(col),1.8,7.)
@@ -362,6 +363,7 @@ func tick(w,g,dt):
 		member.life.food=maxf(0.,member.life.food-used*.055)
 		member.task=status(t)
 	if t.back==0. or t.time<=0.: deliver(w,team)
+	else: display_trip(w,team,t,dt)
 
 func deliver(w,team):
 	var spot=w.free_place(w.camp+Vector2(0,2),team[0].body)
@@ -369,6 +371,10 @@ func deliver(w,team):
 	var first=team[0]
 	var leader=w.guards[first.life.trip.get("lead",first.id)]
 	var t=leader.life.trip
+	if travel_paths.has(leader.id):
+		var visual=travel_paths[leader.id]
+		if visual.has("truck"): visual.truck.queue_free()
+		travel_paths.erase(leader.id)
 	var items=cargo(w,team,t.kind)
 	for key in items: w.supply.store(w,key,items[key])
 	for g in team:
@@ -671,3 +677,90 @@ func draw(w):
 		var label="หา"+GOODS[k]
 		if not chosen.is_empty(): label+=" ~%d"%forecast(w,chosen,vehicle,zone,k)[0]
 		w.chip(rect(w,k),label)
+
+# Transient paths are rebuilt after a load. The trip clock remains authoritative.
+var travel_paths={}
+
+func make_path(w,a,b):
+	var curve=Curve2D.new()
+	var path=w.nav.get_point_path(Vector2i(w.safe_tile(a)),Vector2i(w.safe_tile(b)))
+	if path.is_empty(): return curve
+	for p in path: curve.add_point(p)
+	return curve
+
+func point_on(path,fraction):
+	return path.sample_baked(clampf(fraction,0.,1.)*path.get_baked_length())
+
+func display_trip(w,team,t,dt):
+	var id=t.lead
+	var local=t.zone<0
+	var home=w.car_pos if t.car else t.start
+	var target=destination(w,t.zone) if not local else w.gate(w.camp)+Vector2(8,9)
+	if not travel_paths.has(id):
+		var route=make_path(w,home,target)
+		if route.point_count==0: return
+		var finish=point_on(route,1.)
+		var stash=finish+Vector2(6,5)
+		var distance=42.
+		for pt in w.caches:
+			var gap=finish.distance_to(pt)
+			if gap<distance and not w.city.upstairs(pt):
+				stash=pt
+				distance=gap
+		var search=make_path(w,finish,stash)
+		if search.point_count<2: search=make_path(w,finish,finish+Vector2(6,5))
+		var record={"stash":stash,"route":route,"search":search,"entry":{},"at":home}
+		for g in team:
+			record.entry[g.id]=make_path(w,g.p,home)
+		if t.car: record.truck=w.fleet.body(w,w.fleet.kind,home,w.truck.rotation.y)
+		travel_paths[id]=record
+	var r=travel_paths[id]
+	var elapsed=time_limit(t.car)-t.time
+	var leg=maxf(1.,t.leg)
+	var portion=minf(3.,leg*.22)
+	var fraction=clampf((leg-t.out-portion)/(leg-portion),0.,1.)
+	if local: fraction=minf(1.,minf(elapsed,t.time)/8.)
+	elif t.back>=0.: fraction=t.back/leg
+	var center=point_on(r.route,fraction)
+	var heading=center-r.get("vehicle_pos",home)
+	r.vehicle_pos=center
+	r.at=center
+	if t.car:
+		if heading.length_squared()>.00001:
+			r.truck.rotation.y=atan2(-heading.x,-heading.y)
+			for wheel in r.truck.get_children(): wheel.rotation.x-=heading.length()/.319
+		r.truck.position=w.pos(center)
+	var searching=fraction>=.9999 and t.back<0
+	for i in team.size():
+		var g=team[i]
+		var path=r.entry[g.id]
+		var before=g.p
+		var pt=center
+		var walking=not t.car
+		var gathering=false
+		if fraction<=0 and t.back<0 and path.point_count>0:
+			pt=point_on(path,elapsed/portion)
+			walking=true
+		elif searching and r.search.point_count>1:
+			var duration=maxf(2.,r.search.get_baked_length()/2.65)
+			var cycle=fposmod(elapsed-(8.+portion if local else leg)-i*.42,duration*2.+6.)
+			var part=clampf(minf(cycle,duration*2.+6.-cycle)/duration,0.,1.)
+			pt=point_on(r.search,maxf(0.,part-i*.68/maxf(1.,r.search.get_baked_length())))
+			gathering=part>=.999
+			walking=true
+		elif not t.car:
+			pt=point_on(r.route,fraction+(-1. if t.back<0 else 1.)*i*1.1/maxf(1.,r.route.get_baked_length()))
+		g.p=pt
+		g.body.visible=walking
+		if not walking: continue
+		var d=pt-before
+		g.body.position=w.pos(pt)
+		if d.length()>.001: g.body.rotation.y=atan2(-d.x,-d.y)
+		w.stride(g.body,dt,1. if d.length()>.001 else 0.)
+		w.combat_pose(g.body,false,dt)
+		if gathering:
+			var face=pt.direction_to(r.stash)
+			g.body.rotation.y=atan2(-face.x,-face.y)
+			g.body.get_node("Coat").rotation.x=-.23
+			w.bend_arm(g.body,1,Vector3(.26,1.12,-.22),Vector3(.1,.95+.07*sin(elapsed*5.),-.48))
+		if i==0 and walking: r.at=pt

@@ -36,12 +36,12 @@ func restore(w,data):
 
 func worker(w,k):
 	for g in w.members():
-		if g.life.job==k and g.active and w.supply.on_site(w,g) and not (k==0 and w.recovery_team.resting(g)): return g
+		if g.life.job==k and g.active and (k!=3 or w.rooms.at_station(w,g.p,3)) and w.supply.on_site(w,g) and not (k==0 and w.recovery_team.resting(g)): return g
 	return null
 
 func speed(w,k):
 	var g=worker(w,k)
-	var manual=1. if w.activities.active==k else 0.
+	var manual=1. if w.activities.active==k and (k!=3 or w.rooms.at_station(w,w.player,3)) else 0.
 	if g==null: return manual
 	return manual+1.25+.05*w.rank_of(g.life.work)+(.25 if w.skills.JOB_OUTPUT[g.bio.job]==k else 0.)
 
@@ -159,6 +159,8 @@ func button(w,id):
 		"sleep": return Rect2(p+Vector2(-280,256),Vector2(263,58))
 		"stock": return Rect2(p+Vector2(-4,256),Vector2(274,58))
 		"close": return Rect2(p+Vector2(283,256),Vector2(284,58))
+		"intel": return Rect2(p+Vector2(33,-26),Vector2(247,48))
+		"checkin": return Rect2(p+Vector2(288,-26),Vector2(255,48))
 		"start": return Rect2(p+Vector2(33,30),Vector2(510,52))
 		"prev": return Rect2(p+Vector2(33,100),Vector2(60,55))
 		"next": return Rect2(p+Vector2(483,100),Vector2(60,55))
@@ -234,7 +236,19 @@ func handle(w,e):
 				note=w.notice
 		elif w.level(selected)>0:
 			var crew=staff(w)
-			if key==KEY_F or button(w,"start").has_point(pt): order(w,selected)
+			if selected==5 and button(w,"intel").has_point(pt):
+				var threats=w.outbreak.roaming.groups
+				var closest=INF
+				for group in threats: closest=minf(closest,w.camp.distance_to(group.p))
+				var count=w.enemies.filter(func(e):return e.p.distance_to(w.camp)<42.).size()
+				note="รอบฐาน %d ตัว • บ้านติดเชื้อ %d หลัง • "%[count,w.outskirts.active.size()]+("ฝูงใกล้สุด %d ม."%roundi(closest) if closest<INF else "ไม่พบฝูง")
+			elif selected==5 and button(w,"checkin").has_point(pt):
+				var teams=w.patrol.leaders(w)
+				note="ไม่มีทีมออกสำรวจ"
+				if not teams.is_empty():
+					var leader=teams[0]
+					note=leader.title+" • "+w.patrol.status(leader.life.trip)+" • ระยะ %d ม."%roundi(leader.p.distance_to(w.camp))
+			elif key==KEY_F or button(w,"start").has_point(pt): order(w,selected)
 			elif key==KEY_ENTER or button(w,"staff").has_point(pt): assign(w)
 			elif not crew.is_empty():
 				if key==KEY_LEFT or button(w,"prev").has_point(pt): cursor=posmod(cursor-1,crew.size())
@@ -332,7 +346,8 @@ func details(w):
 		title(w,33,-36,"เตียงสองชั้น +2 ต่อระดับ • เพิ่มเต็นท์ได้ในลาน",18)
 		chip(w,"start","นอนพัก [F]",w.daily.can_sleep(w))
 	elif k==5:
-		title(w,33,-40,"รับสัญญาณและปักตำแหน่งผู้รอดชีวิตบนแผนที่",19)
+		chip(w,"intel","ตรวจภัยรอบฐาน")
+		chip(w,"checkin","ติดต่อทีมสำรวจ")
 		chip(w,"start","ค้นหาผู้รอดชีวิต [F]" if w.radio_delay<=0 else "รออีก %d วินาที"%ceili(w.radio_delay),w.radio_delay<=0)
 	else:
 		var r=RECIPES[k]

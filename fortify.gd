@@ -94,7 +94,6 @@ func tick(w,dt):
 	if elapsed<.25: return
 	var delta = elapsed
 	elapsed = 0.
-	w.daily.secure(w)
 	var gate = w.gate(w.camp)
 	var door = w.openings.entries.get(gate)
 	if door==null: return

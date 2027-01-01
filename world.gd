@@ -588,7 +588,7 @@ func drive_step(axis,dt):
 		ram_cooldown = maxf(0.,ram_cooldown-tick)
 		var throttle=frontier.pedal if frontier.pedal else -axis.y if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_S) else 0.
 		var speed=velocity.dot(Vector2.UP.rotated(-yaw))
-		var target_speed=throttle*fleet.SPEED[fleet.kind]*(.48 if ops.car[1] else 1.)*(.18 if ops.car[0]<=0. else 1.)*(.34 if throttle<0 else 1.)
+		var target_speed=throttle*fleet.SPEED[fleet.kind]*(.48 if ops.car[1] else 1.)*(.34 if throttle<0 else 1.)
 		var accel=27. if speed*throttle<0 else 5.8 if throttle==0 else fleet.ACCEL[fleet.kind]*(1.+.1*people[0].get("driver",0))*(.53 if throttle<0 else 1.)
 		speed=move_toward(speed,target_speed,accel*tick)
 		if absf(speed)<.001:
@@ -984,6 +984,11 @@ func _physics_process(dt):
 	if tenure.panel!=null or team_open or managing or pack or map_open or opened!=null: return
 	if result!="":
 		return
+	if not fleet.cabin.approach.is_empty():
+		fleet.cabin.walk_in(self,dt)
+		follow()
+		hud.queue_redraw()
+		return
 	if fleet.cabin.remaining>0:
 		fleet.cabin.tick(self,dt)
 		follow()
@@ -1150,7 +1155,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.68.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.69.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1321,7 +1326,7 @@ func nearby_action():
 	return ""
 
 func interact():
-	if fleet.cabin.remaining>0: return
+	if fleet.cabin.remaining>0 or not fleet.cabin.approach.is_empty(): return
 	activities.stop(self)
 	if opened!=null or swing_time>0: return
 	aim_time = 0.0
@@ -1363,6 +1368,7 @@ func interact():
 				var index = fleet.nearest(self)
 				if index==-2: return
 				fleet.swap(self,index)
+				if not fleet.cabin.approach_car(self): return
 				player = car_pos
 				if fleet.hp<=0:
 					notice = "รถเสีย • ใช้อะไหล่ซ่อมก่อน"
@@ -3420,6 +3426,7 @@ func build_fort(i):
 			corner=(corner*1.3).round()
 		outline.append(corner)
 	f.outline = outline
+	f.rear=site+Vector2(-3,[-10,-11,-12,-16,-11,-10][i])
 	meadow(site)
 	for j in outline.size()-1:
 		var start = outline[j]
@@ -3437,6 +3444,7 @@ func build_fort(i):
 		for n in count:
 			var point = site+start+axis*n/count
 			var panel = point+axis*.5/count
+			if absi(roundi(panel.y-f.rear.y))<=1 and absf(panel.x-f.rear.x)<.83: continue
 			if j==outline.size()-2 and n in [count-4,count-3,count-2] and axis.y==0 and count>=5:
 				if n==count-4: frontier.wall(self,site,site+Vector2(-3,r),turn,2.,paint)
 				continue
@@ -3459,6 +3467,15 @@ func build_fort(i):
 				if i in [2,5]:
 					for k in range(1,5):
 						prop(pos(point+axis*k/(5*count),h*.52),Vector3(.043,h,.31),"524c41",turn)
+	grid.set_point_solid(Vector2i(f.rear))
+	for x in [-.86,.86]: prop(pos(f.rear+Vector2(x,0),1.22),Vector3(.27,2.44,.46),"4e453a")
+	prop(pos(f.rear,2.33),Vector3(2.,.24,.46),"65533d")
+	for side in [-1,1]:
+		var deck=gate(site)+Vector2(3*side,-1.32)
+		for j in 4:
+			prop(pos(deck+Vector2(0,.31*j),.19*(j+1)),Vector3(2.24,.21,.345),"87613d")
+		for x in [-.97,.97]:
+			prop(pos(deck+Vector2(x,.76),.35),Vector3(.14,.7,.15),"494644")
 	grid.set_point_solid(Vector2i(gate(site)))
 	daily.boundary[Vector2i(gate(site))]=site
 	places.entrance(self,gate(site),i)
@@ -3566,6 +3583,12 @@ func repair(site,restoring=false):
 		return
 	f.fixed = true
 	openings.add(self,gate(site),false)
+	openings.add(self,f.rear,false)
+	for j in [-1,0,1]:
+		var rear_cell=Vector2i(f.rear)+Vector2i(0,j)
+		grid.set_point_solid(rear_cell,false)
+		if nav.region.has_point(rear_cell): nav.set_point_solid(rear_cell,false)
+		daily.boundary[rear_cell]=site
 	f.debris.visible = false
 	var cell = Vector2i(gate(site))
 	grid.set_point_solid(cell,false)
@@ -4359,6 +4382,9 @@ func open_spot(origin,look):
 	return best
 
 func end_shift(g):
+	if g.active and g.life.job in [0,6]:
+		g.body.position=pos(g.p)
+		g.body.get_node("Contact").show()
 	g.rearming = false
 	if g.get("tower",false) and g.active and occupied_by_actor(g.p,g.body):
 		var at = free_place(g.p,g.body)
@@ -4438,7 +4464,7 @@ func begin_shift(g,k):
 	if g.tower:
 		g.post = construction.free_post(self,g)
 		origin = construction.anchor(self,camp,g.post)
-	s.target = open_spot(origin,focus)
+	s.target = origin if k==3 else open_spot(origin,focus)
 	if g.tower and s.target.distance_to(origin)>1.6: g.tower = false
 	s.focus = focus
 	s.job = k
@@ -4457,7 +4483,7 @@ func walk_to_duty(g,dt):
 		g.delay_at_job=g.get("delay_at_job",0.)+dt
 		if g.delay_at_job>.77:
 			var alt=open_spot(s.target,s.focus)
-			if alt.distance_to(s.target)<=1.5 and alt!=s.target:
+			if s.job!=3 and alt.distance_to(s.target)<=1.5 and alt!=s.target:
 				s.target=alt
 				g.repath=0.
 			else: end_shift(g)
@@ -5448,6 +5474,13 @@ func partitions(i):
 			door = Vector2(start.x,run[4]) if axis.x==0 else Vector2(run[4],start.y)
 			f.doors.append(site+door)
 			if wide: f.doors.append(site+door+shift*2)
+		if run[4]!=null:
+			for cell in ([site+door,site+door+shift*2] if wide else [site+door]):
+				openings.add(self,cell,false)
+				var entry=openings.entries[cell]
+				entry.node.get_parent().rotation.y=turn.y
+				entry.vertical=axis.x==0
+				entry.node.get_parent().scale.x=.71
 		if run[1]==2: f.front=top
 		interior_walls.append([site+start,top,site+end])
 		for j in int(start.distance_to(end))+1:
@@ -5456,7 +5489,7 @@ func partitions(i):
 			grid.set_point_solid(Vector2i(p))
 			f.dividers.append(p)
 			prop(pos(p,.234),Vector3(1.01,.41,.26),"433f38",turn)
-			var face = block(top,pos(p,1.176),Vector3(1.01,1.49,.181),paint)
+			var face = block(top,pos(p,1.176),Vector3(1.035,1.59,.215),paint)
 			face.rotation = turn
 			for h in [-.647,.698]:
 				block(face,Vector3(0,h,0),Vector3(1.01,.078,.231),"383c37")

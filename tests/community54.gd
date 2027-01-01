@@ -114,6 +114,12 @@ func test():
 	w.command.order(w,3)
 	assert(w.command.batches.has(3))
 	w.begin_shift(g,3)
+	g.p=w.camp
+	g.active=true
+	w.command.tick(w,200.)
+	assert(w.command.batches[3]==180.)
+	g.p=g.life.target
+	g.body.position=w.pos(g.p)
 	g.active=true
 	w.command.tick(w,200.)
 	assert(w.stash.Shells>=3 and w.stash["Rifle rounds"]>8 and w.stash["Pistol rounds"]>=12)

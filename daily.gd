@@ -38,19 +38,9 @@ func refresh(w):
 	limit_radius=0.
 	if w.camp==w.HOME: return
 	for q in w.forts[w.camp].outline: limit_radius=maxf(limit_radius,q.length()+6.)
-	secure(w)
 
 func buffer(w,p):
 	return w.camp!=w.HOME and (p.distance_squared_to(w.camp)<limit_radius*limit_radius or w.ops.outposts.covers(w,p))
-
-func secure(w):
-	if w.camp==w.HOME: return
-	for e in w.enemies.duplicate():
-		if buffer(w,e.p) and e not in w.defense.horde:
-			if e in w.distress.attackers and e.p.distance_squared_to(w.camp)>=limit_radius*limit_radius: continue
-			e.body.queue_free()
-			w.enemies.erase(e)
-			w.distress.attackers.erase(e)
 
 func shot(w,a,b):
 	if w.camp==w.HOME or not w.homestead.inside(w,w.camp,a) or w.homestead.inside(w,w.camp,b): return w.clear_line(a,b)
@@ -204,13 +194,15 @@ func rest(w):
 		w.notice="ต้องสร้างห้องนอนก่อน" if w.level(2)==0 else "เตียงเต็มหรือฐานยังไม่ปลอดภัย"
 		w.notice_time=3.
 		return
-	w.energy=w.skills.max_energy(w)
-	w.notice="นอนพักแล้ว • ฟื้นกำลังเต็ม"
+	if w.rooms.at_station(w,w.player,2) and w.activities.allowed(w):
+		w.activities.start(w,7)
+		return
+	w.notice="ไปที่ปลายเตียงแล้วแตะ นอนพัก [F]"
 	w.notice_time=2.
 	if w.auto_save: w.checkpoint()
 
 func sleeping(w):
-	return w.guards.filter(func(g):return g.joined and g.life.job==6).size()
+	return int(w.activities.active==7)+w.guards.filter(func(g):return g.joined and g.life.job==6).size()
 
 func can_sleep(w):
 	return sleeping(w)<beds(w)

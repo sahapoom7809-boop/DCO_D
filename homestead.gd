@@ -144,6 +144,12 @@ func house(w,i):
 	w.rooms.geometry(w,i)
 	# Upper wall courses belong to the removable roof, so overhead cutaways stay open.
 	roof.position.y+=1.18
+	for s in [-1,1]:
+		for j in 10:
+			var h=rise*(1.-(j+.5)/10.)
+			w.block(roof,Vector3(s*width,2.17+h*.5,(j+.5)*.234),Vector3(.14,h+.1,.245),w.rooms.WALL[i])
+			w.block(roof,Vector3(s*width,2.17+h*.5,-(j+.5)*.234),Vector3(.14,h+.1,.245),w.rooms.WALL[i])
+	w.block(roof,Vector3(4,1.52,-6),Vector3(4.18,1.47,.22),w.rooms.WALL[i])
 	for a in [-1,1]:
 		var edge=w.rooms.extents(i)
 		w.block(roof,Vector3(0,1.49,a*2),Vector3(edge*2,1.28,.16),w.rooms.WALL[i])

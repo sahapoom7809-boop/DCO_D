@@ -57,6 +57,10 @@ func prepare(w,g):
 	if k==9: k=w.activities.equipment(w.construction.job.kind)
 	p.scale=g.body.scale
 	t.visible=true
+	if k==6 or k==0 and (g.body==w.hero or g.hp<84 or w.recovery_team.resting(g)):
+		t.add_child(Node3D.new())
+		t.hide()
+		return
 	match k:
 		0,6:
 			for x in [-.266,.266]:
@@ -133,6 +137,9 @@ func animate(w,g):
 	var b=g.body
 	var t=g.tool
 	var u=g.life.time
+	if k==6 or k==0 and (b==w.hero or g.hp<84 or w.recovery_team.resting(g)):
+		w.rooms.lie_down(w,g,k==0)
+		return
 	var phase=u*3.33+g.id*1.42
 	var wave=sin(phase)
 	var cycle=fposmod(u*(1.13 if k==9 else .85)+.163*g.id,1.)

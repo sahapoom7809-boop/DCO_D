@@ -83,11 +83,11 @@ func nearby(w):
 	var best = null
 	var d = 1.78
 	for j in range(-2,3):
-		for k in range(-1,2):
+		for k in range(-2,3):
 			var pt = w.player.round()+Vector2(k,j)
 			if not entries.has(pt): continue
 			var gap = w.player.distance_to(pt)
-			if gap>=d or absf(pt.x-w.player.x)>.96: continue
+			if gap>=d or (absf(pt.y-w.player.y) if entries[pt].get("vertical",false) else absf(pt.x-w.player.x))>.96: continue
 			if not w.clear_line(w.player,pt.move_toward(w.player,minf(gap,.8))): continue
 			best = entries[pt]
 			d = gap
