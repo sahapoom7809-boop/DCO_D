@@ -137,6 +137,7 @@ func tick(w,dt):
 func rect(w,i):
 	var p=w.hud.size*.5
 	if i>=16: return Rect2(p+Vector2(-536,-215+80*(i-16)),Vector2(320,63))
+	if i==-3: return Rect2(p+Vector2(-287,-309),Vector2(158,56))
 	if i==-1: return Rect2(p+Vector2(275,-249),Vector2(275,47))
 	if i==-2: return Rect2(p+Vector2(-548,-308),Vector2(244,55))
 	return Rect2(p+Vector2(-548+(i%4)*277,-174+int(i/4)*66),Vector2(262,56))
@@ -145,6 +146,7 @@ func at_base(w):
 	return w.camp!=w.HOME and w.homestead.inside(w,w.camp,w.player)
 
 func act(w,i):
+	if i<=9 and w.patrol.car_away: return "ทีมกำลังใช้รถออกหาเสบียง"
 	if i<=9:
 		if not w.driving and w.player.distance_to(w.car_pos)>3.6: return "เข้าใกล้รถคันที่ใช้อยู่ก่อน"
 		if w.driving and w.velocity.length()>.1: return "จอดรถก่อน"
@@ -176,7 +178,7 @@ func act(w,i):
 			return "ติดเกราะ • ลดความเสียหายรถ 30%"
 		if w.fleet.hp>=w.fleet.HP[w.fleet.kind] or w.parts<1: return "สภาพเต็มหรืออะไหล่ไม่พอ"
 		w.parts-=1
-		w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+30+10*w.level(2))
+		w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+30+10*w.level(4))
 		return "ซ่อมรถแล้ว"
 	if i==10 or i==11:
 		if w.selected not in w.stock.GUNS: return "ถือปืนที่ต้องการก่อนเปิดเมนู"
@@ -210,15 +212,35 @@ func act(w,i):
 		return LEAD[plan.lead]+" • "+PERK[plan.lead]
 	return ""
 
+var yard=false
+
 func input(w,e,tap):
 	if not shown and (w.skills.shown or w.supply.shown or w.recovery_team.shown or w.bonds.shown): return false
 	if tap and rect(w,-2 if shown else -1).has_point(e.position):
 		shown=not shown
+		yard=false
 		choosing=false
 		reply=""
 		w.hud.queue_redraw()
 		return true
 	if not shown: return false
+	if tap and not choosing and rect(w,-3).has_point(e.position):
+		if w.camp==w.HOME:
+			reply="ตั้งฐานก่อนสร้างในลาน"
+			w.hud.queue_redraw()
+			return true
+		yard=not yard
+		reply=""
+		w.hud.queue_redraw()
+		return true
+	if yard:
+		if tap:
+			for i in w.daily.EXTRA.size():
+				if rect(w,i+16).has_point(e.position):
+					reply=w.daily.build(w,i)
+					if w.auto_save: w.checkpoint()
+			w.hud.queue_redraw()
+		return true
 	if tap:
 		for i in (range(16,22) if choosing else range(16)):
 			if rect(w,i).has_point(e.position):
@@ -232,6 +254,15 @@ func draw(w):
 	var mint=Color("90e0c6")
 	var gold=Color("ffd18b")
 	w.chip(rect(w,-2),"กลับหน้าชุมชน")
+	if not choosing: w.chip(rect(w,-3),"โรงรถ" if yard else "สร้างในลาน")
+	if yard:
+		w.journey.chat.fit(w,p+Vector2(-115,-272),"ลานฐาน • "+w.daily.summary(w)+"   อะไหล่ในคลัง %d"%w.stash.get("Parts",0),495,22,gold)
+		for i in w.daily.EXTRA.size():
+			w.chip(rect(w,16+i),w.daily.EXTRA[i]+(" • สร้างแล้ว" if i in w.daily.addons(w) else " • %d ชิ้น"%w.daily.COST[i]))
+			w.label_at(p+Vector2(-182,-175+80*i),w.daily.DESC[i],21,mint)
+		w.label_at(p+Vector2(-530,252),reply,21,Color.WHITE)
+		w.label_at(p+Vector2(-530,298),"แปลงผักและลานรีไซเคิลใช้พื้นที่ลานร่วมกัน • จัดห้องที่โต๊ะแผนที่ในฐาน",19,mint)
+		return
 	if choosing:
 		w.label_at(p+Vector2(-274,-275),"เลือกแนวผู้นำ • ครั้งแรกฟรี เปลี่ยนครั้งละ 25 อิทธิพล",22,gold)
 		for i in 6:
@@ -239,7 +270,7 @@ func draw(w):
 			w.label_at(p+Vector2(-180,-175+80*i),PERK[i],21,mint)
 		return
 	w.chip(w.crossings.rect(w,-1),"กำแพงและประตู")
-	w.label_at(p+Vector2(-280,-273),"อะไหล่ %d   อิทธิพล %d"%[w.parts,w.tenure.influence],21,gold)
+	w.journey.chat.fit(w,p+Vector2(-115,-273),"อะไหล่ %d   อิทธิพล %d"%[w.parts,w.tenure.influence],210,20,gold)
 	w.label_at(p+Vector2(-545,-216),"%s   สภาพ %d   น้ำมัน %d%%   %s   %s    |    ท้ายรถ  อาหาร %d   อะไหล่ %d   ยา %d"%[w.fleet.NAMES[w.fleet.kind],w.fleet.hp,car[0],"ยางแตก" if car[1] else "ยางดี","มีเกราะ" if car[2] else "ไม่มีเกราะ",car[3],car[4],car[5]],20,mint)
 	var labels=["เติมน้ำมัน","เปลี่ยนยาง  1","เกราะรถ  4","ซ่อมรถ  1","เก็บอาหาร","เก็บอะไหล่","เก็บยา","หยิบอาหาร","หยิบอะไหล่","หยิบยา","ล้างปืน  1","ลดเสียงปืน  3","ไฟสำรอง  4" if not plan.power else "ไฟดับชั่วคราว" if outage>0 else "มีไฟสำรอง","น้ำสะอาด  4" if not plan.water else "มีน้ำสะอาด","เปลี่ยนผู้นำ  25" if plan.lead>=0 else "เลือกแนวผู้นำ","พัฒนาจุดส่งเสบียง" if nearest_post(w)!=null else "ตั้งจุดส่งเสบียง  3"]
 	for i in 16: w.chip(rect(w,i),labels[i])

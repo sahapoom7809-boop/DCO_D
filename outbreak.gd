@@ -50,7 +50,7 @@ func assign(w,e,k):
 		for side in [-1,1]: w.oval(coat,Vector3(.29*side,1.36,0),Vector3(.42,.39,.44),c)
 
 func speed(w,e):
-	return [1.,1.64,.75,.94,.85,.83][e.get("variant",0)]*(1.1 if w.night() else 1.)
+	return [1.,1.64,.75,.94,.85,.83][e.get("variant",0)]*(1.1 if w.night() else 1.)*(1.+minf(.55,(w.defense.day-1)*.028))
 
 func react(w,e,contact,dt):
 	if e.get("variant",0)!=3: return
@@ -83,15 +83,12 @@ func cloud(w,p):
 		w.notice_time=3.
 
 func migration(w):
-	if w.city.upstairs(w.player) or w.enemies.size()>72: return
+	if w.defense.day<2 or w.daily.buffer(w,w.player) or w.city.upstairs(w.player) or w.enemies.size()>72: return
 	var heading=Vector2.from_angle(randf()*TAU)
 	var start=w.player+heading*26.
 	var goal=w.player-heading*16.
-	if w.camp!=w.HOME and w.player.distance_to(w.camp)<20.:
-		goal=w.gate(w.camp)
-		start=goal+Vector2(0,19)
 	var count=0
-	for j in (10 if w.night() else 6):
+	for j in mini(10 if w.night() else 6,w.defense.day):
 		var p=start+Vector2(randf_range(-5,5),randf_range(-4,4))
 		if p.distance_to(w.player)<12. or not w.clear_at(p) or w.room_at(p)!=null: continue
 		var before=w.enemies.size()

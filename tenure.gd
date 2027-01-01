@@ -175,6 +175,7 @@ func blockers(w,site):
 	return n
 
 func reason(w,site):
+	if w.guards.any(func(g):return g.life.has("trip")): return "รอทีมกลับจากหาเสบียงก่อนย้ายฐาน"
 	if site==w.camp: return "ฐานปัจจุบัน"
 	if site in nests: return "ทำลายรังเชื้อข้างทางเข้าก่อน"
 	if site not in w.homestead.surveyed or left(w,site)>0: return "เดินตรวจพื้นที่ให้ครบทุกจุด"
@@ -199,6 +200,7 @@ func refund(w,site):
 	if site==w.HOME: return 0
 	var f=w.forts[site]
 	var n=0
+	for id in w.daily.home_addons.get(site,[]): n+=w.daily.COST[id]
 	for k in f.levels:
 		for level in f.levels[k]: n+=2+level-int(k==f.bonus)
 	return n
@@ -207,6 +209,7 @@ func dismantle(w,site):
 	w.command.refund(w)
 	var f=w.forts[site]
 	w.supply.store(w,"Parts",refund(w,site))
+	w.daily.home_addons.erase(site)
 	for model in f.models.values():
 		if is_instance_valid(model): model.queue_free()
 	f.models.clear()
@@ -370,7 +373,8 @@ func draw(w):
 		var summary="ฐานของเรา" if p==w.camp else "ฐานแรก  •  ฟรี" if cost[1]==0 else "%d คน   •   %d อิทธิพล"%cost
 		w.label_at(q+Vector2(31,26),summary,16,MINT if p==w.camp else FAINT)
 	w.label_at(a+Vector2(0,-30),w.shelters[site]+"   /   "+f.title,29,Color.WHITE)
-	w.label_at(a+Vector2(0,5),"อาคาร %d แห่ง   •   โบนัส %s   •   %d ม."%[f.slots,w.FAC[f.bonus],roundi(w.city.surface(w.player).distance_to(site))],19,FAINT)
+	var cap=w.daily.capacity(w,site)
+	w.journey.chat.fit(w,a+Vector2(0,5),"ห้อง %d • ลาน %d • รวม %d   |   โบนัส "%[cap[0],cap[1],cap[0]+cap[1]]+w.daily.bonus(w,site),680,19,FAINT)
 	if confirm:
 		w.label_at(a+Vector2(0,71),"ยืนยันย้ายชุมชน" if w.camp!=w.HOME else "ยืนยันตั้งฐานแรก",28,GOLD)
 		w.label_at(a+Vector2(0,122),"จ่าย %d อิทธิพล   •   เหลือ %d"%[req[1],influence-req[1]],23,MINT)

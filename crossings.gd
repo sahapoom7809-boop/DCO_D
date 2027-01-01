@@ -159,7 +159,7 @@ func build_at(w,p,i):
 	return "สร้างแนวกั้นแล้ว"
 
 func input(w,e,tap):
-	if not shown and (not w.ops.shown or w.ops.choosing): return false
+	if not shown and (not w.ops.shown or w.ops.choosing or w.ops.yard): return false
 	if tap and rect(w,-2 if shown else -1).has_point(e.position):
 		shown=not shown
 		msg=""

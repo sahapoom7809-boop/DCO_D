@@ -28,7 +28,7 @@ func at_table(w,site):
 func prepare(w,site):
 	if site in surveyed or site==w.camp: return
 	var f = w.forts[site]
-	var need = f.slots-1-count(w,site)
+	var need = mini(f.slots-1,w.defense.day)-count(w,site)
 	# Keep the entrance clear, with one occupant in the house and others in the yard.
 	var points = [Vector2(1,0),Vector2(-3,2),Vector2(3,-2),Vector2(-3,-3),Vector2(4,3)]
 	for i in 42:

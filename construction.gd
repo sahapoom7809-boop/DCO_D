@@ -79,7 +79,7 @@ func start(w,k,site,at,cost,minutes):
 			report(w,"รอให้งานเดิมเสร็จก่อน")
 		elif position_of(k)>=0: report(w,"มีงานนี้ในรายการแล้ว")
 		elif pending.size()>=2: report(w,"คิวเต็มแล้ว")
-		elif k<TOWER and w.level(k)==0 and w.forts[site].levels.size()+slots_reserved(w)>=w.forts[site].slots:
+		elif k<TOWER and w.level(k)==0 and w.daily.full(w,k):
 			report(w,"พื้นที่ก่อสร้างถูกจองครบแล้ว")
 		elif budget(w,site)<cost: report(w,"อะไหล่ไม่พอ")
 		else:
@@ -347,15 +347,15 @@ func watch(w,g,dt):
 	var front = w.gate(w.camp)+Vector2(0,.95)
 	if g.get("post",0)>0: front.x = anchor(w,w.camp,g.post).x
 	var target = null
-	var limit_m = 15.+w.rank_of(g.life.shots)*.6
+	var limit_m = (19. if 2 in w.daily.addons(w) else 15.)+w.rank_of(g.life.shots)*.6
 	var best = INF
 	for e in w.enemies:
 		var inner = w.homestead.inside(w,w.camp,e.p)
-		var from_point = g.p if inner else front
+		var from_point = g.p
 		var d = from_point.distance_to(e.p)
 		# Prefer a visible breach, then cover the gate from the parapet.
 		var score = d if inner else limit_m+d
-		if d<limit_m and score<best and w.clear_line(from_point,e.p):
+		if d<limit_m and score<best and w.daily.shot(w,from_point,e.p):
 			target = e
 			best = score
 	w.routine(g,dt)

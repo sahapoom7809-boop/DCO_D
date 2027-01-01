@@ -44,17 +44,29 @@ func valid(s):
 	for car in t[9][2]:
 		if not list(car,4) or car[0] not in range(4) or not point(car[1]): return false
 	if not s[18] is Array or s[18].size() not in [7,8,9]: return false
+	var trips=0
 	for g in s[18]:
 		if not list(g,17) or not point(g[0]) or not point(g[7]) or not g[6] is Dictionary: return false
 		if not g[4] is int or g[4]<0 or g[4]>12: return false
 		if not g[6].has_all(["energy","food","mood","job","branches","mastery","run","sense","fight","work","shots"]): return false
+		if g[6].has("trip")!=(g[9]=="trip"): return false
+		for flag in ["ration","bandage"]:
+			if not g[6].get(flag,false) is bool: return false
+		if g[6].has("trip"):
+			var trip=g[6].trip
+			if not trip is Dictionary or not trip.has_all(["time","kind","car"]) or not trip.car is bool or not trip.kind is int or trip.kind not in range(3): return false
+			if not trip.time is float or not (0.<=trip.time and trip.time<=360.) or not g[8] or not g[15] or g[1]<=0: return false
+			if not trip.get("load") is int or trip.load<0 or trip.load>(10 if trip.car else 5): return false
+			if not trip.get("progress") is float or not (0.<=trip.progress and trip.progress<=360.): return false
+			if trip.car: trips+=1
+			if trips>1 or (trip.car and t[3]): return false
 		if not list(g[6].branches,5) or not list(g[6].mastery,5): return false
 	if not s[22] is Dictionary or s[22].size()!=6: return false
 	if s[20]!=Vector2(0,10) and not s[22].has(s[20]): return false
 	var i = 0
 	for p in s[22]:
 		var f = s[22][p]
-		if not point(p) or not list(f,2) or not f[1] is Dictionary or f[1].size()>[3,4,6,6,3,4][i]: return false
+		if not point(p) or not list(f,2) or not f[1] is Dictionary or f[1].size()>[6,6,6,6,6,6][i]: return false
 		for k in f[1]:
 			if k not in range(6) or f[1][k] not in [1,2,3,4]: return false
 		i += 1
@@ -67,6 +79,17 @@ func valid(s):
 	if bag.size()==24 and not city_data(bag[23],t[9][2]): return false
 	if bag.size()==24:
 		if not preload("res://personal.gd").new().valid(bag[23],s[18].size()): return false
+		var more=bag[23]
+		if more.get("orders53",1) not in [0,1,2]: return false
+		if not more.get("climbs53",{}) is Dictionary or not more.get("yards53",{}) is Dictionary: return false
+		for idx in more.get("climbs53",{}):
+			var lane=more.climbs53[idx]
+			if not idx is int or idx not in range(s[14].size()) or not list(lane,2) or not point(lane[0]) or not point(lane[1]) or lane[0].distance_to(lane[1])>4.1: return false
+		for site in more.get("yards53",{}):
+			var ids=more.yards53[site]
+			if not s[22].has(site) or not ids is Array or ids.size()>6: return false
+			for k in ids:
+				if not k is int or k not in range(6) or ids.count(k)>1: return false
 		var plans=bag[23].get("layouts",{})
 		if not plans is Dictionary or plans.size()>6: return false
 		for site in plans:
@@ -126,11 +149,11 @@ func valid(s):
 						if int(works[0].get(job.site,0))>=(4 if s[22].keys().find(job.site)==3 else 3): return false
 					elif levels.get(k,0)>=3: return false
 					elif not levels.has(k): slots += 1
-				if slots>[3,4,6,6,3,4][s[22].keys().find(job.site)]: return false
+				if slots>[6,6,6,6,6,6][s[22].keys().find(job.site)]: return false
 	if bag.size()==24 and not preload("res://relief.gd").new().valid(bag[23].get("relief",[]),bag[23].groups,s[22]): return false
 	if bag.size()==24 and not bag[23].get("store_output",false) is bool: return false
 	if bag.size()==24 and not bag[23].get("auto_ammo",false) is bool: return false
-	for name in ["Parts","Food","Medkit","Pistol rounds","Rifle rounds"]:
+	for name in ["Parts","Food","Medkit","Pistol rounds","Rifle rounds","Cure","Bandage"]:
 		if not bag[3].get(name,0) is int or bag[3].get(name,0)<0: return false
 	if bag.size()==24 and bag[23].has("defenses"):
 		var d = bag[23].defenses

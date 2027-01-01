@@ -66,7 +66,7 @@ func coma(g):
 	return g.joined and g.hp<=0 and g.order!="retired"
 
 func treatment(w):
-	return has_ward(w) and (remaining(w.people[0])>0 or w.hp<w.skills.max_hp(w)) and w.activities.near(w,ward(w))
+	return can_admit(w,null) and (remaining(w.people[0])>0 or w.hp<w.skills.max_hp(w)) and w.activities.near(w,ward(w))
 
 func bed(w,g):
 	if g.get("bed_site")==w.camp and g.get("medical")==has_ward(w): return
@@ -94,15 +94,17 @@ func stabilize(w,g):
 	if w.homestead.alarm or w.danger(g.p) or w.player.distance_to(g.p)>3.5:
 		note="เข้าใกล้เตียงในช่วงปลอดภัยก่อน"
 		return
-	if w.kits<1:
-		note="ต้องใช้ชุดปฐมพยาบาล 1 ชุด"
+	if not can_admit(w,g) or w.stash.get("Medkit",0)<1 or (needs_dose(g.bio) and w.stash.get("Cure",0)==0 and w.stash.get("Medkit",0)<2):
+		note="ต้องมีเตียงและชุดยาในคลัง • ผู้ติดเชื้อใช้ยาเพิ่มอีก 1"
 		return
-	w.kits-=1
+	dose(w,g)
+	w.supply.withdraw(w,"Medkit",1)
 	wake(w,g)
 	note=g.title+" ฟื้นแล้ว • ยังต้องรักษาบาดแผล"
 	if w.auto_save: w.checkpoint()
 
 func wake(w,g):
+	g.erase("admitted")
 	g.hp=24
 	g.down=0.
 	g.erase("bed_site")
@@ -126,18 +128,20 @@ func critical(w,g,dt):
 	g.body.visible=false
 	g.task="โคม่า • นอนเตียง"
 	bed(w,g)
-	if has_ward(w) and not w.homestead.alarm and not w.danger(g.p):
+	if can_admit(w,g) and not w.homestead.alarm and not w.danger(g.p) and dose(w,g):
+		g.admitted=true
 		g.down-=dt*speed(w)
 		if g.down<=0.: wake(w,g)
 
 func speed(w):
-	return [1.,1.5,2.,2.5][w.level(0)]
+	return 1.5
 
 func status(w,b):
 	var left=remaining(b)
 	if left<=0: return "พร้อมออกภาคสนาม"
 	var issue="ติดเชื้อ" if infected(b) else "บาดเจ็บ"
 	if not has_ward(w): return issue+" • ยังไม่มีห้องพยาบาล"
+	if needs_dose(b) and not medicine(w,b==w.people[0]): return issue+" • ขาดยา"
 	return issue+" • "+w.construction.duration_text(left/speed(w))
 
 func cap(w,g=null):
@@ -153,9 +157,10 @@ func wound(w,g,damage,strain=-1):
 	if strain>=0 and damage>0:
 		b.exposure=mini(100,b.get("exposure",0)+[8,12,16][clampi(strain,0,2)])
 		if b.exposure>=100:
+			if not infected(b): b.dosed=false
 			b.fever=360.
 			if g==null:
-				w.notice="ติดเชื้อ • ใช้ยาแก้เชื้อ หรือเข้ารักษาที่ห้องพยาบาล"
+				w.notice="ติดเชื้อ • ต้องใช้ยา 1 ชุดเมื่อเริ่มรักษา"
 				w.notice_time=6.
 			elif g.joined and w.camp!=w.HOME:
 				w.end_shift(g)
@@ -170,12 +175,14 @@ func recover(w,g,dt,rate):
 	var b=w.people[0] if g==null else g.bio
 	var minutes=dt*w.GAME_MINUTES_PER_SECOND*rate
 	var prev=remaining(b)
-	if prev<=0: return
+	if prev<=0 or not can_admit(w,g) or not dose(w,g): return
 	b.injury=maxf(0.,b.get("injury",0.)-minutes)
 	b.fever=maxf(0.,b.get("fever",0.)-minutes)
 	var finished=remaining(b)<=0
 	if b.injury<=0: b.loss=0
-	if finished: b.exposure=0
+	if finished:
+		b.exposure=0
+		b.erase("dosed")
 	if g==null:
 		fraction+=minutes*.5
 		w.hp=w.skills.max_hp(w) if finished else mini(cap(w),int(w.hp)+int(fraction))
@@ -206,13 +213,18 @@ func hero_tick(w,dt,moving):
 func care(w,g,dt):
 	if not resting(g) or coma(g) or not has_ward(w) or w.homestead.alarm: return false
 	if w.camp==w.HOME:
-		if g.p.distance_to(ward(w))>3. or w.danger(g.p): return false
+		if g.p.distance_to(ward(w))>3. or w.danger(g.p) or not can_admit(w,g): return false
+		g.admitted=true
 		g.task="พักที่คลินิก"
 		recover(w,g,dt,1.)
+		if not resting(g): g.erase("admitted")
 		return true
-	if g.life.job not in [0,6] or g.life.job==6 and w.available_job(0):
+	if not can_admit(w,g):
+		if g.life.job==0: w.end_shift(g)
+		return false
+	if g.life.job!=0:
 		w.end_shift(g)
-		w.begin_shift(g,0 if w.available_job(0) else 6)
+		w.begin_shift(g,0)
 	if not g.active:
 		g.task="ไปพักรักษา"
 		if not w.walk_to_duty(g,dt): return true
@@ -222,7 +234,7 @@ func care(w,g,dt):
 		w.prepare_pose(g)
 	g.life.time=fmod(g.life.time+dt,w.shift_length(g))
 	w.animate_duty(g)
-	g.task="รอเตียงว่าง" if g.life.job==6 else "แยกพักรักษาเชื้อ" if infected(g.bio) else "พักฟื้นบาดแผล"
+	g.task= "แยกพักรักษาเชื้อ" if infected(g.bio) else "พักฟื้นบาดแผล"
 	if g.life.job==0 and w.supply.on_site(w,g) and g.p.distance_to(ward(w))<=3.5 and not w.homestead.alarm:
 		g.life.energy=minf(w.skills.max_energy(w,g),g.life.energy+.65*dt)
 		recover(w,g,dt,speed(w))
@@ -337,7 +349,7 @@ func handle(w,e,key,tap):
 			elif not has_ward(w): note="ต้องสร้างห้องพยาบาลก่อน • พักธรรมดาฟื้นเฉพาะกำลัง"
 			elif g.in_car or g.hp<=0: note="สมาชิกยังไม่พร้อม"
 			else:
-				g.life.preference=6
+				g.life.preference=-1
 				w.give_order(g,"base")
 				note="เรียก "+g.title+" กลับฐานเพื่อพักแล้ว"
 	w.hud.queue_redraw()
@@ -378,3 +390,33 @@ func draw(w,p):
 	w.label_at(p+Vector2(45,271),note if note!="" else "ปิดเมนูเพื่อให้เวลาพักเดินต่อ",17,GOLD)
 
 const TEXT_COLOR=Color("f3f3e8")
+
+func needs_dose(b):
+	return infected(b) and not b.get("dosed",false)
+
+func medicine(w,hero):
+	return w.stash.get("Cure",0)>0 or w.stash.get("Medkit",0)>0 or (hero and (w.kits>0 or w.stock.counts.Cure>0))
+
+func dose(w,g):
+	var b=w.people[0] if g==null else g.bio
+	if not needs_dose(b): return true
+	if not medicine(w,g==null): return false
+	if w.supply.withdraw(w,"Cure",1)==0 and w.supply.withdraw(w,"Medkit",1)==0:
+		if g!=null: return false
+		if w.stock.counts.Cure>0: w.stock.counts.Cure-=1
+		else: w.kits-=1
+	b.dosed=true
+	return true
+
+func used(w,except=null):
+	var n=int(except!=null and w.activities.active==6)
+	for a in w.guards:
+		if a==except or not a.joined: continue
+		if a.life.job==0 and (remaining(a.bio)>0 or a.hp<84) or a.get("admitted",false): n+=1
+	return n
+
+func can_admit(w,g):
+	if not has_ward(w): return false
+	var b=w.people[0] if g==null else g.bio
+	if needs_dose(b) and not medicine(w,g==null): return false
+	return used(w,g)<(1 if w.camp==w.HOME else w.level(0))

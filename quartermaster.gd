@@ -3,7 +3,7 @@ extends RefCounted
 const AMMO = "Rifle rounds"
 const CAPACITY = 12
 var shown = false
-var automatic = false
+var automatic = true
 
 var note = ""
 
@@ -14,7 +14,7 @@ func produce(w,amount):
 	store(w,AMMO,amount)
 
 func stored(w):
-	return maxi(0,int(w.stash.get(AMMO,0)))
+	return maxi(0,int(w.stash.get(AMMO,0)))+maxi(0,int(w.stash.get("Pistol rounds",0)))
 
 func on_site(w,g):
 	return w.camp!=w.HOME and g.joined and g.hp>0 and not g.in_car and Geometry2D.is_point_in_polygon(g.p-w.camp,w.forts[w.camp].outline)
@@ -26,8 +26,8 @@ func issue(w,g):
 	if not on_site(w,g): return 0
 	var amount = mini(stored(w),CAPACITY-g.ammo)
 	if amount<=0: return 0
-	w.stash[AMMO] -= amount
-	if w.stash[AMMO]==0: w.stash.erase(AMMO)
+	var first=withdraw(w,AMMO,amount)
+	withdraw(w,"Pistol rounds",amount-first)
 	g.ammo += amount
 	return amount
 
@@ -67,7 +67,7 @@ func handle(w,e,key,tap):
 	var changed = false
 	if key==KEY_A or (tap and button(w,-1).has_point(e.position)):
 		automatic = not automatic
-		note = "ยามจะเบิกกระสุนไรเฟิลจากคลังเมื่อกระสุนหมด" if automatic else "หยุดเบิกอัตโนมัติแล้ว"
+		note = "ทีมจะเบิกกระสุนจากคลังเมื่อกระสุนหมด" if automatic else "หยุดเบิกอัตโนมัติแล้ว"
 		changed = true
 	elif key==KEY_F or (tap and button(w,-2).has_point(e.position)):
 		var amount = mini(CAPACITY,w.reserve[1])
@@ -75,7 +75,7 @@ func handle(w,e,key,tap):
 		elif amount<=0: note = "ไม่มีกระสุนไรเฟิลสำรองในกระเป๋า"
 		else:
 			w.reserve[1] -= amount
-			w.stash[AMMO] = stored(w)+amount
+			store(w,AMMO,amount)
 			note = "ฝากกระสุนไรเฟิล %d นัดเข้าคลังฐาน"%amount
 			changed = true
 	else:
@@ -97,11 +97,11 @@ func handle(w,e,key,tap):
 func draw(w,p):
 	var mint = Color("98dfc0")
 	var sand = Color("f5cb84")
-	w.label_at(p+Vector2(-542,-270),"กระสุนไรเฟิล",26,sand)
+	w.label_at(p+Vector2(-542,-270),"คลังปืนพกและไรเฟิล",26,sand)
 	w.label_at(button(w,-4).position+Vector2(10,34),"ผลผลิตทั้งหมดเข้าคลังฐาน",18,mint)
-	w.label_at(p+Vector2(-540,-204),"คลัง  %d นัด      กระเป๋า  %d นัด"%[stored(w),w.reserve[1]],22,mint)
+	w.label_at(p+Vector2(-540,-204),"คลัง  %d นัด      พกไรเฟิล  %d"%[stored(w),w.reserve[1]],22,mint)
 	w.chip(button(w,-2),"[F] ฝากสูงสุด 12 นัด")
-	w.chip(button(w,-1),"[A] ยามเบิกเอง • "+("เปิด" if automatic else "ปิด"))
+	w.chip(button(w,-1),"[A] ทีมเบิกเอง • "+("เปิด" if automatic else "ปิด"))
 	for pair in [[-538,"สมาชิก"],[-238,"ตำแหน่ง"],[70,"กระสุน"],[392,"เบิกจากคลัง"]]:
 		w.label_at(p+Vector2(pair[0],-152),pair[1],17,Color("a5bfc4"))
 	var roster = w.members()
@@ -124,3 +124,33 @@ func draw(w,p):
 		var action = "นอกพื้นที่" if not on_site(w,g) else "เต็ม" if g.ammo>=CAPACITY else "คลังว่าง" if amount<=0 else "+%d นัด"%amount
 		w.label_at(q+Vector2(932,0),action,18,sand)
 	w.label_at(p+Vector2(-538,310),note if note!="" else "แตะแถวเพื่อจ่ายกระสุน • ยามที่กระสุนหมดจะลงจากป้อมหากเบิกไม่ได้",17,sand)
+
+func withdraw(w,key,n):
+	var qty=mini(n,w.stash.get(key,0))
+	if qty<=0: return 0
+	w.stash[key]-=qty
+	if w.stash[key]==0: w.stash.erase(key)
+	return qty
+
+func prepare(w,g,dt):
+	if not g.joined: return
+	var life=g.life
+	var home=on_site(w,g)
+	if home and automatic and g.ammo<CAPACITY and (g.ammo==0 or (g.fire<=0. and not w.homestead.alarm)) and stored(w)>0:
+		issue(w,g)
+		g.fire=.7
+	for tag in ["ration","bandage"]:
+		var item="Food" if tag=="ration" else "Bandage"
+		if home and g.order=="follow" and not life.get(tag,false) and withdraw(w,item,1)>0:
+			life[tag]=true
+		if home and g.order!="follow" and life.get(tag,false):
+			store(w,item,1)
+			life[tag]=false
+	if g.order!="follow": return
+	life.food=maxf(0.,life.food-.07*dt)
+	if life.food<35 and life.get("ration",false):
+		life.food+=45
+		life.ration=false
+	if g.hp<=48 and g.hp<w.recovery_team.cap(w,g) and life.get("bandage",false):
+		g.hp=mini(w.recovery_team.cap(w,g),g.hp+18)
+		life.bandage=false

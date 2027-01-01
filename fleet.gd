@@ -83,7 +83,7 @@ func save():
 	return [kind,hp,parked.map(func(c):return [c.kind,c.p,c.yaw,c.hp])]
 
 func swap(w,index):
-	if index<0 or w.driving or parked[index].has("owner"): return
+	if w.patrol.car_away or index<0 or w.driving or parked[index].has("owner"): return
 	var next = parked[index]
 	var old=w.ops.car
 	w.ops.car=next.get("cargo",[70.,false,false,0,0,0])
@@ -118,6 +118,7 @@ func collides(w,at,angle,skip=-1):
 	return false
 
 func nearest(w):
+	if w.patrol.car_away: return -2
 	var best = -2
 	var distance = .91
 	for j in range(-1,parked.size()):
@@ -148,7 +149,7 @@ func repair(w):
 	elif w.parts<1: w.notice = "ต้องใช้อะไหล่ 1 ชิ้น"
 	else:
 		w.parts -= 1
-		hp = mini(HP[kind],hp+30+10*w.level(2))
+		hp = mini(HP[kind],hp+30+10*w.level(4))
 		w.notice = "ซ่อมแล้ว • สภาพรถ %d / %d"%[hp,HP[kind]]
 		if w.auto_save: w.checkpoint()
 	w.notice_time = 2.5

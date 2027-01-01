@@ -103,7 +103,7 @@ func menu():
 	var mid=panel.size*.5
 	var left=mid+Vector2(-538,-254)
 	if page=="main":
-		words(left,"NORTHWAVE    /    0.53.0",19,MINT)
+		words(left,"NORTHWAVE    /    0.54.0",19,MINT)
 		words(left+Vector2(0,92),"LAST FRONTIER",64,Color("f6e9cf"),680)
 		panel.draw_rect(Rect2(left+Vector2(0,118),Vector2(97,5)),GOLD)
 		words(left+Vector2(0,169),"เกาะคลื่นเหนือ    /    เอาชีวิตรอดอิสระ",23,PALE)

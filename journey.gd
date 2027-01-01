@@ -190,15 +190,15 @@ func dossier(w):
 				w.tailor.cast.picture(ui,bio.face,Rect2(p+Vector2(-390,-125),Vector2(188,188)))
 				x = -169
 			text(w,p+Vector2(x,-62),name_tag,38)
-			text(w,p+Vector2(x,-9),"เวลา %02d:%02d   •   ชีวิต %d   •   สมาชิก %d คน"%[int(saved[9]/10),int(saved[9]*6)%60,int(saved[2]),1+saved[18].filter(func(g):return g.size()>8 and g[8]).size()],22,MINT)
+			text(w,p+Vector2(x,-9),"วันที่ %d • %02d:%02d • ชีวิต %d • ทีม %d คน"%[data[23].get("defenses",[1])[0] if data.size()>23 and data[23].get("defenses",[]).size()>0 else 1,int(saved[9]/10),int(saved[9]*6)%60,int(saved[2]),1+saved[18].filter(func(g):return g.size()>8 and g[8]).size()],22,MINT)
 			text(w,p+Vector2(x,38),"ยังไม่มีฐานที่มั่น" if saved[20]==w.HOME else "ตั้งฐานที่มั่นแล้ว",20,SLATE)
 			action(w,0,"เล่นต่อ  [Enter]",true)
 			action(w,1,"เริ่มเกมใหม่  [N]",false)
 		return
 	var bio = candidates[0]
-	text(w,p+Vector2(-548,-280),"LAST FRONTIER  0.53.0   /   %03d"%rolls,20,AMBER)
+	text(w,p+Vector2(-548,-280),"LAST FRONTIER  0.54.0   /   %03d"%rolls,20,AMBER)
 	if replace_save: w.chip(back_rect(w),"กลับหน้าแรก")
-	text(w,p+Vector2(-548,-212),"ใครจะออกเดินทาง?",40)
+	text(w,p+Vector2(-548,-212),"เอาชีวิตรอด • วันที่ 1",40)
 	text(w,p+Vector2(0,-211),"เริ่มคนเดียว   •   มือเปล่า   •   สุ่มจุดเกิด",21,SLATE,548,HORIZONTAL_ALIGNMENT_RIGHT)
 	var a = p+Vector2(-548,-180)
 	ui.draw_rect(Rect2(a,Vector2(1096,361)),Color("102124"))

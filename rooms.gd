@@ -289,8 +289,10 @@ func fit(w,site,k,t,n):
 	t.set_meta("tier",n)
 	var i=w.SITES.find(site)
 	match k:
-		0: ward(w,t,n)
-		2: workshop(w,t,n,WOOD[i])
+		0:
+			if n==1: ward(w,t,n)
+			else: bunk(w,t,n,.5,true)
+		2: bunk(w,t,n,0.,false)
 		3: locker(w,t,n)
 		5: communications(w,t,n)
 		_: yard(w,t,k,n,false)
@@ -409,3 +411,17 @@ func place(w,slot,k):
 		w.reseat()
 	if w.auto_save: w.checkpoint()
 	return ""
+
+func bunk(w,t,n,x,medical):
+	var y=.31+(n-1)*.69
+	var fabric="6ba6a2" if medical else "829058"
+	for side in [-1,1]:
+		for edge in [-1,1]:
+			w.block(t,Vector3(x+side*.89,y-.05,edge*.37),Vector3(.064,.71,.06),IRON)
+	w.block(t,Vector3(x,y,0),Vector3(1.91,.08,.85),"6b5540")
+	w.block(t,Vector3(x,y+.107,0),Vector3(1.83,.15,.78),"e7ddc8")
+	w.block(t,Vector3(x+.25,y+.195,0),Vector3(1.22,.062,.79),fabric)
+	w.oval(t,Vector3(x-.64,y+.205,0),Vector3(.42,.16,.63),"faf0d5")
+	if medical:
+		for size in [Vector3(.18,.047,.02),Vector3(.046,.18,.02)]:
+			w.block(t,Vector3(x+.42,y+.1,.414),size,"cd5146")
