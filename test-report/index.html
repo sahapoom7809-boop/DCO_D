@@ -24,6 +24,14 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
+<h2>Last Frontier 0.57.0 · Android ARM64</h2>
+<p>ฝึกทักษะจากการลงมือทำ เลือกสายเชี่ยวชาญเมื่อถึงระดับ 7</p>
+<a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.4 MB</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.57.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
+<p id="progress" aria-live="polite"></p>
+<p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
+</div>
+<div class="card">
 <h2>การทำงานล่าสุด</h2>
 <p><span id="status" class="pill">กำลังตรวจสอบ…</span></p>
 <div class="grid">
@@ -47,12 +55,39 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <footer>ข้อมูลจาก GitHub API · รีเฟรชหน้านี้เพื่อดูผลล่าสุด · Repository: sahapoom7809-boop/DCO_D</footer>
 </main>
 <script>
+const apk=document.getElementById('apk'), progress=document.getElementById('progress');
+apk.onclick=async function(e){
+ if(apk.download)return;
+ e.preventDefault();
+ if(apk.dataset.busy)return;
+ apk.dataset.busy='1';
+ const name='Last-Frontier-0.57.0.apk';
+ try {
+  const parts=[];
+  for(let i=1;i<=5;i++){
+   progress.textContent='กำลังดาวน์โหลดส่วนที่ '+i+' จาก 5';
+   const res=await fetch('https://raw.githubusercontent.com/sahapoom7809-boop/DCO_D/main/downloads/'+name+'.00'+i);
+   if(!res.ok)throw Error();
+   parts.push(await res.arrayBuffer());
+  }
+  const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
+  if(hash!=='28a6ccf76f6952d71af5045c49e0c33590278098b620006f46de7543edaf4ec8')throw Error();
+  apk.href=URL.createObjectURL(b);
+  apk.download=name;
+  apk.textContent='บันทึกไฟล์ APK';
+  progress.textContent='ตรวจสอบไฟล์ผ่านแล้ว หากยังไม่เริ่มดาวน์โหลด ให้แตะบันทึกไฟล์ APK';
+  apk.click();
+ }catch(err){progress.textContent='ดาวน์โหลดหรือตรวจสอบไฟล์ไม่สำเร็จ กรุณาลองใหม่'}
+ finally{delete apk.dataset.busy}
+};
+
 (async function(){
 const repo='sahapoom7809-boop/DCO_D', base='https://api.github.com/repos/'+repo;
 const el=id=>document.getElementById(id);
 const get=async url=>{const res=await fetch(url,{headers:{Accept:'application/vnd.github+json'}});if(!res.ok)throw Error('GitHub API HTTP '+res.status);return res.json()};
 try{
-const data=await get(base+'/actions/workflows/android.yml/runs?per_page=10');
+const data=await get(base+'/actions/workflows/android.yml/runs?branch=main&per_page=10');
 const run=(data.workflow_runs||[]).find(r=>r.head_branch==='main')||(data.workflow_runs||[])[0];
 if(!run){el('status').textContent='ยังไม่มีประวัติการรัน';el('detail').textContent='เปิด GitHub Actions เพื่อเริ่มทดสอบ';el('artifacts').innerHTML='<li>ยังไม่มีไฟล์</li>';return}
 el('branch').textContent=run.head_branch||'—';
