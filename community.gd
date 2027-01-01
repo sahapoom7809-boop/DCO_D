@@ -1,6 +1,6 @@
 extends RefCounted
 const UI=preload("res://interface.gd")
-const LABELS=["ทีมสำรวจและจัดเวร","โรงรถและสิ่งก่อสร้าง","รักษาและสลับตัว","จัดสรรกระสุน","ทักษะผู้เล่น","ความสัมพันธ์"]
+const LABELS=["ทีมสำรวจและจัดเวร","โรงรถและสิ่งก่อสร้าง","รักษาและสลับตัว","จัดสรรกระสุน","ทักษะผู้รอดชีวิต","ความสัมพันธ์"]
 const ICONS=[1,2,3,4,5,6]
 var page=0
 var selected=-1
@@ -32,7 +32,8 @@ func back(w):
 	elif w.bonds.shown: w.bonds.shown=false
 	elif w.supply.shown: w.supply.shown=false
 	elif w.skills.shown:
-		if w.skills.studying or w.skills.history:
+		if w.skills.preview>=0: w.skills.preview=-1
+		elif w.skills.studying or w.skills.history:
 			w.skills.studying=false
 			w.skills.history=false
 		else:

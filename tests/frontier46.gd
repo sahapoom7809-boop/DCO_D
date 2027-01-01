@@ -115,6 +115,8 @@ func test():
 	clear(w)
 	w.stock.counts.DriverBook=1
 	w.stock.use(w,"DriverBook")
+	assert(w.stock.counts.DriverBook==1)
+	w.skills.travel_extra(w,0,600.)
 	assert(w.people[0].driver==1)
 	w.stock.counts.Cure=1
 	w.people[0].fever=120.
@@ -122,10 +124,10 @@ func test():
 	w.stock.use(w,"Cure")
 	assert(not w.recovery_team.infected(w.people[0]))
 	w.stock.counts.AimBook=10
-	for i in 9: w.stock.use(w,"AimBook")
+	for i in 75: w.skills.shot(w,9.,"Rifle")
 	assert(w.xp[0]==56)
 	w.skills.choose(w,null,0,0)
-	w.stock.use(w,"AimBook")
+	w.skills.shot(w,9.,"Rifle")
 	assert(w.skills.mastery[0]>0)
 	for k in ["SMG","DMR"]:
 		w.owned.append(k)

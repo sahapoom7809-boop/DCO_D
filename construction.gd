@@ -379,7 +379,7 @@ func watch(w,g,dt):
 		g.fire = (.94-.04*w.rank_of(g.life.shots))*w.instincts.cadence(g.bio)
 		g.ammo -= 1
 		w.blast(g.body,target.p,true,true)
-		w.skills.award(w,0,1,g)
+		w.skills.shot(w,g.p.distance_to(target.p),"Rifle",g)
 		target.hp -= w.instincts.shot(w,1,g.p.distance_to(target.p),g)
 		if target.hp<=0:
 			w.collapse(target.body,dir)

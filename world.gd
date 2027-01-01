@@ -903,7 +903,7 @@ func fire(direction):
 			victim = enemy
 			distance = length_p
 	if victim:
-		skills.award(self,0,1)
+		skills.shot(self,distance,selected)
 		direction = player.direction_to(victim.p)
 		victim.stagger = .13+.06*skills.effect(0,2)
 		skills.follow_through(self,null,victim,player,true)
@@ -1132,7 +1132,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.56.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.57.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1369,6 +1369,7 @@ func use_kit():
 	if kits>0 and hp<recovery_team.cap(self):
 		hp = min(recovery_team.cap(self),hp+(64 if inherited(7) else 40))
 		kits -= 1
+		if people[0].job==2: skills.work(self,0,1)
 
 func toggle_pack():
 	activities.stop(self)
@@ -1774,7 +1775,7 @@ func move_member(g,d):
 		g.steps = 0.
 		senses.noise(self,g.p,3.7*instincts.steps(g.bio))
 		mixer.step(self,g.p,-16.,.94)
-	if not g.has("faction"): skills.award(self,2,old.distance_to(g.p)*.056,g)
+	if not g.has("faction"): skills.on_foot(self,old.distance_to(g.p),false,g.order=="follow",g)
 
 func pause_yield(g,dt):
 	if g.get("sidestep",0.)<=0.: return false
@@ -1851,7 +1852,9 @@ func travel(axis,dt):
 	food = maxf(0,food-dt*.045)
 	if driving:
 		if axis.length()>.1 or frontier.pedal!=0 or not velocity.is_zero_approx():
+			var car_before=player
 			drive_step(axis,dt)
+			skills.travel_extra(self,0,player.distance_to(car_before))
 			senses.engine -= dt
 			if senses.engine<=0:
 				senses.noise(self,player,16.-people[0].get("driver",0)*2.)
@@ -1880,7 +1883,7 @@ func travel(axis,dt):
 			if senses.steps>=.87:
 				senses.steps = 0.
 				senses.noise(self,player,(1.1 if senses.quiet else 2.7 if frontier.stance==0 else 5.8)*(1.-.12*people[0].get("stealth",0))*instincts.steps(people[0]))
-			skills.award(self,2,meters*.056)
+			skills.on_foot(self,meters,senses.quiet,frontier.stance==1 and not senses.quiet and speed>=4.)
 			if senses.quiet or frontier.stance==0: energy=minf(skills.max_energy(self),energy+dt*3.)
 			else: energy = maxf(0,energy-(.55 if inherited(3) else 1.)*(1.-.1*skills.effect(2,1))*dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2]))*instincts.stamina(people[0]))
 		stride(hero,dt,axis.length()*(.48 if swing_time>0 else 1.) if meters>.001 else 0.)
@@ -2367,10 +2370,11 @@ func defend(dt):
 		if g.joined and g.ammo==0 and supply.automatic and supply.on_site(self,g):
 			if supply.issue(self,g)>0: g.fire=maxf(g.fire,.85)
 		var foe = null
-		var reach = (9.6 if g.bio.perk==4 else 6.8)+.75*skills.effect(0,0,g)
+		var reach = 9.6 if g.bio.perk==4 else 6.8
 		if mobilized and g.ammo>0: reach = 14.+.4*rank_of(g.life.shots)
 		if mobilized and 2 in daily.addons(self): reach+=4.
 		if patrol.following(g) and patrol.stance==0: reach=14.
+		reach+=.75*skills.effect(0,0,g)
 		foe=instincts.target(self,g,mobilized,reach)
 		if patrol.move_first(self,g,dt,foe): continue
 		if patrol.following(g) and patrol.stance==1 and foe!=null and foe.p.distance_to(player)>6. and foe.p.distance_to(g.p)>3.: foe=null
@@ -2392,7 +2396,7 @@ func defend(dt):
 			g.body.rotation.y = atan2(g.p.x-foe.p.x,g.p.y-foe.p.y)
 			if g.fire<=0:
 				g.fire = .85*(1.-.05*rank_of(g.life.fight))
-				skills.award(self,3,1,g)
+				skills.award(self,3,1,g,1 if mobilized else 3)
 				g.punch = .22
 				skills.follow_through(self,g,foe,g.p,false)
 				distress.hit(foe)
@@ -2423,7 +2427,7 @@ func defend(dt):
 			if g.fire<=0:
 				g.fire = (.84 if g.bio.job!=2 else 1.25)*(1.0-.05*rank_of(g.life.shots))*(.72 if g.bio.perk==0 else 1.0)
 				g.fire *= (1.-.04*skills.effect(0,1,g))*instincts.cadence(g.bio)
-				skills.award(self,0,1,g)
+				skills.shot(self,reach,"Rifle",g)
 				g.beam = .115
 				g.aim = foe.p
 				g.ammo -= 1
@@ -2530,7 +2534,7 @@ func advance_search(dt):
 	opened = searching
 	searching = null
 	if not caches[opened].seen:
-		skills.award(self,1,1)
+		skills.award(self,1,1,null,skills.search_style(caches[opened].items))
 		skills.scavenge(caches[opened].items)
 		if not caches[opened].items.is_empty(): tenure.earn(10)
 		open_drawer(opened)
@@ -2733,7 +2737,7 @@ func survive(g,dt):
 				supply.store(self,"Parts",maxi(0,g.stock-1)+g.stock*skills.supplies(1,g))
 				supply.store(self,"Medkit",1+g.stock*skills.supplies(3,g))
 				supply.store(self,"Rifle rounds",4*g.stock)
-				skills.award(self,4,g.stock,g)
+				if g.bio.job==9: skills.award(self,4,g.stock,g)
 				bonds.delivered(self,g)
 				notice = g.title+" ส่งเสบียงแล้ว"
 				notice_time = 2.5
@@ -2751,7 +2755,7 @@ func survive(g,dt):
 		g.wait += dt
 		if g.wait>=(48. if g.joined and g.goal!=refuge else 2.4)*(.78 if g.joined and bonds.role(g.bio)==1 else 1.)*(1.-.06*rank_of(g.life.sense))*(1.-.04*skills.effect(1,0,g)):
 			if g.goal!=refuge:
-				skills.award(self,1,1,g)
+				skills.award(self,1,1,g,2)
 				g.stock += 1
 				g.visited.append(g.goal)
 			g.goal = null
@@ -3539,6 +3543,7 @@ func scan_radio():
 		return
 	var ids = list.map(func(g):return g.id)
 	radio_id = ids[(ids.find(radio_id)+1)%ids.size()]
+	if people[0].job in [4,7]: skills.work(self,5,1)
 	var g = guards[radio_id]
 	radio_message = "รับสัญญาณ • "+g.title+"  %d ม."%roundi(city.surface(g.p).distance_to(camp))
 	notice = radio_message+" • ดูแผนที่ [M]"
@@ -4089,7 +4094,7 @@ func draw_bag():
 	var chosen = slot_key(selection)
 	if chosen!="":
 		label_at(p+Vector2(-555,176),thai(chosen),20,gold)
-		var info="อ่านเพื่อเพิ่มทักษะหรือความชำนาญ" if chosen in stock.BOOKS else INFO.get(chosen,stock.NOTES.get(chosen,""))
+		var info="พกไว้ • ฝึกจากการกระทำเร็วขึ้น 25%" if chosen in stock.BOOKS else INFO.get(chosen,stock.NOTES.get(chosen,""))
 		if at_desk and personal.weapons_page and selection>=16 and selection<32:
 			info="มีอาวุธนี้แล้ว" if chosen in owned else "กระสุนในปืน %d นัด"%personal.locker[chosen][0] if chosen in stock.GUNS else "แตะซ้ำเพื่อหยิบอาวุธ"
 		journey.chat.fit(self,p+Vector2(-555,211),info,302,18,plain)
@@ -4097,7 +4102,7 @@ func draw_bag():
 	else: label_at(p+Vector2(-555,193),"แตะอาวุธเพื่อดูภาพขยาย",18,mint)
 	for i in 8:
 		if i==1 or (not remote and i in [4,5]): continue
-		chip(bag_button(i),[("เลือกสิ่งของเพื่อใช้" if chosen=="" else ("หยิบ " if selection>=16 and selection<32 else "ใช้ ")+thai(chosen)+"  [Enter]"),"",("ให้หมอตาม" if stationed else "ให้หมอรอ") if recruited and player.distance_to(camp)<=2.5 and guards[3].p.distance_to(player)<=4 and not driving else "ไปที่ฐานพร้อมหมอ",thai(save_status),"หยิบอาวุธ [E]" if at_desk and personal.weapons_page else "เก็บหมด [E]",("ฝากชิ้นนี้ [P]" if selection>=0 and selection<16 and chosen in owned else "ฝากทุกชิ้น [P]") if at_desk and personal.weapons_page else "ฝากหมด [P]","จัดเรียง [T]","ปิด"][i])
+		chip(bag_button(i),[("เลือกสิ่งของเพื่อใช้" if chosen=="" else ("หยิบ " if selection>=16 and selection<32 else "ดูผล " if chosen in stock.ALL_MANUALS else "ใช้ ")+thai(chosen)+"  [Enter]"),"",("ให้หมอตาม" if stationed else "ให้หมอรอ") if recruited and player.distance_to(camp)<=2.5 and guards[3].p.distance_to(player)<=4 and not driving else "ไปที่ฐานพร้อมหมอ",thai(save_status),"หยิบอาวุธ [E]" if at_desk and personal.weapons_page else "เก็บหมด [E]",("ฝากชิ้นนี้ [P]" if selection>=0 and selection<16 and chosen in owned else "ฝากทุกชิ้น [P]") if at_desk and personal.weapons_page else "ฝากหมด [P]","จัดเรียง [T]","ปิด"][i])
 	if held_slot>=0 and slot_key(held_slot)!="" and pointer.distance_to(bag_rect(held_slot).get_center())>36:
 		item_art(pointer,slot_key(held_slot))
 
@@ -4168,7 +4173,7 @@ func give_order(g,order):
 	end_shift(g)
 	if not g.joined:
 		tenure.earn(100)
-		skills.award(self,4,4)
+		if people[0].job==9: skills.award(self,4,2)
 	g.joined = true
 	g.order = order
 	g.life.scout_minutes=0.
@@ -4473,8 +4478,8 @@ func routine(g,dt):
 	animate_duty(g)
 	if s.time>=shift_length(g):
 		if g.get("tower",false): construction.last_watch = g.id
-		if k in [1,2,3,4,5]:
-			skills.award(self,4,4 if k==skills.JOB_OUTPUT[g.bio.job] else 2,g)
+		if k in [1,3,4,5]:
+			if k!=3: skills.work(self,k,2,g)
 			var amount = 1+int(rank_of(s.work)>=3)+int(g.bio.perk==6)
 			match k:
 				1: supply.store(self,"Food",amount)
@@ -4485,7 +4490,7 @@ func routine(g,dt):
 				notice = thai(g.title)+" ส่งเข้าคลัง • "+EFFECT[k]+" +"+str(amount*([1,1,3,2,1,1][k]))
 				notice_time = 1.8
 		elif k==0 and g.bio.job==2 and not recovery_team.infected(g.bio):
-			skills.award(self,4,4 if k==skills.JOB_OUTPUT[g.bio.job] else 2,g)
+			skills.work(self,k,2,g)
 			supply.store(self,"Medkit",1)
 		if k==s.preference and k in [6,7,8] and not (k==8 and construction.towers.has(camp)): s.preference = -1
 		end_shift(g)
@@ -4726,7 +4731,7 @@ func resolve_swing():
 	for i in mini(targets.size(),3 if swing_key in ["Bat","Spade"] else 2 if swing_key in ["Crowbar","Pipe","Machete"] else 1):
 		var e = targets[i]
 		var push = player.direction_to(e.p)
-		skills.award(self,3,1)
+		skills.award(self,3,1,null,3 if swing_key=="Fists" else 2 if swing_key in ["Bat","Hammer","Pipe"] else 1 if swing_key in ["Crowbar","Spade"] else 0)
 		skills.follow_through(self,null,e,player,false)
 		distress.hit(e)
 		e.hp -= instincts.punch(self,stats[1],null,e.has("faction"))

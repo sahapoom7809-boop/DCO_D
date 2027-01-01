@@ -189,11 +189,20 @@ func status(t):
 func collect(w,g,mins):
 	var t=g.life.trip
 	var step=(32. if t.car else 76.)*(1.-.04*w.rank_of(g.life.sense))
+	step*=1.-.04*w.skills.effect(1,0,g)
 	if t.get("zone",-1)>=0: step*=.73 if t.zone%3==t.kind else .87
 	t.progress+=mins
 	while t.progress>=step and t.load<(10 if t.car else 5):
 		t.progress-=step
 		t.load+=1
+
+func expedition_move(w,team,t,minutes):
+	if minutes<=0. or t.leg<=0. or t.zone<0: return
+	var meters=t.start.distance_to(destination(w,t.zone))*minutes/t.leg
+	if t.car:
+		w.skills.travel_extra(w,0,meters,w.guards[t.lead])
+	else:
+		for person in team: w.skills.on_foot(w,meters,false,false,person)
 
 func tick(w,g,dt):
 	var t=g.life.trip
@@ -208,11 +217,13 @@ func tick(w,g,dt):
 	var used=mins
 	while mins>0.00001:
 		if t.back>=0:
+			expedition_move(w,team,t,minf(mins,t.back))
 			t.back=maxf(0.,t.back-mins)
 			t.time=t.back
 			break
 		if t.out>0:
 			var travel=minf(mins,t.out)
+			expedition_move(w,team,t,travel)
 			t.out-=travel
 			t.time-=travel
 			mins-=travel
@@ -258,6 +269,9 @@ func deliver(w,team):
 	for g in team:
 		var n=g.life.trip.load
 		count+=n
+		if n>0:
+			var bonus=w.skills.supplies([1,3,2][t.kind],g)
+			if bonus>0: w.supply.store(w,["Parts","Medkit","Food"][t.kind],bonus)
 		match t.kind:
 			0:
 				w.supply.store(w,"Rifle rounds",ceili(n*2.4))
@@ -277,7 +291,7 @@ func deliver(w,team):
 		g.repath=0.
 		g.task="ส่งของเข้าคลัง"
 		g.life.erase("trip")
-		w.skills.award(w,1,2,g)
+		if n>0: w.skills.award(w,1,float(n),g,[1,3,2][t.kind])
 	if t.car:
 		car_away=false
 		w.truck.show()

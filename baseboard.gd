@@ -69,9 +69,11 @@ func tick(w,dt):
 		if batches[k]>0: continue
 		var r=RECIPES[k]
 		var units=yield_count(w,k)
+		var contributor=worker(w,k)
+		if contributor!=null: w.skills.work(w,k,2,contributor)
 		if w.activities.active==k:
 			w.activities.stop(w)
-			w.skills.award(w,4,2)
+			w.skills.work(w,k,2)
 		w.supply.store(w,r[2],units)
 		if k==3:
 			w.supply.store(w,"Pistol rounds",8+4*w.level(3))

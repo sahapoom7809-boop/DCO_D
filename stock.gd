@@ -8,7 +8,7 @@ const names = {
 	"Revolver":"ปืนลูกโม่","Shotgun":"ปืนลูกซอง","Shells":"กระสุนลูกซอง","Bandage":"ผ้าพันแผล","Water":"น้ำดื่ม",
 	"Coffee":"กาแฟกระป๋อง","Snack":"ธัญพืชอัดแท่ง","Alarm":"นาฬิกาปลุก"}
 const NOTES = {
-	"DriverBook":"เรียนขับรถ • เร่งไวขึ้น เสียงเบาลง","StealthBook":"เรียนลอบเร้น • ลดเสียงเท้าและระยะถูกพบ",
+	"DriverBook":"พกไว้ฝึกขับรถเร็วขึ้น 25%","StealthBook":"พกไว้ฝึกลอบเร้นเร็วขึ้น 25%",
 	"SMG":"ยิงเร็ว • ใช้กระสุนปืนพก","DMR":"ระยะ 21 ม. • กระสุนไรเฟิล","Cure":"ใช้ล้างเชื้อและหยุดไข้ ไม่รักษาบาดแผล",
 	"Machete":"ฟันกวาดได้สองตัว","Hammer":"ระยะสั้น • ทำให้ชะงัก","Pipe":"ผลักศัตรูถอย • ตีได้สองตัว","Spade":"กวาดได้สามตัว • ใช้แรงมาก",
 	"Revolver":"โม่ 6 นัด • ใช้กระสุนปืนพก","Shotgun":"กระสุนกระจาย • ระยะ 7 ม.","Shells":"ใช้กับปืนลูกซอง",
@@ -67,28 +67,14 @@ func fill(w,site,p,kind):
 
 func use(w,k):
 	if counts.get(k,0)<=0: return
-	if k in ELECTIVES:
-		var skill_key=["driver","stealth"][ELECTIVES.find(k)]
-		var b=w.people[0]
-		if b.get(skill_key,0)>=3: return
-		b[skill_key]=b.get(skill_key,0)+1
-		counts[k]-=1
-		w.notice=("ขับรถ" if skill_key=="driver" else "ลอบเร้น")+"   %d / 3"%b[skill_key]
+	if k in ALL_MANUALS:
+		w.notice="พกคู่มือไว้ • ฝึกเร็วขึ้น 25% เมื่อทำกิจกรรมที่ตรงกัน"
 		w.notice_time=3.
-		return
-	if k in BOOKS:
-		var i=BOOKS.find(k)
-		var value=w.skills.mastery[i] if w.skills.branches[i]>0 else w.xp[i]
-		if value>=56:
-			w.notice="เต็มระดับแล้ว • ตรวจสายที่หน้าทักษะ"
-			w.notice_time=3.
-			return
-		w.skills.award(w,i,16.)
-		counts[k]-=1
 		return
 	if k=="Cure":
 		var bio=w.people[0]
 		if bio.get("exposure",0)<=0 and not w.recovery_team.infected(bio): return
+		if bio.job==2: w.skills.work(w,0,1)
 		bio.fever=0.
 		bio.exposure=0
 		counts[k]-=1
@@ -101,6 +87,7 @@ func use(w,k):
 		"Bandage":
 			if w.hp>=max_life: return
 			w.hp = mini(w.hp+18,max_life)
+			if w.people[0].job==2: w.skills.work(w,0,1)
 		"Water","Coffee":
 			if w.energy>=max_power: return
 			w.energy = minf(w.energy+(25 if k=="Water" else 60),max_power)

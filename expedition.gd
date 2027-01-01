@@ -104,7 +104,7 @@ func tick(w,g,dt):
 	g.p = at
 	g.body.position = w.pos(at)
 	g.body.visible = true
-	w.skills.award(w,1,1,g)
+	if amount>0: w.skills.award(w,1,1,g,[1,3,2][trip.kind])
 	w.give_order(g,"base")
 	w.notice = g.title+" • "+LABELS[trip.kind]+" +%d"%amount if amount else g.title+" • ไม่พบ"+LABELS[trip.kind]+" ลองใหม่พรุ่งนี้"
 	w.notice_time = 4.

@@ -96,7 +96,7 @@ func delivered(w,g):
 	if 2 in jobs: w.kits+=1
 	if 3 in jobs: w.parts+=2
 	change(g.bio,peer.bio,16.)
-	w.skills.award(w,4,2,peer)
+	w.skills.award(w,1,1,peer,2)
 	cancel(w,"ทีมกลับถึงฐาน • อาหารพิเศษ +1"+("  ยา +1" if 2 in jobs else "")+("  อะไหล่ +2" if 3 in jobs else ""))
 
 func tick(w,dt):

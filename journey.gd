@@ -427,6 +427,7 @@ func answer(w,i):
 		else:
 			if medical:
 				w.kits -= 1
+				if w.people[0].job==2: w.skills.work(w,0,2)
 				g.hp = minf(w.skills.max_hp(w,g),g.hp+40)
 			else:
 				w.meals -= 1

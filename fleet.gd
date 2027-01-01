@@ -150,6 +150,7 @@ func repair(w):
 	else:
 		w.parts -= 1
 		hp = mini(HP[kind],hp+30+10*w.level(4))
+		if w.people[0].job in [1,6,8]: w.skills.work(w,4,2)
 		w.notice = "ซ่อมแล้ว • สภาพรถ %d / %d"%[hp,HP[kind]]
 		if w.auto_save: w.checkpoint()
 	w.notice_time = 2.5

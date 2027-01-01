@@ -205,6 +205,7 @@ func valid(s):
 	var bio = bag[19]
 	if bio is Dictionary and bio.has("mission") and (bio.mission not in [0,1] or bio.mission*2 not in seen): return false
 	if not bio is Dictionary or not bio.has_all(["face","name","look","job","roll","perk","coat","keen","weak"]): return false
+	if not valid_practice(bio): return false
 	for key in ["stealth","driver"]:
 		if bio.get(key,0) not in range(4): return false
 	return bio.name is String and bio.face in range(24) and bio.look in range(4) and bio.job in range(10) and bio.perk in range(9 if bio.has("origin_id") else 6) and bag[21] in range(-1,s[18].size())
@@ -327,8 +328,27 @@ func city_data(d,cars):
 			if g[6]!=null and not point(g[6]): return false
 	return true
 
+func practice_value(v,limit):
+	return (v is int or v is float) and is_finite(v) and v>=0 and v<=limit
+
+func valid_practice(b):
+	if not b.get("roll") is int or b.get("keen") not in range(5) or b.get("weak") not in range(5): return false
+	var scores=b.get("practice57",{})
+	var jobs=b.get("jobs57",{})
+	if not scores is Dictionary or scores.size()>4 or not jobs is Dictionary or jobs.size()>10: return false
+	for key in scores:
+		if not key is int or key not in range(4) or not list(scores[key],4): return false
+		for v in scores[key]:
+			if not practice_value(v,56.01): return false
+	for key in jobs:
+		if not key is int or key not in range(10) or not practice_value(jobs[key],56.): return false
+	for key in ["driver_m","stealth_m"]:
+		var limit=750. if key=="driver_m" else 180.
+		if not practice_value(b.get(key,0),limit) or b.get(key,0)>=limit: return false
+	return true
+
 func profile_ok(b):
-	if not b is Dictionary: return false
+	if not b is Dictionary or not valid_practice(b): return false
 	for key in ["stealth","driver"]:
 		if b.get(key,0) not in range(4): return false
 	if not b is Dictionary or not b.has_all(["face","name","look","job","roll","perk","coat","keen","weak"]): return false

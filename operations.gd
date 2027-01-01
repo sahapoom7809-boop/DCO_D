@@ -179,16 +179,19 @@ func act(w,i):
 			if w.parts<1: return "ต้องมีอะไหล่ 1"
 			w.parts-=1
 			car[1]=false
+			if w.people[0].job in [1,6,8]: w.skills.work(w,4,1)
 			return "เปลี่ยนยางแล้ว"
 		if i==2:
 			if car[2]: return "ติดเกราะแล้ว"
 			if w.parts<4: return "ต้องมีอะไหล่ 4"
 			w.parts-=4
 			car[2]=true
+			if w.people[0].job in [1,6,8]: w.skills.work(w,4,1)
 			return "ติดเกราะ • ลดความเสียหายรถ 30%"
 		if w.fleet.hp>=w.fleet.HP[w.fleet.kind] or w.parts<1: return "สภาพเต็มหรืออะไหล่ไม่พอ"
 		w.parts-=1
 		w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+30+10*w.level(4))
+		if w.people[0].job in [1,6,8]: w.skills.work(w,4,2)
 		return "ซ่อมรถแล้ว"
 	if i==10 or i==11:
 		if w.selected not in w.stock.GUNS: return "ถือปืนที่ต้องการก่อนเปิดเมนู"
@@ -196,10 +199,12 @@ func act(w,i):
 		if i==10:
 			if plan.wear[j]==0 or w.parts<1: return "ปืนสภาพดีหรืออะไหล่ไม่พอ"
 			plan.wear[j]=0
+			if w.people[0].job in [1,6,8]: w.skills.work(w,4,1)
 			w.parts-=1
 			return "ทำความสะอาดปืนแล้ว"
 		if plan.mods[j] or w.parts<3: return "ติดแล้วหรืออะไหล่ไม่พอ"
 		plan.mods[j]=true
+		if w.people[0].job in [1,6,8]: w.skills.work(w,4,1)
 		w.parts-=3
 		return "ติดตัวลดเสียง • ระยะเสียงปืนลดลง 40%"
 	if i==15: return expand(w)

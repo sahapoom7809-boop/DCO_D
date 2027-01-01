@@ -78,6 +78,7 @@ func reply(w,g,i):
 			elif w.kits<1: j.line="ชุดยาหมดแล้ว ลองหาที่คลินิกดูนะ"
 			else:
 				w.kits-=1
+				if w.people[0].job==2: w.skills.work(w,0,2)
 				g.hp=minf(cap,g.hp+40)
 				j.line="ดีขึ้นเยอะเลย ขอบคุณที่ช่วยทำแผลให้"
 				changed=true

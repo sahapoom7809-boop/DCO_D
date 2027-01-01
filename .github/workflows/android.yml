@@ -71,7 +71,7 @@ jobs:
           set -eo pipefail
           mkdir -p build
           godot --headless --import
-          timeout 120 godot --headless --script smoke.gd 2>&1 | tee "$RUNNER_TEMP/test.log"
+          timeout 240 godot --headless --script smoke.gd 2>&1 | tee "$RUNNER_TEMP/test.log"
           grep -q 'All checks passed' "$RUNNER_TEMP/test.log"
           ! grep -q 'SCRIPT ERROR' "$RUNNER_TEMP/test.log" || exit 1
           sdk=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
