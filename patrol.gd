@@ -216,22 +216,50 @@ func arrival(w,minutes):
 	var at=ceili(w.clock*w.MINUTES_PER_TICK+minutes)
 	return "วันที่ %d เวลา %02d:%02d"%[w.defense.day+at/1440,(at/60)%24,at%60]
 
-func cargo(w,team,kind):
+# Older saves only recorded the total and a single resource type.
+func pickups(t):
+	if t.has("pickups"): return t.pickups
+	var slots=[]
+	slots.resize(t.load)
+	slots.fill(t.kind)
+	return slots
+
+func can_redirect(t):
+	return t.has("lead") and t.back<0 and t.sos<=0
+
+func redirect(w,t,k):
+	if not can_redirect(t) or k not in range(3) or k==t.kind: return false
+	for g in crew(w,t.lead):
+		var trip=g.life.trip
+		trip.pickups=pickups(trip)
+		# Preserve completion percentage when the zone bonus changes.
+		trip.progress*=pace(w,g,t.car,t.zone,k)/pace(w,g,t.car,t.zone,trip.kind)
+		trip.kind=k
+		g.task=status(t) if g.id==t.lead else ("เดินทาง" if t.out>0 else "หา"+GOODS[k])
+	note="เปลี่ยนไปหา"+GOODS[k]+" • เก็บของเดิมไว้ครบ"
+	persist(w)
+	return true
+
+func cargo(w,team,_kind):
 	var result={}
 	for g in team:
-		var n=g.life.trip.load
-		if n<=0: continue
-		var bonus=w.skills.supplies([1,3,2][kind],g)
-		var key=["Parts","Medkit","Food"][kind]
+		var slots=pickups(g.life.trip)
+		if slots.is_empty(): continue
+		# One skill bonus per member, determined by the first collected slot.
+		var first=slots[0]
+		var bonus=w.skills.supplies([1,3,2][first],g)
+		var key=["Parts","Medkit","Food"][first]
 		if bonus: result[key]=result.get(key,0)+bonus
-		match kind:
-			0:
-				result["Rifle rounds"]=result.get("Rifle rounds",0)+ceili(n*2.4)
-				result["Pistol rounds"]=result.get("Pistol rounds",0)+floori(n*1.6)
-			1:
-				result.Medkit=result.get("Medkit",0)+ceili(n*.4)
-				result.Cure=result.get("Cure",0)+ceili(n*.2)
-			2: result.Food=result.get("Food",0)+n
+		var rounds=slots.count(0)
+		var meds=slots.count(1)
+		var food=slots.count(2)
+		if rounds:
+			result["Rifle rounds"]=result.get("Rifle rounds",0)+ceili(rounds*2.4)
+			result["Pistol rounds"]=result.get("Pistol rounds",0)+floori(rounds*1.6)
+		if meds:
+			result.Medkit=result.get("Medkit",0)+ceili(meds*.4)
+			result.Cure=result.get("Cure",0)+ceili(meds*.2)
+		if food: result.Food=result.get("Food",0)+food
 	return result
 
 func manifest(items):
@@ -246,6 +274,7 @@ func collect(w,g,mins):
 	t.progress+=mins
 	while t.progress>=step and t.load<bag_limit(t.car):
 		t.progress-=step
+		if t.has("pickups"): t.pickups.append(t.kind)
 		t.load+=1
 
 func expedition_move(w,team,t,minutes):
@@ -322,7 +351,7 @@ func deliver(w,team):
 	var items=cargo(w,team,t.kind)
 	for key in items: w.supply.store(w,key,items[key])
 	for g in team:
-		var n=g.life.trip.load
+		var slots=pickups(g.life.trip)
 		var q=w.free_place(spot,g.body)
 		g.p=spot if q==null else q
 		g.body.position=w.pos(g.p)
@@ -334,7 +363,7 @@ func deliver(w,team):
 		g.repath=0.
 		g.task="ส่งของเข้าคลัง"
 		g.life.erase("trip")
-		if n>0: w.skills.award(w,1,float(n),g,[1,3,2][t.kind])
+		for k in 3: w.skills.award(w,1,float(slots.count(k)),g,[1,3,2][k])
 	if t.car:
 		car_away=false
 		w.truck.show()
@@ -417,6 +446,7 @@ func dashboard(w):
 func rect(w,i):
 	var p=w.hud.size*.5
 	match i:
+		-8,-9,-10: return Rect2(p+Vector2(46+(-8-i)*169,-5),Vector2(160,58))
 		-7: return Rect2(p+Vector2(45,-247),Vector2(498,49))
 		-1: return w.hub.tab(w,0) if not panel else Rect2(p+Vector2(-545,-247),Vector2(255,49))
 		-2: return Rect2(p+Vector2(45,147),Vector2(242,54))
@@ -501,6 +531,10 @@ func input(w,e,tap,key):
 	if planning: return true
 	var t=active(w)
 	if t!=null:
+		for k in 3:
+			if rect(w,-8-k).has_point(e.position):
+				redirect(w,t,k)
+				return true
 		if rect(w,-5).has_point(e.position):
 			recall(w,t)
 			note="วิทยุเรียกทีมกลับแล้ว"
@@ -571,10 +605,15 @@ func draw(w):
 		line(w,46,-101,"%d/%d ช่อง • ถึงฐานไม่เกิน "%[total,limit]+arrival(w,t.time),498,19)
 		h.draw_rect(Rect2(p+Vector2(46,-83),Vector2(495,7)),Color("324c59"))
 		h.draw_rect(Rect2(p+Vector2(46,-83),Vector2(495.*total/limit,7)),Color("77dcc1"))
-		line(w,46,186,manifest(cargo(w,team_out,t.kind)),498,20,"ffce8f")
+		var goods=manifest(cargo(w,team_out,t.kind)).split(" • ")
+		line(w,46,164," • ".join(goods.slice(0,3)),498,18,"ffce8f")
+		line(w,46,196," • ".join(goods.slice(3)),498,18,"ffce8f")
 		if t.get("sos",0)>0:
 			line(w,46,-34,"ไปที่จุดสีส้มในแผนที่ภายใน %d นาที"%ceili(t.sos),490,22,"ff9975")
 			line(w,46,17,"หากไม่มีคนช่วย ทีมจะถอนตัวพร้อมของที่เก็บได้")
+		elif can_redirect(t):
+			line(w,46,-32,"เปลี่ยนเป้าหมาย • ของที่เก็บแล้วจะอยู่ในกระเป๋า",498,19)
+			for k in 3: w.chip(rect(w,-8-k),("✓ " if k==t.kind else "หา")+GOODS[k])
 		else: line(w,46,-23,"ติดตามตำแหน่งทีมได้จากจุดสีฟ้าในแผนที่")
 		var support=helper(w,t)
 		var action="จัดทีมอื่น"
