@@ -24,13 +24,34 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.61.0 · Android ARM64</h2>
-<p>กำหนดให้ทีมสำรวจกลับเมื่อได้ของตามเป้า แล้วลองเทียบเวลากลับในเครื่องมือวางแผนด้านล่าง</p>
+<h2>Last Frontier 0.62.0 · Android ARM64</h2>
+<p>เพิ่มเตียงนอนและเตียงรักษาด้วยเต็นท์ รื้อสิ่งปลูกสร้างเสริมเพื่อคืนพื้นที่ และลองจัดลานของแต่ละฐานด้านล่าง</p>
 <a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.3 MB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.61.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.62.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
+<section class="card" id="yard">
+<h2>วางแผนพื้นที่ลานและเตียง</h2>
+<p class="muted">ในเกมเปิด ชุมชน → โรงรถและสิ่งก่อสร้าง → สร้างในลาน เลือกฐานและระดับห้องที่มีเพื่อลองจัดพื้นที่ก่อนสร้าง</p>
+<div class="grid">
+<label>ฐานที่ตั้ง<select id="yardSite"></select></label>
+<label>ห้องนอน<select id="sleepLevel"></select></label>
+<label>ห้องพยาบาล<select id="careLevel"></select></label>
+</div>
+<div class="grid" id="plots"></div>
+<p id="yardStatus" class="pill" aria-live="polite"></p>
+<div class="grid" aria-live="polite">
+<div class="metric"><small>เตียงนอน / เตียงรักษา</small><strong id="bedCount"></strong></div>
+<div class="metric"><small>ค่าอะไหล่เฉพาะสิ่งปลูกสร้างเสริม</small><strong id="yardCost"></strong></div>
+</div>
+<p class="muted">เต็นท์แต่ละแบบใช้ลาน 1 ช่อง ต้องมีห้องหลักก่อน รื้อสิ่งปลูกสร้างเสริมได้โดยแตะยืนยันในเกม จะได้อะไหล่คืนครึ่งหนึ่งปัดลงและต้องมีเตียงพอสำหรับคนที่กำลังพัก</p>
+</section>
+<style>
+#plots label{display:flex;align-items:center;gap:9px;border:1px solid #42607b;border-radius:10px;padding:10px;cursor:pointer}
+#plots label:has(:checked){background:#194f3e;border-color:#71d8ae}
+#plots input{width:19px;height:19px;accent-color:#71d8ae}
+</style>
 <details class="card"><summary>ตั้งทีมกลับอัตโนมัติ</summary>
 <p>หลังส่งทีม เปิดชุมชน → ทีมสำรวจ / จัดเวร → ติดตามทุกทีม เลือกทีมแล้วแตะ “กลับที่” เพื่อเปลี่ยนเปอร์เซ็นต์ เป้าคิดจากช่องรวมของทีมและปัดขึ้น</p>
 <p>ระบบข้ามเป้าที่เก็บได้แล้ว หากต้องการกลับทันทีให้ใช้วิทยุเรียกกลับ</p></details>
@@ -71,6 +92,33 @@ const $=id=>document.getElementById(id);
 const sites=[['ซีดาร์',-108,-111,3,'อาหาร +2'],['เฮเวน',5,-148,5,'ชุดยา +2'],['ไอรอนฮิลล์',144,-66,7,'อะไหล่ +4'],['ปาล์มเบย์',116,115,8,'กระสุนไรเฟิล +12'],['เวสต์ฟิลด์',-68,146,4,'อาหาร +4'],['โคฟ',-150,43,6,'อะไหล่ +2 และน้ำ +2']];
 sites.forEach(([n,x,y,l])=>$('home').add(new Option(n+' · 4 ห้อง '+l+' ลาน',n)));
 for(let i=0;i<=7;i++)$('rank').add(new Option(String(i)));
+sites.forEach(([name,x,y,slots])=>$('yardSite').add(new Option(name+' · '+slots+' ช่อง')));
+for(const id of ['sleepLevel','careLevel']){
+ for(let n=0;n<=3;n++) $(id).add(new Option(n?'ระดับ '+n:'ยังไม่มี',String(n)));
+ $(id).value='1';
+}
+const facilities=[['เต็นท์นอน',4],['เต็นท์พยาบาล',6],['ครัวสนาม',3],['แปลงสมุนไพร',4],['จุดสังเกตการณ์',5],['โรงเลื่อย',5],['หอเก็บน้ำ',3],['โรงเย็บผ้า',4],['แปลงผัก',0],['ลานรีไซเคิล',0]];
+const plots=facilities.map(([name,price])=>{
+ const label=document.createElement('label'),box=document.createElement('input');
+ box.type='checkbox';
+ label.append(box,name+(price?' · '+price+' ชิ้น':''));
+ $('plots').append(label);
+ return box;
+});
+function updateYard(){
+ const sleep=Number($('sleepLevel').value),care=Number($('careLevel').value);
+ const limit=sites[$('yardSite').selectedIndex][3],used=plots.filter(box=>box.checked).length;
+ const problems=[];
+ if(used>limit) problems.push('เกินพื้นที่ '+(used-limit)+' ช่อง');
+ if(!sleep && plots[0].checked) problems.push('ต้องมีห้องนอน');
+ if(!care && plots[1].checked) problems.push('ต้องมีห้องพยาบาล');
+ $('yardStatus').className='pill '+(problems.length?'bad':'good');
+ $('yardStatus').textContent=['ลาน '+used+'/'+limit,...problems].join(' • ');
+ $('bedCount').textContent=(sleep+(sleep && plots[0].checked?2:0))+' / '+(care+(care && plots[1].checked?1:0));
+ $('yardCost').textContent=plots.reduce((n,box,i)=>n+(box.checked?facilities[i][1]:0),0)+' ชิ้น';
+}
+$('yard').addEventListener('change',updateYard);
+updateYard();
 const fmt=n=>Math.floor(n/60)+' ชม. '+n%60+' นาที';
 function estimate(){
  const [name,x,y,l,perk]=sites[$('home').selectedIndex],z=$('zone').selectedIndex-1,k=$('kind').selectedIndex;
@@ -118,7 +166,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.61.0.apk';
+ const name='Last-Frontier-0.62.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -129,7 +177,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='9190dbcf3713954e61732024a8e8ac5cdd1349922e94f7e00c4b30b91f4dfb5d')throw Error();
+  if(hash!=='3f46a8e714858c558b3de9383df0e6787c2a5aeada79e160f8ca7ab67ce739a5')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';
