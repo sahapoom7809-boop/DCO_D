@@ -79,6 +79,8 @@ func setup(w,data):
 				if not w.truck_clear(q,yaw) or parked.any(func(c):return q.distance_to(c.p)<5): continue
 				var i = 1+index%3
 				park(w,i,q,yaw,HP[i])
+				# Only abandoned vehicles in new games. Cargo follows the vehicle on swap.
+				parked.back().cargo=[70.,false,false,2 if i==1 else 0,2 if i==3 else 0,1 if i==2 else 0]
 				index += 1
 				break
 	w.truck.free()

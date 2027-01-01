@@ -62,6 +62,7 @@ func valid(s):
 			if not trip.time is float or not (0.<=trip.time and trip.time<=360.) or not g[8] or not g[15] or g[1]<=0: return false
 			if not trip.get("load") is int or trip.load<0 or trip.load>(10 if trip.car else 5): return false
 			if not trip.get("progress") is float or not (0.<=trip.progress and trip.progress<=360.): return false
+			if not preload("res://fieldwork.gd").new().valid(trip): return false
 			if trip.has("fuel_cost") and (not trip.car or trip.get("lead",-1)!=index or not trip.fuel_cost is int or trip.fuel_cost not in range(1,101)): return false
 			if trip.has("return_pct") and (not trip.return_pct is int or trip.return_pct not in [25,50,75,100] or trip.get("lead",-1)!=index): return false
 			if trip.has("pickups"):
@@ -84,6 +85,7 @@ func valid(s):
 		var first=s[18][leader][6].trip
 		for idx in teams[leader]:
 			var member=s[18][idx][6].trip
+			if member.get("site")!=first.get("site"): return false
 			if member.car!=first.car or member.kind!=first.kind or member.zone!=first.zone: return false
 	if not s[22] is Dictionary or s[22].size() not in [6,8]: return false
 	if s[20]!=Vector2(0,10) and not s[22].has(s[20]): return false
