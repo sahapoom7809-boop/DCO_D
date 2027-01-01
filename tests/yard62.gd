@@ -36,7 +36,7 @@ func check():
 	assert(o.yard)
 	tap(w,o.rect(w,22))
 	tap(w,o.rect(w,23))
-	assert(d.beds(w)==3 and r.capacity(w)==2 and w.stash.Parts==20)
+	assert(d.beds(w)==4 and r.capacity(w)==2 and w.stash.Parts==20)
 	assert(d.yard_nodes.size()==2 and d.counts(w)==[2,2])
 	for size in [Vector2(1280,720),Vector2(1600,720),Vector2(1280,960)]:
 		w.hud.size=size
@@ -52,7 +52,7 @@ func check():
 	assert(not w.transfer.valid(saved))
 	var a=w.guards[0]
 	var b=w.guards[1]
-	for g in [a,b]:
+	for g in [a,b,w.guards[2]]:
 		g.p=w.camp+Vector2(g.id,1)
 		w.give_order(g,"base")
 		assert(g.joined)
@@ -60,7 +60,8 @@ func check():
 	assert(d.can_sleep(w))
 	tap(w,o.remove_button(w,6))
 	tap(w,o.remove_button(w,6))
-	assert(d.beds(w)==3 and w.stash.Parts==20)
+	assert(d.beds(w)==4 and w.stash.Parts==20)
+	w.guards[2].life.job=-1
 	a.life.job=0
 	a.bio.injury=100.
 	b.life.job=-1
@@ -82,7 +83,7 @@ func check():
 	assert(r.capacity(w)==1 and not r.can_admit(w,b) and w.stash.Parts==23)
 	w.homestead.alarm=true
 	d.salvage(w,6)
-	assert(d.beds(w)==3)
+	assert(d.beds(w)==4)
 	w.homestead.alarm=false
 	d.salvage(w,6)
 	d.salvage(w,6)
@@ -97,7 +98,7 @@ func check():
 	w.set_physics_process(false)
 	while w.boot_step>0 and not w.launch_error: w.load_next()
 	assert(w.game_ready)
-	assert(w.daily.yard_nodes.size()==2 and w.daily.beds(w)==3 and w.recovery_team.capacity(w)==2)
+	assert(w.daily.yard_nodes.size()==2 and w.daily.beds(w)==4 and w.recovery_team.capacity(w)==2)
 	print("PASS yard tents, medical gates, occupancy, save validation and confirmed salvage")
 	w.free()
 	quit()

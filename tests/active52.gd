@@ -160,10 +160,10 @@ func test():
 	for row in w.interior_walls: assert(row[1].visible)
 	w.rig.tilt=.58
 	w.follow()
-	assert(w.camera.position.y<1.9)
+	assert(w.forts[site].roof.position.y>1. and w.camera.position.y<=2.901)
 	var store=w.roofs.keys()[0]
 	move(w,store)
-	assert(w.roofs[store].visible and w.camera.position.y<2.2)
+	assert(w.roofs[store].visible and w.roofs[store].scale.y>1.3 and w.camera.position.y<=2.941)
 	w.change_view()
 	assert(not w.roofs[store].visible)
 	print("PASS solid building, indoor camera, overhead cutaway")

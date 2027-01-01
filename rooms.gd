@@ -292,15 +292,26 @@ func fit(w,site,k,t,n):
 		0:
 			if n==1: ward(w,t,n)
 			else: bunk(w,t,n,.5,true)
-		2: bunk(w,t,n,0.,false)
+		2:
+			var frame=Node3D.new()
+			t.add_child(frame)
+			frame.rotation.y=PI*.5
+			frame.position.x=[0.,-.96,.96][n-1]
+			for level in [1,2]: bunk(w,frame,level,0.,false)
+			for a in [-1,1]:
+				for b in [-1,1]:
+					w.block(frame,Vector3(.89*a,1.,.37*b),Vector3(.069,1.92,.069),IRON)
+				w.block(frame,Vector3(0,1.87,.37*a),Vector3(1.74,.08,.05),IRON)
+			for rung in 4:
+				w.block(frame,Vector3(.91,.32+rung*.32,0),Vector3(.06,.06,.71),IRON)
 		3: locker(w,t,n)
 		5: communications(w,t,n)
 		_: yard(w,t,k,n,false)
 	if k in INDOOR and n==1:
 		var x=[.5,0.,0.,-.5,0.,.27][k]
 		var z=-.345 if k!=5 else -.185
-		w.block(t,Vector3(x,1.931,z),Vector3(.81,.051,.145),"ded5b1")
-		w.block(t,Vector3(x,1.964,z),Vector3(.87,.041,.16),IRON)
+		w.block(t,Vector3(x,2.95,z),Vector3(.81,.051,.145),"ded5b1")
+		w.block(t,Vector3(x,2.99,z),Vector3(.87,.041,.16),IRON)
 
 # Service fixtures are mounted inside wall depth, leaving the entire passage
 # usable. Static crockery, rails and linen share the world's material batches.
@@ -381,7 +392,7 @@ func mount(w,site,k,t):
 	t.scale.x=scale_x
 
 func bunk(w,t,n,x,medical):
-	var y=.31+(n-1)*.69
+	var y=.31+(n-1)*(.69 if medical else 1.12)
 	var fabric="6ba6a2" if medical else "829058"
 	for side in [-1,1]:
 		for edge in [-1,1]:

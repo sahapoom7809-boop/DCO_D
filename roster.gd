@@ -45,7 +45,7 @@ func set_person(w,g,bio):
 
 func role(w,bio,id):
 	if bio.get("founder",false): return w.journey.VOCATIONS[bio.perk]
-	return w.ROLES[bio.get("origin_id",id)]
+	return w.ROLES[bio.get("origin_id",id)] if bio.get("origin_id",id)<7 else w.skills.profession(bio)
 
 func infected(b):
 	return b.get("fever",0.)>0.
@@ -316,7 +316,7 @@ func button(w,i):
 	if i==-2: return Rect2(p+Vector2(46,170),Vector2(480,58))
 	if i==-3: return Rect2(p+Vector2(46,86),Vector2(235,62))
 	if i==-4: return Rect2(p+Vector2(291,86),Vector2(235,62))
-	return Rect2(p+Vector2(-544,-220+i*56),Vector2(544,52))
+	return Rect2(p+Vector2(-544,-220+i*44),Vector2(544,42))
 
 func handle(w,e,key,tap):
 	var pt=e.position if tap else Vector2(-999,-999)
@@ -367,7 +367,7 @@ func draw(w,p):
 		var g=list[i]
 		var r=button(w,i)
 		w.hud.draw_rect(r,Color("3a5149") if chosen==i else Color("192f34"))
-		w.tailor.cast.picture(w.hud,g.bio.face,Rect2(r.position+Vector2(3,1),Vector2(50,50)))
+		w.tailor.cast.picture(w.hud,g.bio.face,Rect2(r.position+Vector2(3,1),Vector2(40,40)))
 		w.label_at(r.position+Vector2(65,32),str(i+1)+"  "+g.title,19,TEXT_COLOR)
 		var msg="โคม่า • นอนเตียง" if coma(g) else status(w,g.bio) if w.supply.on_site(w,g) else "อยู่นอกฐาน"
 		w.journey.chat.fit(w,r.position+Vector2(240,32),msg,295,17,RED if infected(g.bio) else MINT)

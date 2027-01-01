@@ -72,7 +72,7 @@ func send(w,line):
 func invite(w):
 	for i in 4:
 		var f = w.townsfolk.groups[(rotation+i)%4]
-		if f.state!="ally" or not f.members.any(func(g):return g.hp>0 and not g.in_car): continue
+		if f.base not in w.outskirts.discovered or f.state!="ally" or not f.members.any(func(g):return g.hp>0 and not g.in_car): continue
 		faction = f.id
 		rotation = (faction+1)%4
 		state = OFFER
@@ -229,7 +229,7 @@ func draw(w):
 		w.hud.draw_string(w.ui_font,r.position+Vector2(8,31),"ช่วย "+title+"   "+line,HORIZONTAL_ALIGNMENT_CENTER,396,18,ink)
 
 func mark(w,rect,origin,scale_px):
-	if state==WAIT: return
+	if state==WAIT or w.townsfolk.groups[faction].base not in w.outskirts.discovered: return
 	var p = origin+gate(w)*scale_px
 	if rect.grow(-16).has_point(p):
 		w.hud.draw_arc(p,15,0,TAU,32,GOLD,2.5,true)

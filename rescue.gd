@@ -22,7 +22,7 @@ func record(n) -> Variant:
 	return null
 
 func survivor(w):
-	return w.guards[6+records.size()]
+	return w.guards.back()
 
 func site(w,n):
 	return w.city.avenues.additions[3*n+1]
@@ -94,7 +94,7 @@ func reply(w,f):
 			w.city.target = site(w,f.id)
 			w.journey.line = "สัญญาณสุดท้ายมาจาก"+SITES[f.id >> 1]
 		"escort":
-			w.city.target = f.base
+			w.city.target = null
 			w.journey.line = "พากลับมาที่ประตู ลงรถแล้วคุยกันที่นั่น"
 		"lost": w.journey.line = "ขอบคุณที่พยายาม เราจะเก็บชื่อไว้ในสมุดของค่าย"
 		"joined": w.journey.line = "เรายังจำวันที่คุณพาคนของเรากลับมาได้"
@@ -113,7 +113,7 @@ func arrived(w,g):
 	return not w.driving and not g.in_car and w.player.distance_to(p)<4.5 and g.p.distance_to(p)<4.5 and w.room_at(g.p)==null and w.room_at(w.player)==null
 
 func actions(w,g):
-	var a = ["พากลับค่าย","ถามเรื่องที่ผ่านมา","ใช้ชุดยารักษา","ปักหมุดค่าย","คุยกับคนถัดไป","จบบทสนทนา"]
+	var a = ["พากลับค่าย","ถามเรื่องที่ผ่านมา","ใช้ชุดยารักษา","ถามทางกลับค่าย","คุยกับคนถัดไป","จบบทสนทนา"]
 	if w.near_people().size()<2: a[4] = "ถามเรื่องทักษะ"
 	if g.order=="post":
 		a[0] = "ถามเรื่องเสบียง"
@@ -149,7 +149,7 @@ func answer(w,g,k):
 		g.task = "กลับค่าย"
 		g.next = g.p
 		g.repath = 0.
-		w.city.target = camp
+		w.city.target = null
 		var out = site(w,n)+Vector2(0,7)
 		for x in [-5,5]:
 			var at = out+Vector2(x,0)
@@ -189,7 +189,7 @@ func answer(w,g,k):
 			j.line = "ขอบคุณ ฉันรู้สึกดีขึ้นแล้ว"
 		j.topic = "พลังชีวิต %d  •  ชุดยาคงเหลือ %d"%[g.hp,w.kits]
 	else:
-		w.city.target = camp
+		w.city.target = null
 		j.line = "ไปที่ประตู"+w.city.avenues.GROUPS[n]
 		j.topic = "ลงจากรถแล้วคุยกับฉันที่ประตู"
 	if w.auto_save: w.checkpoint()
@@ -217,7 +217,7 @@ func card(w):
 func mark(w,pt):
 	var r = active()
 	if r==null or not card(w).has_point(pt): return false
-	w.city.target = goal(w,r)
+	w.city.target = goal(w,r) if r[1]=="search" else null
 	return true
 
 func objective(w,g):

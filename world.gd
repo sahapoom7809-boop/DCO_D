@@ -209,7 +209,10 @@ func _ready():
 	elif not resume.is_empty(): journey.menu(self,resume)
 	else: prepare_world([])
 
+var outskirts=preload("res://outskirts.gd").new()
+
 func prepare_world(resume):
+	outskirts.expanded=resume.is_empty() or (resume[24].size()>23 and resume[24][23].get("district63",{}).get("expanded",false))
 	city.regional = resume.is_empty() or (resume[24].size()>=24 and resume[24][23].get("regional",false)==true)
 	legacy_cast = not resume.is_empty() and (resume[24].size()<24 or resume[24][23].get("legacy_cast",true))
 	if not resume.is_empty():
@@ -357,6 +360,7 @@ func begin_world(resume):
 	RESCUE = origins[4]
 	hero = actor(player,true,0)
 	setup_supplies()
+	outskirts.newcomers(self)
 	fleet.setup(self,resume[17][9] if not resume.is_empty() and resume[17].size()>9 else [])
 	mark_medic()
 	setup_district()
@@ -392,6 +396,8 @@ func begin_world(resume):
 	homestead.surveyed = expansion.get("surveyed",[]).filter(func(pt):return forts.has(pt))
 	if camp!=HOME and camp not in homestead.surveyed: homestead.surveyed.append(camp)
 	tenure.setup(self,expansion.get("tenure",[]))
+	outskirts.populate(self,expansion.get("district63",{}))
+	if city.target in city.avenues.camps: city.target=null
 	supply.automatic = expansion.get("auto_ammo",true) if expansion.has("orders53") else true
 	patrol.stance=expansion.get("orders53",1)
 	patrol.car_away=guards.any(func(g):return g.life.has("trip") and g.life.trip.car)
@@ -1132,7 +1138,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.62.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.63.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1195,11 +1201,7 @@ func draw_hud():
 			var note="ส่งยาเข้าฐาน" if i==0 else "ส่งอะไหล่เข้าฐาน"
 			journey.chat.fit(self,hud.size*.5+Vector2(-225,-176),crossings.NAMES[i]+" • "+(note if i in crossings.claimed else "เคลียร์รัศมี 15 ม. แล้วเดินไปกลางสี่แยก"),480,17,mint)
 	if current_room==null and player.distance_to(HOME)<15 and not camera.is_position_behind(pos(HOME,1.9)): label_at(camera.unproject_position(pos(HOME,1.9))-Vector2(125,0),"สถานี • เปิดแผนที่แล้ว" if relay_online else "สถานี • ใส่แบตเตอรี่ 3 ก้อนเพื่อเปิดแผนที่",18,mint)
-	if relay_online and camp==HOME:
-		var nearest = closest_shelter()
-		for site in SITES:
-			if forts[site].slots==3 and (forts[nearest].slots!=3 or site.distance_to(player)<nearest.distance_to(player)): nearest=site
-		target = tenure.next_point(self,nearest)
+	if relay_online and camp==HOME: target=player
 	if boxes.has(target) and current_room!=boxes[target]: target = boxes[target]+Vector2(0,3.3)
 	var contact = radio_contact()
 	if contact!=null and city.target==null:
@@ -1216,7 +1218,7 @@ func draw_hud():
 			if not friend.in_car and (player.distance_to(friend.p)>7. or rescue.arrived(self,friend)): target = friend.p
 		elif room_at(player)==city.target: target = friend.p
 	if tenure.focus!=null and city.target==null: target = tenure.next_point(self,tenure.focus)
-	if distress.active(): target = distress.gate(self)
+	if distress.active() and townsfolk.groups[distress.faction].base in outskirts.discovered: target = distress.gate(self)
 	if city.upstairs(player):
 		var level = city.levels[current_room]
 		target = current_room+Vector2(1-level.x,level.z-2)
@@ -1560,7 +1562,7 @@ func checkpoint():
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"portals":openings.changed.keys(),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"portals":openings.changed.keys(),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
 	save_timer = 15.0
 	save_status = "SAVED" if store_run(state) else "SAVE FAILED"
 
@@ -2144,6 +2146,7 @@ func storefront(x,z):
 	add_child(roof)
 	roof.position = origin
 	roofs[site] = roof
+	roof.scale.y=1.36
 	botany.verge(self,site,roof)
 	var paint = ["a95339","657864","c19766","597579","aa875e"][int(abs(x+z))%5]
 	var trim = "973b2a" if x*z>0 else "2a625e"
@@ -2156,8 +2159,8 @@ func storefront(x,z):
 				grid.set_point_solid(Vector2i(x+i,z+j))
 	for i in range(14):
 		prop(origin+Vector3(0,.027,-2.6+i*.4),Vector3(5.66,.05,.394),["845e42","966d4d","a47c57"][i%3] if residential(site) else "706e61")
-	prop(origin+Vector3(0,1.25,-3),Vector3(6.34,2.5,.42),paint)
-	prop(origin+Vector3(-3,1.25,0),Vector3(.42,2.5,6.14),paint)
+	prop(origin+Vector3(0,1.7,-3),Vector3(6.34,3.4,.42),paint)
+	prop(origin+Vector3(-3,1.7,0),Vector3(.42,3.4,6.14),paint)
 	prop(origin+Vector3(3,.24,0),Vector3(.42,.48,6.14),paint)
 	block(roof,Vector3(3,1.48,0),Vector3(.42,2.02,6.14),paint)
 	for side in [-1,1]:
@@ -2217,11 +2220,20 @@ func storefront(x,z):
 		homes.build(self,site)
 	else:
 		var style = posmod(int(x-z)+run_seed,3)
-		furnish(site,Vector2(-2,-1 if style==0 else -2),"MEDICINE")
-		furnish(site,Vector2(0,-2),"POWER BANK" if site in CELL_ROOMS else "DRAWERS")
-		furnish(site,Vector2(2,-2),"GUN LOCKER" if site==Vector2(-16,6) else "TOOLBOX")
-		furnish(site,Vector2(-2,2 if style else 1),"AMMO")
-		furnish(site,Vector2(2,1 if site==Vector2(16,6) or style==0 else 2),"AMMO")
+		var supply_type="TOOLS"
+		if district==1 or site==Vector2(16,6): supply_type="CLINIC"
+		elif district==4 or district in [0,3] and district_sites[district].find(site)==(3 if district==0 else 1): supply_type="GROCERY"
+		elif site==Vector2(-16,6): supply_type="SECURITY"
+		var fixtures={
+			"CLINIC":["MEDICINE","DRAWERS","MEDICINE","VANITY","MEDICINE"],
+			"GROCERY":["FRIDGE","DRAWERS","PANTRY","PANTRY","FRIDGE"],
+			"TOOLS":["TOOLBOX","DRAWERS","TOOLBOX","TOOLBOX","DRAWERS"],
+			"SECURITY":["MEDICINE","DRAWERS","GUN LOCKER","AMMO","AMMO"]}[supply_type]
+		furnish(site,Vector2(-2,-1 if style==0 else -2),fixtures[0])
+		furnish(site,Vector2(0,-2),"POWER BANK" if site in CELL_ROOMS else fixtures[1])
+		furnish(site,Vector2(2,-2),fixtures[2])
+		furnish(site,Vector2(-2,2 if style else 1),fixtures[3])
+		furnish(site,Vector2(2,1 if site==Vector2(16,6) or style==0 else 2),fixtures[4])
 		city.desk(self,site+Vector2(1 if style==1 else -1,1 if style==0 else 0),style!=2)
 		for j in 3:
 			prop(pos(site+Vector2(-1.91,0),.26+j*.44),Vector3(.77,.063,.61),"77533b")
@@ -2264,14 +2276,13 @@ func furnish(site,offset,kind):
 	cache_rooms[site].append(p)
 	caches[p] = {"kind":kind,"room":site,"face":face,"height":h,"seen":false,"items":contents(kind)}
 	if kind=="AMMO": caches[p].items["Helmet"] = 1
-	if district_ids.has(site) and offset==Vector2(0,-2):
+	if district_ids.has(site) and offset==Vector2(0,-2) and kind=="DRAWERS":
 		var bonus = ["Bat","Medkit","Parts","Food","Food","Crowbar"][district_ids[site]]
 		caches[p].items[bonus] = caches[p].items.get(bonus,0)+[1,2,3,2,4,1][district_ids[site]]
 	if kind=="TOOLBOX":
-		caches[p].items["Vest"] = 1
 		caches[p].items["Axe" if site.x>0 else "Crowbar"] = 1
 	if kind=="NIGHTSTAND":
-		caches[p].items["Knife" if site.x>0 else "Bat"] = 1
+		caches[p].items["Alarm" if site.x>0 else "Bandage"] = 1
 	if kind=="AMMO" and offset.x>0 and site.x>0: caches[p].items["Pistol"] = 1
 	stock.fill(self,site,p,kind)
 
@@ -2513,6 +2524,7 @@ func contents(kind):
 		"AMMO": return {"Pistol rounds":12,"Rifle rounds":8}
 		"GUN LOCKER": return {"Rifle":1,"Rifle rounds":12}
 		"TOOLBOX": return {"Parts":2}
+		"NIGHTSTAND","DRAWERS": return {}
 	return {"Parts":1}
 
 func loot_save():
@@ -2964,6 +2976,7 @@ func build_island():
 		homestead.house(self,i)
 		tenure.paint_parking(self,SITES[i])
 	city.plan_city(self)
+	outskirts.extend(self)
 	frontier.build(self)
 	for i in 10600:
 		var extent = 184 if i<4400 else 356
@@ -3187,7 +3200,7 @@ func draw_island_map():
 		tracks.draw(self,origin,scale_px)
 		for post in ops.posts: hud.draw_circle(origin+post*scale_px,4,Color("91e6ff"))
 	for p in shelters:
-		if map_open and p!=camp and p!=tenure.focus and not frontier.known(self,p): continue
+		if p!=camp and p not in outskirts.discovered: continue
 		var q = origin+p*scale_px
 		if rect.grow(-10).has_point(q):
 			var color = green if p==camp else Color("ff9070") if p in tenure.nests else cream
@@ -3234,7 +3247,7 @@ func draw_island_map():
 	pin(rect,origin,player,scale_px,"ffffff",5)
 	hud.draw_rect(rect,Color("95bfae"),false,1.5)
 	if map_open:
-		chip(tenure.map_button(self),"ดูที่มั่นทั้ง 6 แห่ง [B]")
+		chip(tenure.map_button(self),"ฐานที่เดินพบแล้ว [B]")
 		chip(journal.tab(self),"บันทึก %d / 4   [N]"%journal.total(self))
 		chip(frontier.more(self),"ซ่อนรายชื่อ" if frontier.details else "สถานที่และภารกิจ")
 		if frontier.details:
@@ -4117,11 +4130,11 @@ func rank_of(value):
 	return mini(7,int(value/8.0))
 
 func init_member(g,id):
-	g.life = {"energy":float([85,75,90,89,78,17,72,64,69][id]),"food":80.0,"mood":70.0,"work":0,"shots":0,"job":-1,"time":0.0,"target":Vector2.ZERO,"focus":Vector2.ZERO,"cursor":[2,3,4,0,1,2,5,5,1][id],"preference":-1}
+	g.life = {"energy":float([85,75,90,89,78,17,72,64,69][id%9]),"food":80.0,"mood":70.0,"work":0,"shots":0,"job":-1,"time":0.0,"target":Vector2.ZERO,"focus":Vector2.ZERO,"cursor":[2,3,4,0,1,2,5,5,1][id%9],"preference":-1}
 	g.id = id
 	g.joined = false
 	g.order = "free"
-	g.need = ["","","food","","","med","","",""][id]
+	g.need = ["","","food","","","med","","",""][id%9] if id<7 else ""
 	g.watch = g.p
 	g.event_time = 0.0
 	g.encounter = false
@@ -4254,7 +4267,7 @@ func orders(g,dt):
 			return
 		survive(g,dt)
 		if g.task=="SCOUT":
-			g.task = ["สำรวจถนน","วิ่งหาที่หลบ","ตามหาอาหาร","ค้นหายา","หาเมล็ดพันธุ์","หาเครื่องมือ","ตามหาวิทยุ"][g.id]
+			g.task = ["สำรวจถนน","วิ่งหาที่หลบ","ตามหาอาหาร","ค้นหายา","หาเมล็ดพันธุ์","หาเครื่องมือ","ตามหาวิทยุ"][g.id%7]
 		return
 	match g.order:
 		"follow":
@@ -5198,7 +5211,7 @@ func draw_county():
 		var a = (player-city.HUBS[n]).abs()
 		if city.within(player,n): name_text = city.NAMES[n]+" • "+(city.THEMES[n] if city.regional else city.avenues.THEMES[n])
 	if current_room in city.levels:
-		name_text = city.title(current_room)
+		name_text = ("บ้านติดเชื้อ • " if current_room in tenure.nests else "")+city.title(current_room)
 		var level = city.levels[current_room]
 		for dir in [-1,1]:
 			var at = current_room+Vector2(dir*(level.x-1),level.z-2)

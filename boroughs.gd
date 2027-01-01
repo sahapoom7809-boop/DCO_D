@@ -140,6 +140,7 @@ func build(w,site,kind,n,annex=false,storeys=0):
 	var cover = Node3D.new()
 	w.add_child(cover)
 	cover.position = w.pos(site)
+	cover.scale.y=1.22
 	var data = {"root":site,"kind":kind,"x":x,"z":z,"height":high,"roof":cover,"floors":[site],"district":n}
 	buildings[site] = data
 	if kind<3 and high==1 and not annex:
@@ -170,6 +171,7 @@ func build(w,site,kind,n,annex=false,storeys=0):
 			var ceiling=Node3D.new()
 			w.add_child(ceiling)
 			ceiling.position=w.pos(p)
+			ceiling.scale.y=1.22
 			ceiling.visible=false
 			w.upper_cover.append(ceiling)
 			w.block(ceiling,Vector3(0,2.85,0),Vector3(x*2+.32,.18,z*2+.32),"8a8172")
@@ -179,8 +181,8 @@ func build(w,site,kind,n,annex=false,storeys=0):
 		for row in range(-z,z):
 			var boards = ["956d4c","896145"] if kind<3 or kind==7 else ["969586","8c8e84"]
 			w.prop(w.pos(p+Vector2(0,row+.5),.058),Vector3(x*2.,.07,.992),boards[posmod(row,2)])
-		w.prop(w.pos(p+Vector2(0,-z),1.43),Vector3(2*x+.32,2.86,.32),PAINT[kind])
-		w.prop(w.pos(p+Vector2(-x,0),1.43),Vector3(.32,2.86,2*z),PAINT[kind])
+		w.prop(w.pos(p+Vector2(0,-z),1.745),Vector3(2*x+.32,3.49,.32),PAINT[kind])
+		w.prop(w.pos(p+Vector2(-x,0),1.745),Vector3(.32,3.49,2*z),PAINT[kind])
 		if p in wings:
 			extension(w,p,cover,x,z,kind)
 		else:
@@ -365,7 +367,7 @@ func extension(w,p,root,x,z,kind):
 		desk(w,p+Vector2(edge-1,1),true)
 		fixture(w,p,edge-1,3,"DRAWERS",{"Parts":2,"Coffee":1})
 	else:
-		fixture(w,p,edge-1,1,"PANTRY",{"Parts":1,"Bandage":1})
+		fixture(w,p,edge-1,1,"PANTRY",{"Snack":1,"Food":1})
 		w.prop(w.pos(p+Vector2(edge-1,1),1.09),Vector3(.62,.25,.51),"c6bc99",Vector3.ZERO,true)
 	w.prop(w.pos(p+Vector2(x+.33,2.04),.112),Vector3(1.19,.029,2.3),"5f8778")
 
@@ -433,7 +435,7 @@ func decorate(w,p,kind,x,z,storey,n):
 		var wide = x>4
 		bed(w,p+Vector2(left,back),false)
 		if x>5: bed(w,p+Vector2(left+1,back),false)
-		fixture(w,p,-2,back,"NIGHTSTAND",{"Bandage":1,"Alarm":1} if storey else {"Parts":1,"Knife":1})
+		fixture(w,p,-2,back,"NIGHTSTAND",{"Bandage":1,"Alarm":1} if storey else {"Alarm":1,"Bandage":1})
 		fixture(w,p,right,back,"VANITY",{"Bandage":2,"Medkit":1})
 		for a in range(2,x):
 			for b in range(back,0):
@@ -511,6 +513,7 @@ func decorate(w,p,kind,x,z,storey,n):
 func draw(w,rect,origin,scale_px):
 	for p in buildings:
 		var b = buildings[p]
+		if b.kind==12 and p not in w.outskirts.discovered: continue
 		if w.map_open and (not w.frontier.known(w,p) or b.kind not in [3,5]): continue
 		var q = origin+p*scale_px
 		if not rect.grow(-9).has_point(q): continue
@@ -545,7 +548,7 @@ func mark(w,point):
 			w.notice_time=3.
 			return
 	for site in buildings:
-		if not w.frontier.known(w,site): continue
+		if buildings[site].kind==12 or not w.frontier.known(w,site): continue
 		var d = goal.distance_to(site)
 		if d<distance:
 			best = site
@@ -572,8 +575,17 @@ func police(w,p,storey):
 		w.prop(w.pos(gate,2.39),Vector3(1.81,.38,.14),"273837")
 		w.district_art.sign_text(w,w,("ห้องขัง" if jail else "ห้องสอบสวน" if side<0 else "คลังอาวุธ" if storey==0 else "ของกลาง"),w.pos(gate+Vector2(0,.08),2.39),.0037)
 		for x in [1,2]: desk(w,p+Vector2(side*x,1),x==1)
-	for x in [-5,-4]: fixture(w,p,x,-4,"DRAWERS",{"Water":1,"Snack":1} if storey==0 else {"Bandage":2,"Alarm":1})
-	fixture(w,p,0,-4,"AMMO",{"Vest":1,"Helmet":1,"Pistol rounds":12})
+	if storey==0:
+		# Wall-mounted washbasin beside the cell's existing cot and toilet.
+		var basin=p+Vector2(-5,-4)
+		w.grid.set_point_solid(Vector2i(basin))
+		w.prop(w.pos(basin+Vector2(0,-.18),.84),Vector3(.75,.21,.54),"899698")
+		w.prop(w.pos(basin+Vector2(0,-.18),.95),Vector3(.54,.03,.34),"465e63",Vector3.ZERO,true)
+		w.prop(w.pos(basin+Vector2(0,-.4),1.05),Vector3(.06,.3,.05),"56686d")
+		w.prop(w.pos(basin+Vector2(0,-.32),1.18),Vector3(.055,.06,.21),"aabac0")
+	else:
+		for x in [-5,-4]: fixture(w,p,x,-4,"DRAWERS",{"Bandage":2,"Alarm":1})
+	fixture(w,p,5,-4,"AMMO",{"Vest":1,"Helmet":1,"Pistol rounds":12})
 	fixture(w,p,4,-4,"GUN LOCKER",{"Pistol":1,"Pistol rounds":12})
 	fixture(w,p,5,-1,"GUN LOCKER",{"Shotgun":1,"Shells":6} if storey==0 else {"Rifle":1,"Rifle rounds":12})
 	for z in [-3,-2]:

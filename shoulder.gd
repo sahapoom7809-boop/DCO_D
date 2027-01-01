@@ -76,11 +76,11 @@ func place(w):
 	var p=w.player+boom*(distance/span)
 	var ceiling=8.
 	if not w.driving:
-		if w.current_room!=null or w.room_at(p)!=null: ceiling=2.19
+		if w.current_room!=null or w.room_at(p)!=null: ceiling=2.94
 		for site in w.forts:
 			var d=(p-site)
 			if absf(d.x)<8. and d.y> -6.8 and d.y<3.1:
-				ceiling=1.88
+				ceiling=2.9
 				break
 	var y=minf(ceiling,height+distance*sin(angle)+lift+w.kick*.48)
 	var pitch=atan2(y-height,maxf(.61,distance*cos(angle)))

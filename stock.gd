@@ -40,7 +40,6 @@ func fill(w,site,p,kind):
 	match kind:
 		"NIGHTSTAND":
 			items["Alarm" if pick<3 else "Bandage"] = 1
-			if pick==2: items.Revolver = 1
 		"FRIDGE":
 			items["Water" if pick%2 else "Coffee"] = 1
 		"VANITY":
@@ -50,20 +49,19 @@ func fill(w,site,p,kind):
 		"ENDTABLE":
 			items.clear()
 			items[["Snack","Coffee","Alarm","Water","Bandage"][pick]] = 1
-			if pick==3: items["Pistol rounds"] = 4
 		"PANTRY":
 			items.clear()
 			items.Snack = 1
-			items["Machete" if pick%2 else "Knife"] = 1
+			items["Food" if pick%2 else "Knife"] = 1
 		"MEDICINE": items.Bandage = 2
 		"TOOLBOX": items[["Pipe","Hammer","Spade","Machete","Pipe"][pick]] = 1
 		"AMMO":
 			if p.x<site.x:
 				items.Shells = 6
 				items["Shotgun" if site.y>0 else "Revolver"] = 1
-			else: items[["Spade","Pipe","Hammer","Machete","Hammer"][pick]] = 1
+			else: items["Shells"] = 4
 		"DRAWERS":
-			if not w.residential(site): items["Hammer" if site.x>0 else "Pipe"] = 1
+			if not w.residential(site): items["Alarm" if pick%2 else "Bandage"] = 1
 
 func use(w,k):
 	if counts.get(k,0)<=0: return
@@ -226,15 +224,15 @@ func distribute(w):
 		if c.kind=="POWER BANK": continue
 		var building_type=w.city.levels[c.room].kind if c.room in w.city.levels else -1
 		var home=w.homes.layouts.has(c.room) or building_type in [0,1,2,7]
-		if home and not houses.has(c.room) and c.kind not in ["FRIDGE","PANTRY","VANITY"]:
+		if home and not houses.has(c.room) and c.kind=="NIGHTSTAND":
 			houses[c.room]=true
-			if rng.randf()<.38:
-				var weapon=["Pistol","Revolver","Shotgun","SMG","DMR"][rng.randi_range(0,4)]
+			if rng.randf()<.12:
+				var weapon=["Pistol","Revolver"][rng.randi_range(0,1)]
 				c.items[weapon]=1
 				c.items["Shells" if weapon=="Shotgun" else "Rifle rounds" if weapon=="DMR" else "Pistol rounds"]=6
 		if (building_type==5 and c.kind in ["ตู้เวชภัณฑ์","MEDICINE"]) or (c.kind in ["VANITY","MEDICINE","ตู้เวชภัณฑ์"] and rng.randf()<.28):
 			c.items.Cure=1
-		if rng.randf()<(.29 if building_type==9 else .053):
+		if c.kind in ["DRAWERS","ENDTABLE","NIGHTSTAND","ชั้นหนังสือ"] and rng.randf()<(.65 if building_type==9 else .18):
 			c.items[(ALL_MANUALS)[index%7]]=1
 			index+=1
 	# Reserve a source for both new gun types, even on unlucky rolls.

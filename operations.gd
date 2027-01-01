@@ -304,12 +304,12 @@ func draw(w):
 	if yard:
 		w.journey.chat.fit(w,p+Vector2(-115,-272),"ลานฐาน • "+w.daily.summary(w)+"   อะไหล่ในคลัง %d"%w.stash.get("Parts",0),495,22,gold)
 		for i in w.daily.EXTRA.size():
-			w.chip(rect(w,16+i),w.daily.EXTRA[i]+(" • สร้างแล้ว" if i in w.daily.addons(w) else " • %d ชิ้น"%w.daily.COST[i]))
+			w.chip(rect(w,16+i),("เต็นท์นอน ×%d • เพิ่ม 4 ชิ้น"%w.daily.addons(w).count(i)) if i==w.daily.BUNK else w.daily.EXTRA[i]+(" • สร้างแล้ว" if i in w.daily.addons(w) else " • %d ชิ้น"%w.daily.COST[i]))
 			w.journey.chat.fit(w,p+Vector2(-199,-201+58*i),w.daily.DESC[i],510,20,mint)
 			if i in w.daily.addons(w):
 				w.chip(remove_button(w,i),"ยืนยันรื้อ" if removing==i else "รื้อ • คืน %d ชิ้น"%floori(w.daily.COST[i]*.5))
 		w.journey.chat.fit(w,p+Vector2(-530,258),reply,1060,21,Color.WHITE)
-		w.journey.chat.fit(w,p+Vector2(-530,301),"นอน %d/%d • รักษา %d/%d • แปลงผักและลานรีไซเคิลใช้พื้นที่ลานร่วมกัน"%[w.daily.sleeping(w),w.daily.beds(w),w.recovery_team.occupied(w),w.recovery_team.capacity(w)],1060,19,mint)
+		w.journey.chat.fit(w,p+Vector2(-530,301),"นอน %d/%d • รักษา %d/%d • คน %d • ขาดเตียง %d ที่ (ขวัญ -2 ต่อรอบเมื่อขาด)"%[w.daily.sleeping(w),w.daily.beds(w),w.recovery_team.occupied(w),w.recovery_team.capacity(w),w.tenure.population(w),w.daily.shortage(w)],1060,19,mint)
 		return
 	if choosing:
 		w.label_at(p+Vector2(-274,-275),"เลือกแนวผู้นำ • ครั้งแรกฟรี เปลี่ยนครั้งละ 25 อิทธิพล",22,gold)

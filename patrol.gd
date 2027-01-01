@@ -439,7 +439,7 @@ func assist(w,t):
 	return true
 
 func team_row(w,i):
-	return Rect2(w.hud.size*.5+Vector2(-542,-186+52*i),Vector2(1084,48))
+	return Rect2(w.hud.size*.5+Vector2(-542,-186+39*i),Vector2(1084,37))
 
 func dashboard(w):
 	var list=leaders(w)
@@ -453,7 +453,7 @@ func dashboard(w):
 		var total=load_total(team)
 		var sos=t.get("sos",0.)
 		var r=team_row(w,i)
-		var y=r.position.y-w.hud.size.y*.5+31
+		var y=r.position.y-w.hud.size.y*.5+26
 		w.hud.draw_rect(r,Color("5d3028" if sos>0 else "19353e"))
 		line(w,-527,y,g.title+" • %d คน"%team.size(),182,18,"ffffff")
 		line(w,-330,y,title(w,t.get("zone",-1)),165,18)
@@ -480,7 +480,7 @@ func rect(w,i):
 		var offset=[Vector2(0,-99),Vector2(149,-15),Vector2(0,69),Vector2(-149,-15),Vector2(0,-15)][i-20]
 		return Rect2(p+Vector2(294,-15)+offset-Vector2(69,29),Vector2(138,58))
 	if i<3: return Rect2(p+Vector2(45+i*169,232),Vector2(160,60))
-	return Rect2(p+Vector2(-545,-187+(i-3)*51),Vector2(565,47))
+	return Rect2(p+Vector2(-545,-187+(i-3)*39),Vector2(565,37))
 
 func active(w):
 	if viewing<0 or viewing>=w.guards.size() or not w.guards[viewing].life.has("trip"): return null
@@ -610,9 +610,9 @@ func draw(w):
 		if busy: caption=status(w.guards[id].life.trip)+" • %d/%d"%[g.life.trip.load,10 if g.life.trip.car else 5]
 		if planning: caption=WATCH[g.life.get("watch55",0)]+" • "+("สำรวจ" if busy else g.task)
 		var prefix="+  " if focus else ""
-		line(w,-531,r.position.y-p.y+31,prefix+g.title,155,19,"ffffff")
-		line(w,-370,r.position.y-p.y+31,caption,224,18,"ffcb81" if busy else "92e3c7")
-		line(w,-135,r.position.y-p.y+31,"แรง %d • อิ่ม %d"%[g.life.energy,g.life.food] if planning else "HP %d  •  %d นัด"%[g.hp,g.ammo],147,16)
+		line(w,-531,r.position.y-p.y+26,prefix+g.title,155,19,"ffffff")
+		line(w,-370,r.position.y-p.y+26,caption,224,18,"ffcb81" if busy else "92e3c7")
+		line(w,-135,r.position.y-p.y+26,"แรง %d • อิ่ม %d"%[g.life.energy,g.life.food] if planning else "HP %d  •  %d นัด"%[g.hp,g.ammo],147,16)
 	if team.is_empty(): line(w,-537,-103,"ชวนผู้รอดชีวิตเข้าทีมและพากลับฐานก่อน")
 	line(w,-538,302,note if note!="" else "แตะสมาชิกที่ออกไปแล้วเพื่อติดตามหรือเรียกกลับ",550,18,"ffcb81")
 	if planning:

@@ -45,6 +45,7 @@ func prepare(w,site):
 	if need<=0: surveyed.append(site)
 
 func tick(w,dt):
+	w.outskirts.tick(w)
 	for site in w.forts:
 		if w.player.distance_squared_to(site)<400. and site not in surveyed: prepare(w,site)
 	cooldown -= dt
@@ -141,6 +142,16 @@ func house(w,i):
 	w.drum(desk,Vector3(-.56,1.53,-.22),.18,.19,"dbab59",.1)
 
 	w.rooms.geometry(w,i)
+	# Upper wall courses belong to the removable roof, so overhead cutaways stay open.
+	roof.position.y+=1.18
+	for a in [-1,1]:
+		var edge=w.rooms.extents(i)
+		w.block(roof,Vector3(0,1.49,a*2),Vector3(edge*2,1.28,.16),w.rooms.WALL[i])
+		w.block(roof,Vector3(a*edge,1.49,0),Vector3(.16,1.28,4.1),w.rooms.WALL[i])
+	for rect in [[0.,-3.5,2.,1.5],[4.,-4.,2.,2.]]:
+		for a in [-1,1]:
+			w.block(roof,Vector3(rect[0]+a*rect[2],1.49,rect[1]),Vector3(.16,1.3,2*rect[3]),w.rooms.WALL[i])
+		w.block(roof,Vector3(rect[0],1.49,rect[1]-rect[3]),Vector3(2*rect[2],1.3,.16),w.rooms.WALL[i])
 
 func roofs(w):
 	for site in w.forts: w.rooms.expose(w,site)

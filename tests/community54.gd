@@ -99,7 +99,10 @@ func test():
 	g.life.energy=10
 	w.begin_shift(g,6)
 	h.life.energy=12
-	assert(w.choose_job(h)!=6)
+	assert(w.daily.beds(w)==2 and w.choose_job(h)==6)
+	w.begin_shift(h,6)
+	assert(not w.daily.can_sleep(w))
+	w.end_shift(h)
 	w.finish_build(2)
 	assert(w.choose_job(h)==6)
 	print("Medicine lock & concurrent beds OK")

@@ -126,7 +126,7 @@ func workshop(w,p,k,z):
 	city.fixture(w,p,5,back,"DRAWERS",{"Bandage":2,"Water":1})
 	city.desk(w,p+Vector2(1,back),true)
 	for side in [-1,1]:
-		city.fixture(w,p,side*5,2,"TOOLBOX",{"Parts":4,"Pipe":1} if k==13 else {"Food":2,"Water":2})
+		city.fixture(w,p,side*5,2,"TOOLBOX" if k==13 else "ชั้นสินค้า",{"Parts":4,"Pipe":1} if k==13 else {"Food":2,"Water":2})
 		for j in range(-z+2,z-1):
 			part(side*1.63,.11,j,.069,.018,.93,BRASS)
 		if k==13:

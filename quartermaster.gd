@@ -51,7 +51,7 @@ func button(w,id):
 		-3: return w.hub.tab(w,3) if not shown else Rect2(p+Vector2(-230,-308),Vector2(196,55))
 		-2: return Rect2(p+Vector2(4,-238),Vector2(252,54))
 		-1: return Rect2(p+Vector2(267,-238),Vector2(282,54))
-	return Rect2(p+Vector2(-549,-141+id*47),Vector2(1098,45))
+	return Rect2(p+Vector2(-549,-141+id*35),Vector2(1098,33))
 
 func handle(w,e,key,tap):
 	if w.skills.shown: return false
@@ -109,7 +109,7 @@ func draw(w,p):
 	for i in roster.size():
 		var g = roster[i]
 		var r = button(w,i)
-		var q = r.position+Vector2(12,29)
+		var q = r.position+Vector2(12,23)
 		var tint = Color("ff9378") if g.ammo<=3 else mint
 		w.hud.draw_rect(r,Color("1c343a" if i%2==0 else "162b31"))
 		w.label_at(q,"%d   %s"%[i+1,g.title],19,Color.WHITE)

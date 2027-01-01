@@ -375,7 +375,7 @@ func draw(w):
 	w.tailor.cast.picture(ui,bio.face,Rect2(p+Vector2(-315,-236),Vector2(150,149)))
 	w.label_at(p+Vector2(-305,-53),"%d ซม. • "%roundi(177*bio.height)+w.tailor.cast.FRAME[bio.face],16,MUTED)
 	for i in 3: w.chip(view_rect(w,i),["‹ A","ใบหน้า [V]" if w.fitting.full else "เต็มตัว [V]","D ›"][i])
-	w.label_at(p+Vector2(-540,46),bio.name+"   /   "+(w.ROLES[bio.origin_id] if bio.has("origin_id") else w.journey.VOCATIONS[bio.perk] if own else w.recovery_team.role(w,bio,g.id)),21,Color.WHITE)
+	w.label_at(p+Vector2(-540,46),bio.name+"   /   "+(w.recovery_team.role(w,bio,bio.origin_id) if bio.has("origin_id") else w.journey.VOCATIONS[bio.perk] if own else w.recovery_team.role(w,bio,g.id)),21,Color.WHITE)
 	w.label_at(p+Vector2(-540,73)," • ".join(w.HERO_TALENTS[bio.perk]) if own and not bio.has("origin_id") else w.TRAITS[bio.perk],16,MINT)
 	w.label_at(p+Vector2(-540,100),w.instincts.name_of(bio)+"  •  "+HABITS[bio.keen]+" +35%   •   "+WEAK[bio.weak]+" -25%  ค่าฝึก",15,GOLD)
 	for i in 4:

@@ -32,7 +32,7 @@ func setup(w,data):
 		influence = data[0]
 		checked = data[1].duplicate()
 		cleansed = data[2].duplicate()
-		focus = data[3]
+		focus = null
 	elif w.camp!=w.HOME:
 		influence = 100*w.members().size()+250*w.defense.wins
 	for site in w.SITES:
@@ -62,11 +62,12 @@ func earn(amount):
 	reward = (reward if reward_time>0 else 0)+amount
 	reward_time = 2.6
 
-func build_nest(w,site):
+func build_nest(w,site,indoor=null):
 	var root = Node3D.new()
 	w.add_child(root)
-	var at = w.gate(site)+Vector2(2,1)
+	var at = w.gate(site)+Vector2(2,1) if indoor==null else indoor
 	for offset in [Vector2(3,1),Vector2(-3,1),Vector2(3,2),Vector2(-3,2),Vector2(0,3)]:
+		if indoor!=null: break
 		var q = w.gate(site)+offset
 		if w.floor_clear(q) and w.floor_clear(q+Vector2.DOWN):
 			at = q
@@ -108,7 +109,8 @@ func purge(w,site):
 	var at=nests[site].at
 	nests[site].root.queue_free()
 	nests.erase(site)
-	cleansed.append(site)
+	if site in w.forts: cleansed.append(site)
+	else: w.outskirts.cleared.append(site)
 	burning=null
 	earn(150)
 	w.mixer.play(w,"slam",at,-4.,19.,.69)
@@ -322,12 +324,17 @@ func handle(w,e):
 	if panel==null:
 		if not w.map_open or w.journal.shown: return false
 		if key==KEY_B or tap and map_button(w).has_point(e.position):
-			open(w,w.closest_shelter(),true)
+			var found=w.SITES.filter(func(p):return p==w.camp or p in w.outskirts.discovered)
+			if found.is_empty():
+				w.notice="เดินสำรวจเพื่อค้นหาฐานก่อน"
+				w.notice_time=3.
+				return true
+			open(w,found[0],true)
 			return true
 		if tap:
 			for site in w.SITES:
 				if e.position.distance_to(w.hud.size*.5+site*w.frontier.SCALE)<22.:
-					open(w,site,true)
+					if site==w.camp or site in w.outskirts.discovered: open(w,site,true)
 					return true
 		return false
 	if key in [KEY_ESCAPE,KEY_M] or tap and button(w,0).has_point(e.position):
@@ -335,7 +342,7 @@ func handle(w,e):
 		else: close(w)
 	elif key in [KEY_ENTER,KEY_KP_ENTER] or tap and button(w,1).has_point(e.position):
 		if remote:
-			focus=panel if panel!=focus else null
+			focus=null
 			w.city.target=null
 			close(w)
 			w.toggle_map()
@@ -343,7 +350,7 @@ func handle(w,e):
 		elif reason(w,panel)=="": confirm=true
 	elif remote:
 		for i in 6:
-			if key==KEY_1+i or tap and row(w,i).has_point(e.position): panel=w.SITES[i]
+			if (key==KEY_1+i or tap and row(w,i).has_point(e.position)) and (w.SITES[i]==w.camp or w.SITES[i] in w.outskirts.discovered): panel=w.SITES[i]
 	w.hud.queue_redraw()
 	return true
 
@@ -368,6 +375,9 @@ func draw(w):
 		w.hud.draw_rect(r,Color("284546" if active else "142c31"))
 		if active: w.hud.draw_rect(Rect2(r.position,Vector2(5,68)),GOLD)
 		var q=r.position+Vector2(17,27)
+		if p!=w.camp and p not in w.outskirts.discovered:
+			w.label_at(q,"ยังไม่พบ • เดินสำรวจ",19,FAINT)
+			continue
 		var cost=required(w,p)
 		w.label_at(q,"%d    %s  •  %s"%[i+1,w.shelters[p],w.forts[p].size],19,GOLD if active else Color.WHITE)
 		var summary="ฐานของเรา" if p==w.camp else "ฐานแรก  •  ฟรี" if cost[1]==0 else "%d คน   •   %d อิทธิพล"%cost
@@ -406,7 +416,7 @@ func draw(w):
 		w.label_at(a+Vector2(0,352),"หาอิทธิพลจากการสำรวจ ชวนคน ช่วยค่าย และป้องกันฐาน",18,FAINT)
 		w.label_at(a+Vector2(0,381),"เลือกฐานจากรายการด้านซ้ายเพื่อดูเงื่อนไข" if remote else "เปิดแผนที่แล้วกด B เพื่อเปรียบเทียบที่มั่น",17,FAINT)
 	w.chip(button(w,0),"กลับ [Esc]")
-	var title=("เลิกนำทาง" if focus==site else "นำทางกลับฐาน" if site==w.camp else "นำทางไปที่มั่น") if remote else "ยืนยันย้ายเข้า" if confirm else "ตรวจสอบก่อนย้าย" if can=="" else "ยังยึดไม่ได้"
+	var title="ปิดแผนที่" if remote else "ยืนยันย้ายเข้า" if confirm else "ตรวจสอบก่อนย้าย" if can=="" else "ยังยึดไม่ได้"
 	w.chip(button(w,1),title+("  [Enter]" if remote or can=="" else ""))
 
 func markers(w,site):

@@ -64,7 +64,14 @@ const BONUS_TEXT=["อาหาร +2","ชุดยา +2","อะไหล่ 
 func bonus(w,site):
 	return BONUS_TEXT[w.SITES.find(site)]+" / รอบ"
 
+func shortage(w):
+	return maxi(0,w.tenure.population(w)-beds(w))
+
 func harvest(w):
+	if shortage(w)>0:
+		for g in w.members():
+			if w.supply.on_site(w,g): g.life.mood=maxf(0.,g.life.mood-2.)
+		w.bonds.news(w,"ขาดเตียง %d ที่ • ขวัญคนในฐานลด 2 • เพิ่มเต็นท์นอนในลาน"%shortage(w))
 	var gifts=[{"Food":2},{"Medkit":2},{"Parts":4},{"Rifle rounds":12},{"Food":4},{"Parts":2,"Water":2}][w.SITES.find(w.camp)]
 	for k in gifts: w.supply.store(w,k,gifts[k])
 	if 3 in addons(w): w.supply.store(w,"Parts",3)
@@ -101,13 +108,13 @@ func addons(w):
 	return home_addons.get(w.camp,[])
 
 func beds(w):
-	return w.level(2)+(2 if w.level(2)>0 and BUNK in addons(w) else 0)
+	return 2*w.level(2)+2*addons(w).count(BUNK) if w.level(2)>0 else 0
 
 func salvage(w,k):
 	if w.camp==w.HOME or not w.homestead.inside(w,w.camp,w.player): return "กลับเข้าฐานก่อน"
 	if w.homestead.alarm: return "รอให้ฐานปลอดภัย"
 	if k not in addons(w): return "ยังไม่ได้สร้าง"
-	if k==BUNK and sleeping(w)>w.level(2): return "เตียงนอนในห้องไม่พอ • รอสมาชิกตื่นก่อน"
+	if k==BUNK and sleeping(w)>beds(w)-2: return "เตียงนอนในห้องไม่พอ • รอสมาชิกตื่นก่อน"
 	if k==MEDICAL and w.recovery_team.occupied(w)>w.level(0): return "เตียงรักษาในห้องไม่พอ • รอผู้ป่วยหายก่อน"
 	home_addons[w.camp].erase(k)
 	var refund=floori(COST[k]*.5)
@@ -118,7 +125,7 @@ func salvage(w,k):
 func build(w,k):
 	if w.camp==w.HOME or not w.homestead.inside(w,w.camp,w.player): return "กลับเข้าฐานก่อน"
 	if w.homestead.alarm: return "รอให้ฐานปลอดภัย"
-	if k in addons(w): return "สร้างแล้ว"
+	if k!=BUNK and k in addons(w): return "สร้างแล้ว"
 	if k==BUNK and w.level(2)==0: return "สร้างห้องนอนก่อนตั้งเต็นท์นอน"
 	if k==MEDICAL and w.level(0)==0: return "สร้างห้องพยาบาลก่อนตั้งเต็นท์พยาบาล"
 	if full(w,1): return "ลานเต็ม • "+summary(w)

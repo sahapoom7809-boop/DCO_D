@@ -43,7 +43,7 @@ func valid(s):
 	if not list(t[9],3) or not t[9][0] in range(4) or not t[9][2] is Array or t[9][2].size()>80: return false
 	for car in t[9][2]:
 		if not list(car,4) or car[0] not in range(4) or not point(car[1]): return false
-	if not s[18] is Array or s[18].size() not in [7,8,9]: return false
+	if not s[18] is Array or s[18].size() not in range(7,13): return false
 	var trips=0
 	var teams={}
 	var index=-1
@@ -112,7 +112,7 @@ func valid(s):
 			var ids=more.yards53[site]
 			if not s[22].has(site) or not ids is Array or ids.size()>8: return false
 			for k in ids:
-				if not k is int or k not in range(8) or ids.count(k)>1: return false
+				if not k is int or k not in range(8) or (k!=6 and ids.count(k)>1): return false
 				if k==6 and not s[22][site][1].has(2): return false
 				if k==7 and not s[22][site][1].has(0): return false
 		var plans=bag[23].get("layouts",{})
@@ -197,17 +197,23 @@ func valid(s):
 			if not idx is int or idx<0 or idx>=s[14].size(): return false
 	if bag.size()==24 and not preload("res://distress.gd").new().valid(bag[23].get("distress",[]),s[14],bag[23].get("defenses",[])): return false
 	var rows = bag[23].get("rescues",[]) if bag.size()==24 else []
-	if not list(rows,s[18].size()-7): return false
+	var region=bag[23].get("district63",{}) if bag.size()==24 else {}
+	if bag.size()==24 and bag[23].has("district63") and not preload("res://outskirts.gd").new().valid(region): return false
+	var first_rescue=10 if region.get("expanded",false) else 7
+	if not list(rows,s[18].size()-first_rescue): return false
+	if bag.size()==24 and bag[23].has("social"):
+		for id in bag[23].social.pair:
+			if id>=s[18].size(): return false
 	var seen = []
 	for i2 in rows.size():
 		var r = rows[i2]
 		if not list(r,3) or r[0] not in [0,2] or r[0] in seen or r[2] not in range(24): return false
 		seen.append(r[0])
-		var member = s[18][7+i2]
+		var member = s[18][first_rescue+i2]
 		if r[1] not in ["search","escort","joined","post","lost"]: return false
 		if r[1] in ["search","escort"] and i2!=rows.size()-1: return false
 		if r[1]=="joined":
-			if not member[8] and 7+i2 not in bag[15]: return false
+			if not member[8] and first_rescue+i2 not in bag[15]: return false
 		elif member[8] or member[9]!={"search":"shelter","escort":"follow","post":"post","lost":"retired"}[r[1]]: return false
 	var bio = bag[19]
 	if bio is Dictionary and bio.has("mission") and (bio.mission not in [0,1] or bio.mission*2 not in seen): return false
@@ -361,7 +367,7 @@ func profile_ok(b):
 	if not b is Dictionary or not b.has_all(["face","name","look","job","roll","perk","coat","keen","weak"]): return false
 	if not b.name is String or not b.coat is String or not b.roll is int: return false
 	if b.face not in range(24) or b.look not in range(4) or b.job not in range(10) or b.perk not in range(9) or b.keen not in range(5) or b.weak not in range(5): return false
-	if b.get("origin_id",0) not in range(9) or b.get("mission",0) not in range(2) or b.get("duty",-1) not in range(-1,9): return false
+	if b.get("origin_id",0) not in range(12) or b.get("mission",0) not in range(2) or b.get("duty",-1) not in range(-1,9): return false
 	if b.get("founder",false) and b.perk>5: return false
 	for key in ["loss","fever","injury","exposure","mood"]:
 		var v=b.get(key,0)
