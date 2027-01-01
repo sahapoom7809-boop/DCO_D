@@ -11,7 +11,7 @@ const IRON="414948"
 const TRIM="443a32"
 
 func style(i):
-	return 3 if i==6 else 1 if i==7 else i
+	return [3,1,1,2,5,3][i-6] if i>=6 else i
 
 func extents(i):
 	i=style(i)

@@ -51,6 +51,7 @@ func expand(w):
 
 func save(w):
 	var snapshot=plan.duplicate()
+	snapshot["services73"]=w.facilities.connections
 	snapshot["outposts67"]=outposts.save()
 	return [snapshot,car,w.fleet.parked.map(func(c):return c.get("cargo",[70.,false,false,0,0,0])),event,outage]
 
@@ -64,6 +65,8 @@ func restore(w,x):
 	plan=x[0].duplicate()
 	outposts.restore(w,plan.get("outposts67",[[],0,0]))
 	plan.erase("outposts67")
+	w.facilities.connections=plan.get("services73",{})
+	plan.erase("services73")
 	car=x[1]
 	for i in x[2].size(): w.fleet.parked[i].cargo=x[2][i]
 	event=x[3]
@@ -78,6 +81,10 @@ func valid(x,count):
 		for i in range(3,6):
 			if not c[i] is int or c[i]<0 or c[i]>36: return false
 	var p=x[0]
+	var services=p.get("services73",{})
+	if not services is Dictionary or services.size()>12: return false
+	for site in services:
+		if not site is Vector2 or not site.is_finite() or not services[site] is int or services[site] not in range(4): return false
 	if not outposts.valid(p.get("outposts67",[[],0,0])): return false
 	if not p.get("posts",{}) is Dictionary: return false
 	for pt in p.get("posts",{}):
@@ -98,7 +105,7 @@ func powered():
 func production(w):
 	if powered(): w.supply.store(w,"Parts",1)
 	if plan.water:
-		w.supply.store(w,"Water",2)
+		w.supply.store(w,"Water",5 if powered() else 2)
 		w.supply.store(w,"Food",1)
 	match plan.lead:
 		0: pass
@@ -362,7 +369,7 @@ func draw(w):
 			hint="ตัวลดเสียงช่วยลดระยะที่ซอมบี้ได้ยินลง 40%"
 		3:
 			summary=(LEAD[plan.lead]+"    •    "+PERK[plan.lead] if plan.lead>=0 else "ยังไม่เลือกแนวผู้นำ")+"    •    จุดส่งเสบียง %d แห่ง"%posts.size()
-			hint="ตั้งจุดส่งเสบียงกลางแจ้งห่างฐาน 19 ม.    •    ผลผลิตอะไหล่ +%d ต่อรอบ"%ceili(sqrt(float(network)))
+			hint="ฐานนี้ • ไฟ "+("พร้อม" if powered() else "ดับ" if plan.power else "ยังไม่ติดตั้ง")+" • น้ำ "+("พร้อม" if plan.water else "ยังไม่ติดตั้ง")+" • เมื่อมีทั้งคู่ ปั๊มน้ำเพิ่ม 3 ต่อรอบ"
 			w.journey.chat.fit(w,p+Vector2(-540,176),"ชื่อเสียง   "+"    ".join(w.townsfolk.groups.map(func(f):return f.name+" "+str(plan.reputation[f.id]))),1080,18,mint)
 	UI.label(w.hud,w.ui_font,Rect2(p+Vector2(-541,-138),Vector2(1084,63)),summary,22,UI.CREAM,HORIZONTAL_ALIGNMENT_LEFT)
 	var labels=["เติมน้ำมัน","เปลี่ยนยาง   •   อะไหล่ 1","ติดเกราะ   •   อะไหล่ 4","ซ่อมรถ   •   อะไหล่ 1","เก็บอาหาร","เก็บอะไหล่","เก็บยา","หยิบอาหาร","หยิบอะไหล่","หยิบยา","ล้างปืน   •   อะไหล่ 1","ติดตัวลดเสียง   •   อะไหล่ 3","ไฟสำรอง  4" if not plan.power else "ไฟดับชั่วคราว" if outage>0 else "มีไฟสำรอง","น้ำสะอาด  4" if not plan.water else "มีน้ำสะอาด","เปลี่ยนผู้นำ  25" if plan.lead>=0 else "เลือกแนวผู้นำ","พัฒนาจุดส่งเสบียง" if nearest_post(w)!=null else "ตั้งจุดส่งเสบียง  3"]

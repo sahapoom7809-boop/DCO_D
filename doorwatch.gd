@@ -1,7 +1,6 @@
 extends RefCounted
 
-# Only street entrances can be braced. Camp gates, cells, stair landings
-# and windows keep their own rules. Values count solid impacts.
+# Street doors and windows take impacts. Only doors accept braces.
 const WOOD=4
 const PLANK=4
 var street={}
@@ -43,6 +42,7 @@ func restore(w,data):
 		refresh(w,d)
 
 func refresh(w,d):
+	if d.window: d.node.visible=d.wood>0
 	if marks.has(d.at):
 		var old=marks[d.at]
 		old.visible=false
@@ -89,10 +89,10 @@ func action(w,d,secondary):
 			refresh(w,d)
 			w.mixer.play(w,"bench",d.at,-7.,9.,.85)
 			w.senses.noise(w,d.at,6.)
-			tell(w,"ซ่อมกลอนแล้ว • ปิดประตูได้")
+			tell(w,"ซ่อมหน้าต่างแล้ว" if d.window else "ซ่อมกลอนแล้ว • ปิดประตูได้")
 			if w.auto_save: w.checkpoint()
 		return true
-	if d.open: return false
+	if d.window or d.open: return false
 	if not secondary:
 		if d.plank==0: return false
 		tell(w,"ปลดไม้ค้ำก่อนเปิดประตู")
@@ -149,8 +149,9 @@ func label(w,d):
 	var r=w.openings.button(w,0)
 	if d.wood==0:
 		w.chip(r,"ซ่อม 1 ชิ้น [V]")
+		if d.window: w.chip(w.openings.button(w,1),"ปีนข้าม [U]")
 		return true
-	if d.open: return false
+	if d.window or d.open: return false
 	var next=w.openings.button(w,1)
 	w.chip(r,"มีไม้ค้ำ" if d.plank>0 else "เปิดประตู [V]")
 	var busy=prep.get("at")==d.at
@@ -236,5 +237,5 @@ func strike(w,d):
 		w.openings.flip(w,d,true)
 		w.openings.moving.erase(d.at)
 		w.mixer.play(w,"slam",d.at,-3.,19.,.63,3)
-		if w.player.distance_to(d.at)<9.: tell(w,"ประตูถูกพังแล้ว!")
+		if w.player.distance_to(d.at)<9.: tell(w,"หน้าต่างแตก!" if d.window else "ประตูถูกพังแล้ว!")
 		if w.auto_save: w.checkpoint()

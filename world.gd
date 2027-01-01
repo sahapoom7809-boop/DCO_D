@@ -98,6 +98,7 @@ var bonds
 var outbreak
 var daily=preload("res://daily.gd").new()
 var field=preload("res://site_search72.gd").new()
+var facilities=preload("res://facilities73.gd").new()
 var patrol=preload("res://patrol.gd").new()
 
 func spawn(p,kind=-1,mutation=-1,raider=false):
@@ -231,6 +232,7 @@ func prepare_world(resume):
 		# Save the actual layout, including older islands with the original spacing.
 		SITES = resume[22].keys()
 	if SITES.size()==6: SITES.append_array(NEW_BASES)
+	if resume.is_empty(): SITES.append_array(facilities.SITES)
 	profile_rng=roll_profiles()
 	journey.prepare(self)
 	if resume.is_empty():
@@ -1052,6 +1054,7 @@ func _physics_process(dt):
 	elif not climbing: animate_player(dt,walk.length())
 	crossings.tick(self)
 	ops.tick(self,dt)
+	facilities.update(self)
 	bonds.tick(self,dt)
 	outbreak.tick(self,dt,walk.length()<.1 and not climbing and not shooting)
 	aftermath.tick(self,dt)
@@ -1159,7 +1162,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.72.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.73.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1612,7 +1615,7 @@ func checkpoint():
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"coast64":{"enabled":coastlands.enabled,"found":coastlands.found},"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"portals":openings.changed.keys(),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"groups66":outbreak.roaming.save(self),"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"coast64":{"enabled":coastlands.enabled,"found":coastlands.found},"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"portals":openings.changed.keys().filter(func(pt):return openings.entries[pt].get("wood",1)>0),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"groups66":outbreak.roaming.save(self),"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
 	save_timer = 15.0
 	save_status = "SAVED" if store_run(state) else "SAVE FAILED"
 
@@ -2995,7 +2998,7 @@ func draw_shots():
 
 const NEW_BASES=[Vector2(-125,115),Vector2(116,-112)]
 const TOWNS = [Vector2(-88,-70),Vector2(32,-116),Vector2(105,-38),Vector2(83,81),Vector2(-41,111),Vector2(-119,28)]
-const NAMES = ["ซีดาร์","เฮเวน","ไอรอนฮิลล์","ปาล์มเบย์","เวสต์ฟิลด์","โคฟ","ป้อมศิลา","ชุมทางเหนือ"]
+const NAMES = ["ซีดาร์","เฮเวน","ไอรอนฮิลล์","ปาล์มเบย์","เวสต์ฟิลด์","โคฟ","ป้อมศิลา","ชุมทางเหนือ","รพ.สนเหนือ","เรือนจำหินแดง","ห้างริมน้ำ","สนามบินตะวันตก"]
 var shelters = {}
 var coast = PackedVector2Array()
 var routes = []
@@ -3055,6 +3058,7 @@ func build_island():
 		partitions(i)
 		homestead.house(self,i)
 		tenure.paint_parking(self,SITES[i])
+		facilities.build(self,i)
 	city.plan_city(self)
 	outskirts.extend(self)
 	coastlands.build(self)
@@ -3075,7 +3079,7 @@ func build_island():
 		for t in TOWNS:
 			if maxf(abs(t.x-p.x),abs(t.y-p.y))<18: skip = true
 		for t in SITES:
-			if p.distance_to(t)<(24 if t==SITES[3] else 16): skip = true
+			if p.distance_to(t)<(24 if t==SITES[3] or t in facilities.SITES else 16): skip = true
 		if skip: continue
 		var v = randf_range(.7,1.52)
 		if i%3==0:
@@ -3158,6 +3162,7 @@ func claim(site):
 	tenure.open(self,site,false)
 
 func establish(site):
+	facilities.move_services(self,site)
 	camp = site
 	daily.refresh(self)
 	daily.decorate(self)
@@ -3434,7 +3439,7 @@ func item_art(center,key):
 	hud.draw_set_transform(Vector2.ZERO)
 
 var SITES = [Vector2(-99,-94),Vector2(21,-140),Vector2(78,-45),Vector2(72,55),Vector2(-15,92),Vector2(-92,34)]
-const TYPES = ["ค่ายป่าไม้","โรงพยาบาลสนาม","โรงถลุงเหล็ก","คลังทหาร","ไร่นา","อู่ต่อเรือ","ค่ายทหาร","ศูนย์ขนส่ง"]
+const TYPES = ["ค่ายป่าไม้","โรงพยาบาลสนาม","โรงถลุงเหล็ก","คลังทหาร","ไร่นา","อู่ต่อเรือ","ค่ายทหาร","ศูนย์ขนส่ง","โรงพยาบาล","เรือนจำ","ห้างสรรพสินค้า","สนามบิน"]
 const FAC = ["ห้องพยาบาล","แปลงผัก","ห้องนอน","โรงกระสุน","ลานรีไซเคิล","ศูนย์วิทยุ"]
 const EFFECT = ["รักษาและผลิตชุดยา","อาหาร","เตียงนอน","ปืนพก • ไรเฟิล • ลูกซอง","อะไหล่และซ่อมรถ","ค้นหาผู้รอดชีวิต"]
 const BONUS = [5,0,2,3,1,4]
@@ -3522,9 +3527,12 @@ func build_fort(i):
 	for side in [-1,1]:
 		var deck=gate(site)+Vector2(3*side,-1.32)
 		for j in 4:
-			prop(pos(deck+Vector2(0,.31*j),.19*(j+1)),Vector3(2.24,.21,.345),"87613d")
+			prop(pos(deck+Vector2(0,.30*(j-4)),.18*(j+1)),Vector3(2.24,.20,.32),"87613d")
+		for j in 5:
+			prop(pos(deck+Vector2(0,.18*j),1.26),Vector3(2.24,.20,.19),"815739")
 		for x in [-.97,.97]:
-			prop(pos(deck+Vector2(x,.76),.35),Vector3(.14,.7,.15),"494644")
+			prop(pos(deck+Vector2(x,.44),1.),Vector3(.14,2.,.15),"494644")
+			prop(pos(deck+Vector2(x,-.47),1.51),Vector3(.09,.09,1.88),"aa845b",Vector3(-.51,0,0))
 	grid.set_point_solid(Vector2i(gate(site)))
 	daily.boundary[Vector2i(gate(site))]=site
 	places.entrance(self,gate(site),i)

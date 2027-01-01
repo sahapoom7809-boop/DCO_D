@@ -8,7 +8,7 @@ func test():
 	root.add_child(w)
 	w.set_physics_process(false)
 	w.journey.choose(w,0)
-	assert(w.SITES.size()==8 and w.forts.size()==8)
+	assert(w.SITES.size()==12 and w.forts.size()==12)
 	for site in w.NEW_BASES:
 		assert(w.forts[site].fixed)
 		for p in w.tenure.parking(w,site):

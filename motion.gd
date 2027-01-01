@@ -68,10 +68,7 @@ func walk(w,body,dt,speed):
 	var drop = low+(.058+.021*beat)*pace+.059*limp+.027*fatigue
 	var floor_h = .035
 	if player and w.current_room!=null: floor_h = .103
-	if player and w.camp!=w.HOME:
-		var rel=(w.player-w.gate(w.camp)).abs()
-		if absf(rel.x-3.)<1.12 and rel.y<1.5:
-			floor_h+=.29+clampf((1.32-rel.y)*.61,0.,.49)
+	if player: floor_h+=w.facilities.height(w)
 	body.position.y = (floor_h-.012*scale_y)-drop*scale_y
 	var puff = sin(w.breath*(2.4+2.9*fatigue)+body.get_meta("offset"))
 	var lean = .035*pace+.106*run+.91*low+.152*fatigue+.075*hurt

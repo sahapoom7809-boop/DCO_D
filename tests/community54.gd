@@ -161,7 +161,7 @@ func test():
 	for site in w.SITES:
 		w.camp=site
 		var capacity=w.daily.slots(w)
-		assert(capacity==[4,[3,5,7,8,4,6,8,5][w.SITES.find(site)]])
+		assert(capacity==[4,[3,5,7,8,4,6,8,5,5,7,6,8][w.SITES.find(site)]])
 		print("Capacity ",capacity," ",w.daily.bonus(w,site))
 		w.player=site
 		w.stash.Parts=200

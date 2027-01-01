@@ -313,7 +313,7 @@ func map_button(w):
 	return Rect2(w.hud.size*.5+Vector2(-614,-12),Vector2(264,56))
 
 func row(w,i):
-	return Rect2(w.hud.size*.5+Vector2(-546,-193+i*58),Vector2(345,55))
+	return Rect2(w.hud.size*.5+Vector2(-546,-193+i*40),Vector2(345,38))
 
 func button(w,i):
 	return Rect2(w.hud.size*.5+Vector2(-175+248*i,203),Vector2(225 if i==0 else 467,65))
@@ -373,15 +373,15 @@ func draw(w):
 		var r=row(w,i)
 		var active=site==p
 		w.hud.draw_rect(r,Color("284546" if active else "142c31"))
-		if active: w.hud.draw_rect(Rect2(r.position,Vector2(5,55)),GOLD)
-		var q=r.position+Vector2(17,22)
+		if active: w.hud.draw_rect(Rect2(r.position,Vector2(5,38)),GOLD)
+		var q=r.position+Vector2(12,16)
 		if p!=w.camp and p not in w.outskirts.discovered:
 			w.label_at(q,"ยังไม่พบ • เดินสำรวจ",19,FAINT)
 			continue
 		var cost=required(w,p)
-		w.label_at(q,"%d    %s  •  %s"%[i+1,w.shelters[p],w.forts[p].size],19,GOLD if active else Color.WHITE)
+		w.label_at(q,"%d    %s  •  %s"%[i+1,w.shelters[p],w.forts[p].size],16,GOLD if active else Color.WHITE)
 		var summary="ฐานของเรา" if p==w.camp else "ฐานแรก  •  ฟรี" if cost[1]==0 else "%d คน   •   %d อิทธิพล"%cost
-		w.label_at(q+Vector2(31,22),summary,16,MINT if p==w.camp else FAINT)
+		w.label_at(q+Vector2(31,17),summary,14,MINT if p==w.camp else FAINT)
 	w.label_at(a+Vector2(0,-30),w.shelters[site]+"   /   "+f.title,29,Color.WHITE)
 	var cap=w.daily.capacity(w,site)
 	w.journey.chat.fit(w,a+Vector2(0,5),"ห้อง %d • ลาน %d • รวม %d   |   โบนัส "%[cap[0],cap[1],cap[0]+cap[1]]+w.daily.bonus(w,site),680,19,FAINT)

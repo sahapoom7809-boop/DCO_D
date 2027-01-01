@@ -88,7 +88,7 @@ func valid(s):
 			var member=s[18][idx][6].trip
 			if member.get("site")!=first.get("site"): return false
 			if member.car!=first.car or member.kind!=first.kind or member.zone!=first.zone: return false
-	if not s[22] is Dictionary or s[22].size() not in [6,8]: return false
+	if not s[22] is Dictionary or s[22].size() not in [6,8,12]: return false
 	if s[20]!=Vector2(0,10) and not s[22].has(s[20]): return false
 	var i = 0
 	for p in s[22]:
@@ -136,7 +136,7 @@ func valid(s):
 				if k==6 and not s[22][site][1].has(2): return false
 				if k==7 and not s[22][site][1].has(0): return false
 		var plans=bag[23].get("layouts",{})
-		if not plans is Dictionary or plans.size()>8: return false
+		if not plans is Dictionary or plans.size()>12: return false
 		for site in plans:
 			if site not in s[22] or not preload("res://rooms.gd").new().valid(plans[site]): return false
 		var profiles=bag[23].get("avatars",{})
@@ -147,7 +147,7 @@ func valid(s):
 	if bag.size()==24 and bag[23].has("tenure"):
 		var tenure=bag[23].tenure
 		if not list(tenure,4) or not tenure[0] is int or tenure[0]<0 or tenure[0]>100000000: return false
-		if not tenure[1] is Dictionary or not tenure[2] is Array or tenure[2].size()>8: return false
+		if not tenure[1] is Dictionary or not tenure[2] is Array or tenure[2].size()>12: return false
 		if tenure[3]!=null and not s[22].has(tenure[3]): return false
 		for site in tenure[1]:
 			if not s[22].has(site) or not tenure[1][site] is int or tenure[1][site] not in range(32): return false
@@ -203,7 +203,7 @@ func valid(s):
 	if bag.size()==24 and bag[23].has("defenses"):
 		var d = bag[23].defenses
 		if not (list(d,6) or list(d,9)) or not d[0] is int or not d[1] is int or not d[2] is float or not d[5] is float: return false
-		if not d[3] is Array or not d[4] is Array or d[3].size()>8 or d[4].size()>16: return false
+		if not d[3] is Array or not d[4] is Array or d[3].size()>12 or d[4].size()>16: return false
 		if d.size()==9:
 			if not d[6] is Dictionary or d[7] not in [-1,0,1] or not d[8] is int or d[8]<0: return false
 			for site in d[6]:
@@ -335,7 +335,7 @@ func city_data(d,cars):
 		var v=batches[k]
 		if not (v is float or v is int) or not is_finite(v) or v<=0 or v>preload("res://baseboard.gd").RECIPES[k][4]: return false
 	var surveyed=d.get("surveyed",[])
-	if not surveyed is Array or surveyed.size()>8: return false
+	if not surveyed is Array or surveyed.size()>12: return false
 	for pt in surveyed:
 		if not point(pt) or surveyed.count(pt)>1: return false
 	var partial=d.get("search_progress",{})

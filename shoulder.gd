@@ -96,7 +96,7 @@ func place(w):
 				break
 	var y=minf(ceiling,height+distance*sin(angle)+lift+w.kick*.48)
 	var pitch=atan2(y-height,maxf(.61,distance*cos(angle)))
-	cam.position=w.pos(p,y)
+	cam.position=w.pos(p,y+w.facilities.height(w))
 	cam.rotation=Vector3(-pitch,yaw,0.)
 
 func overhead(w):

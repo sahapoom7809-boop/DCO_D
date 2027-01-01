@@ -50,6 +50,8 @@ func prepare(w,save):
 		var pt=p+Vector2(0,w.city.buildings[p].z)
 		add(w,pt,false)
 		w.doors.register(w,pt)
+	for pt in entries:
+		if entries[pt].window: w.doors.register(w,pt)
 	for p in save:
 		if p in entries: flip(w,entries[p],true)
 
