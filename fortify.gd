@@ -79,6 +79,7 @@ func tick(w,dt):
 	if w.clock<dt*w.CLOCK_SPEED:
 		day+=1
 		w.daily.refill(w)
+		w.ops.outposts.pay(w)
 		w.outskirts.spread(w)
 	if w.camp==w.HOME: return
 	if w.distress.state==w.distress.WAIT and day>=maxi(2,next) and countdown<0 and horde.is_empty() and w.clock>=200. and (w.player.distance_to(w.camp)<65 or w.members().any(func(g):return w.supply.on_site(w,g) and g.order=="base")):

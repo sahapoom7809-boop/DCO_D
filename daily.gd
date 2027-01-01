@@ -41,12 +41,13 @@ func refresh(w):
 	secure(w)
 
 func buffer(w,p):
-	return w.camp!=w.HOME and p.distance_squared_to(w.camp)<limit_radius*limit_radius
+	return w.camp!=w.HOME and (p.distance_squared_to(w.camp)<limit_radius*limit_radius or w.ops.outposts.covers(w,p))
 
 func secure(w):
 	if w.camp==w.HOME: return
 	for e in w.enemies.duplicate():
 		if buffer(w,e.p) and e not in w.defense.horde:
+			if e in w.distress.attackers and e.p.distance_squared_to(w.camp)>=limit_radius*limit_radius: continue
 			e.body.queue_free()
 			w.enemies.erase(e)
 			w.distress.attackers.erase(e)

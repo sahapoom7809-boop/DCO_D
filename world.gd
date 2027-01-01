@@ -1143,7 +1143,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.66.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.67.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -3215,6 +3215,11 @@ func draw_island_map():
 	if map_open:
 		tracks.draw(self,origin,scale_px)
 		for post in ops.posts: hud.draw_circle(origin+post*scale_px,4,Color("91e6ff"))
+		for site in ops.outposts.sites:
+			var center=origin+site*scale_px
+			if rect.grow(-6).has_point(center):
+				hud.draw_circle(center,16.*scale_px,Color("44eaba44"))
+				hud.draw_circle(center,5,Color("44eaba"))
 	for p in shelters:
 		if p!=camp and p not in outskirts.discovered: continue
 		var q = origin+p*scale_px
