@@ -60,9 +60,42 @@ func test():
 	w.player=w.door_point(w.hero)
 	assert(w.ops.local_car(w)==-1 and -1 in w.patrol.choices(w))
 	w.player=w.camp
-	w.patrol.launch(w,[0],1,true,0,false)
-	assert(w.patrol.car_away and w.ops.car[0]==0.)
-	w.patrol.tick(w,g,500.)
+	var patrol=w.patrol
+	for amount in [0.,49.99]:
+		w.ops.car[0]=amount
+		assert("50%" in patrol.launch(w,[0],1,true,-1,false))
+		assert(not patrol.car_away and w.ops.car[0]==amount and not g.life.has("trip"))
+	var cost=patrol.fuel_cost(w,0,-1)
+	print("Long trip ",cost)
+	assert(cost>50 and cost<=100)
+	w.ops.car[0]=cost-1.
+	assert(str(cost)+"%" in patrol.launch(w,[0],1,true,0,false))
+	assert(not patrol.car_away and w.ops.car[0]==cost-1.)
+	w.ops.car[0]=float(cost)
+	patrol.launch(w,[0],1,true,0,false)
+	assert(patrol.car_away)
+	patrol.tick(w,g,g.life.trip.leg*.5/w.GAME_MINUTES_PER_SECOND)
+	assert(is_equal_approx(w.ops.car[0],cost*.75))
+	patrol.recall(w,g.life.trip)
+	patrol.tick(w,g,500.)
+	assert(not patrol.car_away and is_equal_approx(w.ops.car[0],cost*.5))
+	w.ops.car[0]=50.
+	patrol.launch(w,[0],1,true,-1,false)
+	assert(patrol.car_away)
+	cost=g.life.trip.fuel_cost
+	assert(cost>0 and cost<50)
+	patrol.tick(w,g,500.)
+	assert(not patrol.car_away and is_equal_approx(w.ops.car[0],50.-cost))
+	var other=w.fleet.parked[0]
+	var original=w.truck
+	var save_p=other.p
+	other.p=w.tenure.parking(w,w.camp)[0]
+	other.cargo=[49.,false,false,0,0,0]
+	w.ops.car[0]=100.
+	assert("50%" in patrol.launch(w,[0],1,true,-1,false,0))
+	assert(w.truck==original and w.ops.car[0]==100. and other.cargo[0]==49.)
+	other.p=save_p
+	print("PASS fuel minimum, route, recall, selected tank and local trip")
 	w.checkpoint()
 	assert(w.transfer.valid(w.read_run()))
 	w.free()

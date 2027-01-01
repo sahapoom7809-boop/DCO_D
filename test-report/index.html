@@ -24,10 +24,10 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.70.0 · Android ARM64</h2>
-<p>เดินไปข้างรถแล้วแตะตรวจรถ ส่งทีมได้แม้น้ำมัน 0% เมื่อจอดรถพร้อมใช้ในช่อง P ของฐาน เพิ่มค่ายทหารป้อมศิลาและศูนย์ขนส่งชุมทางเหนือ เพิ่มปืนในสถานีตำรวจและของที่หยิบจากพื้นได้ ติดตั้งแยกและย้ายเซฟผ่านเมนูนาฬิกา</p>
+<h2>Last Frontier 0.71.0 · Android ARM64</h2>
+<p>จอดรถในช่อง P แล้วเลือกรถและปลายทาง ทีมต้องมีน้ำมันอย่างน้อย 50% และพอไปกลับ ระบบแจ้งว่าต้องเติมถึงกี่เปอร์เซ็นต์ หักน้ำมันตามระยะเดินทางและรุ่นรถ ตรวจน้ำมันคงเหลือที่ข้างรถ ติดตั้งแยกและย้ายเซฟผ่านเมนูนาฬิกา</p>
 <a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.5 MiB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.70.0-source.zip">ซอร์สโค้ด ZIP</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.71.0-source.zip">ซอร์สโค้ด ZIP</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
@@ -181,7 +181,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.70.0.apk';
+ const name='Last-Frontier-0.71.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -192,7 +192,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='2c9bf5d39f68e95291ad648446fc0449c5d3b2718bd707b24bae9308e6d78621')throw Error();
+  if(hash!=='34d8b896e1ea8c18354c66a4dfa9d7a61403886c3b773de80c778f1c29e5bbde')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';

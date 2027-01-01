@@ -89,6 +89,7 @@ func test():
 	w.fleet.cabin.tick(w,1.)
 	assert(not w.driving)
 	print("PASS walk around to driver door")
+	w.ops.car[0]=100.
 	print(w.patrol.launch(w,[0],1,true,0,false))
 	assert(g.life.has("trip"))
 	w.patrol.tick(w,g,5.)
@@ -101,6 +102,6 @@ func test():
 	assert(g.body.visible and g.p.distance_to(site)>1.)
 	w.checkpoint()
 	assert(w.transfer.valid(w.read_run()))
-	print("PASS radio, empty tank dispatch and visible expedition")
+	print("PASS radio, refueled dispatch and visible expedition")
 	w.free()
 	quit()

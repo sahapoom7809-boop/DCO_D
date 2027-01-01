@@ -87,6 +87,7 @@ func test():
 	var lead=w.guards[0]
 	var t=lead.life.trip
 	p.tick(w,lead,t.leg+2.)
+	assert(is_equal_approx(w.ops.car[0],fuel-t.fuel_cost*.5))
 	assert(t.sos>0 and p.position(w,t)==w.city.HUBS[0])
 	tap(w,p.rect(w,4))
 	await redraw(w)
@@ -121,6 +122,7 @@ func test():
 	tap(w,p.rect(w,-5))
 	assert(t.back>0)
 	p.tick(w,lead,200.)
+	assert(is_equal_approx(w.ops.car[0],fuel-t.fuel_cost))
 	assert(not p.car_away and p.crew(w,0).is_empty() and w.supply.stored(w)==stash+loads*4)
 	w.team_open=false
 	w.clock=205.

@@ -62,6 +62,7 @@ func valid(s):
 			if not trip.time is float or not (0.<=trip.time and trip.time<=360.) or not g[8] or not g[15] or g[1]<=0: return false
 			if not trip.get("load") is int or trip.load<0 or trip.load>(10 if trip.car else 5): return false
 			if not trip.get("progress") is float or not (0.<=trip.progress and trip.progress<=360.): return false
+			if trip.has("fuel_cost") and (not trip.car or trip.get("lead",-1)!=index or not trip.fuel_cost is int or trip.fuel_cost not in range(1,101)): return false
 			if trip.has("return_pct") and (not trip.return_pct is int or trip.return_pct not in [25,50,75,100] or trip.get("lead",-1)!=index): return false
 			if trip.has("pickups"):
 				if not trip.pickups is Array or trip.pickups.size()!=trip.load: return false

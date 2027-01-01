@@ -84,7 +84,7 @@ func choices(w):
 
 func cycle(w):
 	var options=choices(w)
-	if options.size()==1: note="จอดรถที่พร้อมใช้ในช่อง P ของฐานก่อน • ไม่ต้องเติมน้ำมัน"
+	if options.size()==1: note="จอดรถที่พร้อมใช้ในช่อง P ของฐานก่อน • น้ำมันขั้นต่ำ 50%"
 	var slot=options[(options.find(vehicle_slot if vehicle else -2)+1)%options.size()]
 	vehicle=slot!=-2
 	vehicle_slot=maxi(-1,slot)
@@ -113,7 +113,32 @@ func destination(w,z):
 func title(w,z):
 	return "รอบฐาน" if z<0 else w.city.NAMES[z]
 
+const MIN_FUEL=50
+var preview_key=[]
+var preview_cost=0
+
+func route_target(w,z):
+	return destination(w,z) if z>=0 else w.gate(w.camp)+Vector2(8,9)
+
+# One shared vehicle. Round the whole return journey up once.
+func fuel_cost(w,z,slot,preview=false):
+	var start=w.car_pos if slot<0 else w.fleet.parked[slot].p
+	var kind=w.fleet.kind if slot<0 else w.fleet.parked[slot].kind
+	var end=route_target(w,z)
+	var key=[start,end,kind]
+	if preview and preview_key==key: return preview_cost
+	var route=make_path(w,start,end)
+	preview_key=key
+	preview_cost=maxi(1,ceili(2.*route.get_baked_length()*w.fleet.FUEL[kind])) if route.point_count>0 else -1
+	return preview_cost
+
+func fuel_hint(cost):
+	if cost<0: return "หาเส้นทางไม่ได้ • เลือกเขตอื่น"
+	if cost>100: return "น้ำมันเต็มถังยังไม่พอ • เปลี่ยนรถหรือเขต"
+	return "ไปกลับใช้ %d%% • ต้องมีอย่างน้อย %d%%"%[cost,maxi(MIN_FUEL,cost)]
+
 func duration(w,z,car):
+	if car and z<0: return 8.
 	return ceilf(w.camp.distance_to(destination(w,z))*(.095 if car else .21))
 
 func persist(w):
@@ -128,16 +153,21 @@ func launch(w,ids,k,car,z,equip,slot=-1):
 	for i in ids:
 		if ids.count(i)>1 or i not in range(w.guards.size()) or not eligible(w,w.guards[i]): return "ต้องอยู่ในฐาน • ชีวิต 40 ขึ้นไป • ไม่ติดเชื้อหรือติดภารกิจ"
 		team.append(w.guards[i])
+	var cost=0
 	if car:
 		if car_away or w.driving: return "รถติดภารกิจอยู่"
-		if slot not in choices(w): return "เลือกคันที่พร้อมใช้งานในช่อง P ของฐาน"
+		if slot< -1 or slot not in choices(w): return "เลือกคันที่พร้อมใช้งานในช่อง P ของฐาน"
+		cost=fuel_cost(w,z,slot)
+		if cost<0 or cost>100: return fuel_hint(cost)
+		var tank=w.ops.car if slot<0 else w.fleet.parked[slot].get("cargo",[70.])
+		var required=maxi(MIN_FUEL,cost)
+		if tank[0]<required: return "น้ำมันไม่พอ • เติมให้ถึง %d%% (ไปกลับใช้ %d%%)"%[required,cost]
 		if slot>=0:
 			var c=w.fleet.parked[slot]
 			var cargo=c.get("cargo",[70.,false,false,0,0,0])
 			if c.hp<=0 or cargo[1]: return "รถไม่พร้อม • ตรวจสภาพรถและยาง"
 			w.fleet.swap(w,slot)
 		if w.fleet.hp<=0 or w.ops.car[1]: return "ซ่อมรถและยางก่อน"
-		# Parking is the dispatch requirement. The team supplies its own fuel.
 		car_away=true
 		w.truck.hide()
 		w.refresh_vehicle()
@@ -149,6 +179,7 @@ func launch(w,ids,k,car,z,equip,slot=-1):
 		w.end_shift(g)
 		g.order="trip"
 		g.life.trip={"kind":k,"car":car,"time":time,"load":0,"progress":0.,"lead":ids[0],"zone":z,"leg":leg,"out":leg,"back":-1.,"sos":0.,"risk":danger,"start":w.camp}
+		if car and g.id==ids[0]: g.life.trip.fuel_cost=cost
 		g.body.hide()
 		g.in_car=true
 		g.task="หา"+GOODS[k]
@@ -305,7 +336,12 @@ func collect(w,g,mins):
 		t.load+=1
 
 func expedition_move(w,team,t,minutes):
-	if minutes<=0. or t.leg<=0. or t.zone<0: return
+	if minutes<=0. or t.leg<=0.: return
+	# Only the leader ticks. Legacy trips were dispatched under the old rules.
+	if t.car and t.has("fuel_cost"):
+		var left=maxf(0.,w.ops.car[0]-t.fuel_cost*minutes/(2.*t.leg))
+		w.ops.car[0]=roundf(left) if absf(left-roundf(left))<0.0000001 else left
+	if t.zone<0: return
 	var meters=t.start.distance_to(destination(w,t.zone))*minutes/t.leg
 	if t.car:
 		w.skills.travel_extra(w,0,meters,w.guards[t.lead])
@@ -678,7 +714,9 @@ func draw(w):
 		var latest=0.
 		for k in 3: latest=maxf(latest,forecast(w,chosen,vehicle,zone,k)[1])
 		line(w,46,-164,"คาดว่ากลับไม่เกิน "+arrival(w,latest)+" หากไม่มีเหตุฉุกเฉิน",495,18,"97e3c8")
-		line(w,46,222,"ตัวเลขบนปุ่มคือจำนวนช่องที่คาดว่าจะหาได้",495,16)
+		if vehicle and vehicle_slot in choices(w):
+			line(w,46,222,fuel_hint(fuel_cost(w,zone,vehicle_slot,true)),495,18,"ffcb81")
+		else: line(w,46,222,"ตัวเลขบนปุ่มคือจำนวนช่องที่คาดว่าจะหาได้",495,16)
 	w.chip(rect(w,-2),ride(w))
 	w.chip(rect(w,-3),"เติมกระสุนจากคลัง" if armed else "กระสุนที่มีอยู่")
 	for k in 3:
@@ -703,7 +741,7 @@ func display_trip(w,team,t,dt):
 	var id=t.lead
 	var local=t.zone<0
 	var home=w.car_pos if t.car else t.start
-	var target=destination(w,t.zone) if not local else w.gate(w.camp)+Vector2(8,9)
+	var target=route_target(w,t.zone)
 	if not travel_paths.has(id):
 		var route=make_path(w,home,target)
 		if route.point_count==0: return
@@ -727,7 +765,7 @@ func display_trip(w,team,t,dt):
 	var leg=maxf(1.,t.leg)
 	var portion=minf(3.,leg*.22)
 	var fraction=clampf((leg-t.out-portion)/(leg-portion),0.,1.)
-	if local: fraction=minf(1.,minf(elapsed,t.time)/8.)
+	if local and not t.has("fuel_cost"): fraction=minf(1.,minf(elapsed,t.time)/8.)
 	elif t.back>=0.: fraction=t.back/leg
 	var center=point_on(r.route,fraction)
 	var heading=center-r.get("vehicle_pos",home)
