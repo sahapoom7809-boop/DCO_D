@@ -128,7 +128,7 @@ func menu():
 		panel.draw_string(logo_font,a+Vector2(-4,181),"FRONTIER",HORIZONTAL_ALIGNMENT_LEFT,-1,80,UI.GOLD)
 		words(a+Vector2(1,225),"เกาะคลื่นเหนือ   /   เอาชีวิตรอด",22,UI.PALE)
 		for i in 3: row(i,["เริ่มเกมใหม่","เล่นต่อ" if latest>=0 else "ยังไม่มีเซฟ","ตั้งค่า"][i],i==(1 if latest>=0 else 0),i!=1 or latest>=0)
-		words(p+Vector2(-544,292),"0.65.0",18,UI.PALE)
+		words(p+Vector2(-544,292),"0.66.0",18,UI.PALE)
 		if latest>=0: words(p+Vector2(-445,292),slots[latest][2],17,UI.MINT,414)
 	elif page=="replace":
 		UI.box(panel,Rect2(p+Vector2(-546,-190),Vector2(614,350)),UI.PANEL)
@@ -221,7 +221,7 @@ func end_log():
 
 func fail():
 	var detail=report.read_first() if report!=null else ""
-	problem="LF65 "+stage+"   "+(detail if detail!="" else "โหลดเกมไม่ได้ โปรดเก็บรหัสนี้ไว้")
+	problem="LF66 "+stage+"   "+(detail if detail!="" else "โหลดเกมไม่ได้ โปรดเก็บรหัสนี้ไว้")
 	end_log()
 	if is_instance_valid(world):
 		world.process_mode=Node.PROCESS_MODE_DISABLED

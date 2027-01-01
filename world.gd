@@ -386,6 +386,7 @@ func begin_world(resume):
 	var expansion = resume[24][23] if not resume.is_empty() and resume[24].size()>23 else {}
 	ops.restore(self,expansion.get("ops",[]))
 	if expansion.has("social"): bonds.data=expansion.social.duplicate(true)
+	outbreak.roaming.restore(self,expansion.get("groups66",[]))
 	outbreak.elapsed=expansion.get("elapsed48",0.)
 	outbreak.countdown=expansion.get("wave48",105.)
 	personal.restore(expansion)
@@ -1142,7 +1143,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.65.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.66.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1566,7 +1567,7 @@ func checkpoint():
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"coast64":{"enabled":coastlands.enabled,"found":coastlands.found},"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"portals":openings.changed.keys(),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"coast64":{"enabled":coastlands.enabled,"found":coastlands.found},"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"portals":openings.changed.keys(),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"groups66":outbreak.roaming.save(self),"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
 	save_timer = 15.0
 	save_status = "SAVED" if store_run(state) else "SAVE FAILED"
 
@@ -3131,7 +3132,7 @@ func region_tick(dt):
 	if sector_timer>0: return
 	sector_timer = 1.4
 	for enemy in enemies.duplicate():
-		if enemy.p.distance_to(player)>49 and not SITES.any(func(site):return homestead.inside(self,site,enemy.p)) and enemy not in defense.horde and enemy not in distress.attackers:
+		if not enemy.get("roaming",false) and enemy.p.distance_to(player)>49 and not SITES.any(func(site):return homestead.inside(self,site,enemy.p)) and enemy not in defense.horde and enemy not in distress.attackers:
 			enemy.body.queue_free()
 			enemies.erase(enemy)
 	var metro=city.within(player,0)
@@ -3205,6 +3206,7 @@ func draw_island_map():
 		if not rect.grow(-10).has_point(q): continue
 		hud.draw_rect(Rect2(q-Vector2.ONE*2.7*scale_px,Vector2.ONE*5.4*scale_px),Color("6c7665"))
 	city.draw(self,rect,origin,scale_px)
+	outbreak.roaming.draw(self,rect,origin,scale_px)
 	for house in outskirts.alerted:
 		var mark=origin+house*scale_px
 		if rect.grow(-7).has_point(mark):

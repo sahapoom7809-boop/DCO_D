@@ -82,27 +82,13 @@ func cloud(w,p):
 		w.notice="สูดพิษ • เสียกำลังและเสี่ยงติดเชื้อ"
 		w.notice_time=3.
 
+var roaming=preload("res://roaming.gd").new()
+
 func migration(w):
-	if w.defense.day<2 or w.daily.buffer(w,w.player) or w.city.upstairs(w.player) or w.enemies.size()>72: return
-	var heading=Vector2.from_angle(randf()*TAU)
-	var start=w.player+heading*26.
-	var goal=w.player-heading*16.
-	var count=0
-	for j in mini(10 if w.night() else 6,w.defense.day):
-		var p=start+Vector2(randf_range(-5,5),randf_range(-4,4))
-		if p.distance_to(w.player)<12. or not w.clear_at(p) or w.room_at(p)!=null: continue
-		var before=w.enemies.size()
-		w.spawn(p)
-		if before==w.enemies.size(): continue
-		var e=w.enemies.back()
-		e.last=goal
-		e.mode="search"
-		e.memory=34.
-		count+=1
-	if count>0:
-		w.bonds.news(w,"พบฝูงเคลื่อนที่ %d ตัว • "%count+("กำลังเข้าหาประตูฐาน" if w.camp!=w.HOME and goal==w.gate(w.camp) else "กำลังข้ามพื้นที่"))
+	roaming.create(w)
 
 func tick(w,dt,stationary):
+	roaming.tick(w,dt)
 	countdown-=dt
 	if countdown<=0:
 		countdown=randf_range(90.,155.) if w.night() else randf_range(145.,215.)

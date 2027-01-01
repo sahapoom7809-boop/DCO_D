@@ -7,6 +7,7 @@ var engine = 0.
 var quiet = false
 
 func noise(w,source,radius):
+	if radius>=14. and w.outbreak!=null: w.outbreak.roaming.hear(w,source,radius)
 	for e in w.enemies:
 		var d = source.distance_to(e.p)
 		if d>radius: continue

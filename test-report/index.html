@@ -24,10 +24,10 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.65.0 · Android ARM64</h2>
-<p>บ้านทุกหลังมีโอกาสติดเชื้อ สำรวจจุดแดงบนแผนที่แล้วทำลายรังใกล้ทางเข้า สมาชิกฐานช่วยรักษา ซ่อมรถ และผลิตของตามความถนัด</p>
+<h2>Last Frontier 0.66.0 · Android ARM64</h2>
+<p>ตั้งแต่วันที่ 2 ระวังฝูงซอมบี้เดินทางข้ามเขต สังเกตสัญลักษณ์สามจุดบนแผนที่ ตัวเลขบอกขนาดฝูง สีส้มเตือนว่ากำลังตามเสียง ฝูงใกล้ฐานอาจมาสมทบตอนบุก</p>
 <a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.4 MB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.65.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.66.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
@@ -181,7 +181,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.65.0.apk';
+ const name='Last-Frontier-0.66.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -192,7 +192,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='47d17ddcffa92db7a175d42f44f3076dacbf965b1218ef18dd98034c48b4613b')throw Error();
+  if(hash!=='9c291decc947406e530e320a74b5c570ac33927ef22b52813973f5430f4e8f60')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';

@@ -45,17 +45,26 @@ func build(w,site):
 
 func raid(w):
 	var directions=[Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT,Vector2.UP]
-	var count=mini(12,day+1)
+	var regular=mini(12,day+1)
+	var group=w.outbreak.roaming.nearby(w)
+	var count=regular+(mini(4,group.count) if group!=null else 0)
 	for j in count:
 		var dir=directions[(j+day)%4]
 		var lane=w.daily.crossing(w,dir,2*(int(j/4)-1)) if dir!=Vector2.DOWN else []
 		var at=w.gate(w.camp)+Vector2((j%3-1)*2,6+int(j/4)*2) if lane.is_empty() else lane[0]+dir*3.
 		var before=w.enemies.size()
 		var mutation=randi_range(1,mini(5,day-1)) if day>=3 and j%4==0 else 0
-		w.spawn(at,-1,mutation,true)
+		var stats=group.reserve.back() if j>=regular else []
+		if stats.is_empty(): w.spawn(at,-1,mutation,true)
+		else: w.spawn(at,stats[0],stats[1],true)
 		if w.enemies.size()>before:
 			var e=w.enemies.back()
 			horde.append(e)
+			if j>=regular:
+				if not stats.is_empty(): e.hp=stats[2]
+				group.reserve.pop_back()
+				group.count-=1
+				if group.count==0: w.outbreak.roaming.groups.erase(group)
 			if not lane.is_empty(): e.cross=lane
 			e.last=w.gate(w.camp)
 			e.mode="search"
@@ -75,7 +84,8 @@ func tick(w,dt):
 	if w.distress.state==w.distress.WAIT and day>=maxi(2,next) and countdown<0 and horde.is_empty() and w.clock>=200. and (w.player.distance_to(w.camp)<65 or w.members().any(func(g):return w.supply.on_site(w,g) and g.order=="base")):
 		flank = posmod(w.run_seed+day+wins*2,3)-1
 		countdown = 60.
-		w.bonds.news(w,"วิทยุฐาน • พบฝูงซอมบี้ อีก 1 ชั่วโมงจะถึงแนวรั้ว")
+		var extra=w.outbreak.roaming.nearby(w)
+		w.bonds.news(w,"วิทยุฐาน • อีก 1 ชั่วโมงจะถูกบุก"+(" • มีฝูงใกล้ฐาน อาจสมทบอีก %d ตัว"%mini(4,extra.count) if extra!=null else ""))
 	if countdown>=0:
 		countdown -= dt
 		if countdown<=0: raid(w)

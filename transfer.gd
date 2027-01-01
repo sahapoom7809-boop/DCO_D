@@ -93,6 +93,7 @@ func valid(s):
 		for k in f[1]:
 			if k not in range(6) or f[1][k] not in [1,2,3,4]: return false
 		i += 1
+	var tagged={}
 	var bag = s[24]
 	if not (list(bag,23) or list(bag,24)) or not bag[0] is Dictionary or not bag[1] is Array or not (list(bag[2],28) or list(bag[2],40)) or not bag[3] is Dictionary: return false
 	if not list(bag[4],5) or not bag[5] is Array or bag[9] not in range(3) or not list(bag[10],5) or not list(bag[11],5): return false
@@ -103,6 +104,21 @@ func valid(s):
 	if bag.size()==24:
 		if not preload("res://personal.gd").new().valid(bag[23],s[18].size()): return false
 		var more=bag[23]
+		var packs=more.get("groups66",[])
+		if not packs is Array or packs.size()>3: return false
+		for pack in packs:
+			if not list(pack,7) or not point(pack[0]) or not point(pack[3]): return false
+			if not pack[1] is int or pack[1] not in range(4) or not pack[2] is int or pack[2] not in range(1,19): return false
+			if not pack[4] is float or not is_finite(pack[4]) or pack[4]<0 or pack[4]>55: return false
+			if not pack[5] is Array or not pack[6] is Array or pack[5].size()+pack[6].size()!=pack[2]: return false
+			for stats in pack[6]:
+				if not stats is Array: return false
+				if stats.is_empty(): continue
+				if stats.size()!=3 or stats[0] not in range(3) or stats[1] not in range(6): return false
+				if not (stats[2] is int or stats[2] is float) or not (stats[2]>0 and stats[2]<=30): return false
+			for id in pack[5]:
+				if not id is int or id not in range(s[14].size()) or tagged.has(id): return false
+				tagged[id]=true
 		if more.get("orders53",1) not in [0,1,2]: return false
 		if not more.get("climbs53",{}) is Dictionary or not more.get("yards53",{}) is Dictionary: return false
 		for idx in more.get("climbs53",{}):
@@ -183,7 +199,7 @@ func valid(s):
 	if bag.size()==24 and bag[23].has("defenses"):
 		var d = bag[23].defenses
 		if not (list(d,6) or list(d,9)) or not d[0] is int or not d[1] is int or not d[2] is float or not d[5] is float: return false
-		if not d[3] is Array or not d[4] is Array or d[3].size()>6 or d[4].size()>12: return false
+		if not d[3] is Array or not d[4] is Array or d[3].size()>6 or d[4].size()>16: return false
 		if d.size()==9:
 			if not d[6] is Dictionary or d[7] not in [-1,0,1] or not d[8] is int or d[8]<0: return false
 			for site in d[6]:
@@ -194,7 +210,7 @@ func valid(s):
 		for gate in d[3]:
 			if not s[22].has(gate): return false
 		for idx in d[4]:
-			if not idx is int or idx<0 or idx>=s[14].size(): return false
+			if tagged.has(idx) or not idx is int or idx<0 or idx>=s[14].size(): return false
 	if bag.size()==24 and not preload("res://distress.gd").new().valid(bag[23].get("distress",[]),s[14],bag[23].get("defenses",[])): return false
 	var rows = bag[23].get("rescues",[]) if bag.size()==24 else []
 	var region=bag[23].get("district63",{}) if bag.size()==24 else {}
