@@ -45,7 +45,8 @@ func blend():
 		lib.add_animation(key,clip)
 		var node=AnimationNodeAnimation.new()
 		node.animation=key
-		space.add_blend_point(node,i-1.)
+		if Engine.get_version_info().minor>=8: space.call("add_blend_point",node,i-1.,-1,key)
+		else: space.add_blend_point(node,i-1.)
 	player.add_animation_library("",lib)
 	tree=AnimationTree.new()
 	add_child(tree)
@@ -73,10 +74,13 @@ func select_level(index):
 				fabric_material=ShaderMaterial.new()
 				fabric_material.shader=preload("res://scout/wear.gdshader")
 				fabric_material.set_shader_parameter("atlas",m.get_active_material(0).albedo_texture)
+				fabric_material.set_shader_parameter("normal_tex",m.get_active_material(0).normal_texture)
+				fabric_material.set_shader_parameter("orm",m.get_active_material(0).roughness_texture)
 				skin_material=fabric_material.duplicate()
 				skin_material.set_shader_parameter("skin",true)
 			m.material_override=skin_material if m.name in ["Face","ArmL","ArmR"] else fabric_material
 			m.extra_cull_margin=1.2
+			m.set_surface_override_material(0,m.material_override)
 		levels[index]=[scene,sk]
 	if lod>=0: levels[lod][0].hide()
 	lod=index
@@ -117,7 +121,7 @@ func update_pose():
 	coat.origin.y+=breath
 	bone("Pelvis",Transform3D.IDENTITY)
 	bone("Chest",coat)
-	var neck=Transform3D(head.basis,head.origin-head.basis*Vector3(0,1.624,-.052)+Vector3.UP*breath)
+	var neck=Transform3D(head.basis,head.origin-head.basis*Vector3(0,1.624,-.052)+Vector3.UP*(breath-.018))
 	bone("Head",neck)
 	var blink=1.-smoothstep(0.,.092,absf(fposmod(life_clock,3.76)-1.81))
 	var hurt=0. if preview else clampf(1.-world.hp/90.,0.,1.)

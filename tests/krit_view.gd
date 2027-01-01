@@ -32,9 +32,12 @@ func run():
 	var pos=w.hero.position
 	w.camera.projection=Camera3D.PROJECTION_PERSPECTIVE
 	w.camera.fov=40.
-	w.camera.position=pos+Vector3(-.8,1.28,-2.62)
+	w.camera.position=pos+Vector3(-.8,1.28,-2.90)
 	w.camera.look_at(pos+Vector3(0,.92,0))
 	await frame("front")
+	w.camera.position=pos+Vector3(-.19,1.63,-.69)
+	w.camera.look_at(pos+Vector3(0,1.565*w.hero.scale.y,0))
+	await frame("portrait")
 	print("PASS in-game cameras")
 	w.free()
 	quit()
