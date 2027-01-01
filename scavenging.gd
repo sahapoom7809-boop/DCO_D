@@ -29,6 +29,9 @@ func restore(w,data):
 
 func pull(cache,amount):
 	var face = cache.face
+	if cache.get("loose",false):
+		face.visible=amount<1.
+		return
 	if not cache.has("closed_z"): cache.closed_z = face.position.z
 	face.position.z = cache.closed_z + .21*amount
 	if cache.height>1: face.rotation.y = -.68*amount
@@ -73,7 +76,7 @@ func target(w):
 	if w.driving or w.swing_time>0. or not w.doors.prep.is_empty() or not w.openings.vault.is_empty(): return null
 	if w.city.stairs(w.player)!=null: return null
 	var p = w.nearest_loot()
-	if p==null or w.caches[p].seen or (w.searching!=null and w.searching!=p): return null
+	if p==null or w.caches[p].get("loose",false) or w.caches[p].seen or (w.searching!=null and w.searching!=p): return null
 	return p
 
 func button(w,choice):

@@ -223,6 +223,12 @@ func distribute(w):
 		var c=w.caches[pt]
 		if c.kind=="POWER BANK": continue
 		var building_type=w.city.levels[c.room].kind if c.room in w.city.levels else -1
+		if building_type==3 and c.kind=="GUN LOCKER":
+			var upper=w.city.levels[c.room].storey>0
+			var gun=("DMR" if upper else "Pistol") if pt.y<c.room.y-2 else ("Rifle" if upper else "Shotgun")
+			var ammo="Pistol rounds" if gun=="Pistol" else "Shells" if gun=="Shotgun" else "Rifle rounds"
+			c.items[gun]=1
+			c.items[ammo]=maxi(c.items.get(ammo,0),10 if gun=="Shotgun" else 18)
 		var home=w.homes.layouts.has(c.room) or (c.room not in w.city.landmarks and building_type in [0,1,2,7])
 		if home and not houses.has(c.room) and c.kind=="NIGHTSTAND":
 			houses[c.room]=true
@@ -242,3 +248,40 @@ func distribute(w):
 			if c.kind=="GUN LOCKER" and not c.items.has("DMR") and not c.items.has("SMG"):
 				c.items[key]=1
 				break
+
+# Floor objects share inventory, daily refill and save semantics with furniture.
+func loose_supplies(w):
+	var serial=0
+	for site in w.city.buildings.keys()+w.roofs.keys():
+		var building=w.city.buildings.get(site,{"kind":0,"x":3,"z":3})
+		if building.kind==12 or site in w.city.landmarks: continue
+		var police=building.kind==3
+		var item="SMG" if police else "Medkit" if building.kind==5 else ["Food","Parts","Pistol rounds","Water"][serial%4]
+		serial+=1
+		var offsets=[Vector2(3,2),Vector2(4,2),Vector2(2,3)] if police else []
+		for j in range(1,building.z):
+			for x in [-1,1,-2,2]: offsets.append(Vector2(x,building.z-j))
+		for delta in offsets:
+			var at=site+delta
+			if at in w.caches or not w.clear_at(at) or w.room_at(at)!=site or w.city.stairs(at)!=null: continue
+			if not w.clear_line(at,site+Vector2(0,building.z-1)): continue
+			var obj=Node3D.new()
+			w.add_child(obj)
+			obj.position=w.pos(at,.17)
+			var items={}
+			items[item]=8 if item=="Pistol rounds" else 1
+			if police:
+				var weapon=Node3D.new()
+				obj.add_child(weapon)
+				w.armory.gun(w,weapon,item)
+				weapon.rotation.z=PI*.5
+				items["Pistol rounds"]=16
+			else:
+				var color={"Food":"c88a35","Parts":"6d797d","Pistol rounds":"527154","Water":"5498b6","Medkit":"b54335"}[item]
+				w.block(obj,Vector3.ZERO,Vector3(.35,.158,.235),color)
+				w.block(obj,Vector3(0,.082,0),Vector3(.071,.016,.239),"f2dfac")
+				if item=="Medkit": w.block(obj,Vector3(0,.083,0),Vector3(.217,.018,.065),"f2dfac")
+			if not w.cache_rooms.has(site): w.cache_rooms[site]=[]
+			w.cache_rooms[site].append(at)
+			w.caches[at]={"kind":item,"room":site,"face":obj,"height":.27,"seen":false,"items":items,"loose":true}
+			break

@@ -299,7 +299,7 @@ func limit(w,p):
 func anchor(w,p,index):
 	if index==3: return p+Vector2(-11,7)
 	if index==0: return w.gate(p)+Vector2.UP
-	var i = w.SITES.find(p)
+	var i = w.rooms.style(w.SITES.find(p))
 	var offset = [Vector2(-4,4),Vector2(-3,6),Vector2(-4,8),Vector2(-4,8),Vector2(-4,4),Vector2(-4,6)][i]
 	if index==2: offset = Vector2(8,5) if i==2 else Vector2(6,8)
 	return p+offset

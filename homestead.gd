@@ -88,6 +88,7 @@ func respond(w,g,dt):
 
 func house(w,i):
 	var site = w.SITES[i]
+	i=w.rooms.style(i)
 	var f = w.forts[site]
 	var tone = w.rooms.ROOF[i]
 	var roof = Node3D.new()
@@ -141,7 +142,7 @@ func house(w,i):
 	w.block(desk,Vector3(-.56,1.25,-.22),Vector3(.041,.65,.041),"655836")
 	w.drum(desk,Vector3(-.56,1.53,-.22),.18,.19,"dbab59",.1)
 
-	w.rooms.geometry(w,i)
+	w.rooms.geometry(w,w.SITES.find(site))
 	# Upper wall courses belong to the removable roof, so overhead cutaways stay open.
 	roof.position.y+=1.18
 	for s in [-1,1]:

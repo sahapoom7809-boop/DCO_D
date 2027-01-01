@@ -229,6 +229,7 @@ func prepare_world(resume):
 	else:
 		# Save the actual layout, including older islands with the original spacing.
 		SITES = resume[22].keys()
+	if SITES.size()==6: SITES.append_array(NEW_BASES)
 	profile_rng=roll_profiles()
 	journey.prepare(self)
 	if resume.is_empty():
@@ -349,9 +350,10 @@ func finish_map():
 	stock.ration(self)
 	stock.distribute(self)
 	coastlands.provision(self)
-	daily.snapshot(self)
 	journal.bind(self)
 	crossings.build(self)
+	stock.loose_supplies(self)
+	daily.snapshot(self)
 	streets.flush(self)
 	roll_locations(profile_rng)
 
@@ -1155,7 +1157,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.69.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.70.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1311,6 +1313,7 @@ func nearby_action():
 	if tenure.burning!=null: return "หยุดทำลายรัง"
 	if tenure.near_nest(self)!=null: return "ทำลายรังเชื้อ • 2.4 วิ"
 	
+	if p!=null and caches[p].get("loose",false): return "หยิบ "+thai(caches[p].kind)
 	if p!=null: return ("OPEN " if caches[p].seen else "SEARCH ")+caches[p].kind
 
 	for site in forts:
@@ -1419,6 +1422,9 @@ func use_button():
 func action_button():
 	return Rect2(Vector2(hud.size.x/2-200,hud.size.y-112),Vector2(400,82))
 
+func inspection_button():
+	return Rect2(action_button().position+Vector2(212,0),Vector2(188,82))
+
 func handle_ui(e):
 	if extra_input(e): return true
 	if not driving and searching==null and swing_time<=0:
@@ -1471,6 +1477,17 @@ func handle_ui(e):
 			use_kit()
 			hud.queue_redraw()
 			return true
+		if not pack and inspection_button().has_point(e.position) and nearby_action()=="DRIVE" and ops.local_car(self)!=-2:
+			team_open=true
+			ops.shown=true
+			ops.section=0
+			ops.reply=""
+			ops.yard=false
+			ops.choosing=false
+			shooting=false
+			fingers.clear()
+			hud.queue_redraw()
+			return true
 		if not pack and nearby_action()!="" and action_button().has_point(e.position):
 			interact()
 			return true
@@ -1492,7 +1509,10 @@ func draw_supplies():
 			chip(talk_button(),"คุยกับ "+nearby[0].title+"  [T]")
 	if not map_open and not scavenging.draw(self):
 		var action = nearby_action()
-		if action!="": chip(action_button(),"[E]  "+action)
+		if action=="DRIVE" and ops.local_car(self)!=-2:
+			chip(Rect2(action_button().position,Vector2(200,82)),"ขับรถ [E]")
+			chip(inspection_button(),"ตรวจรถ")
+		elif action!="": chip(action_button(),"[E]  "+action)
 	var hour = int(clock*MINUTES_PER_TICK/60.)
 	label_at(Vector2(510,65),"%02d:%02d   ตั้งค่า"%[hour,int(clock*MINUTES_PER_TICK)%60],21,Color.WHITE)
 	if not map_open and recovery_team.remaining(people[0])>0:
@@ -1631,6 +1651,7 @@ func restore(state):
 		if state[24].size()<16 and caches[p].room in city.levels: continue
 		if legacy and caches[p].kind in ["PANTRY","ENDTABLE"]: continue
 		if caches[p].room in crossings.rooms and (state[24].size()<24 or not state[24][23].has("crossings")): continue
+		if caches[p].get("loose",false) and key not in state[13]: continue
 		if key not in state[13]:
 			open_drawer(p)
 			caches.erase(p)
@@ -2323,12 +2344,14 @@ func marker_visible(p):
 func nearest_loot():
 	var here = room_at(player)
 	var found = null
-	var distance = 1.62
+	var distance = 1.83
 	if here==null: return null
 	for p in cache_rooms.get(here,[]):
-		if not caches.has(p) or player.distance_to(p)>=distance or (caches[p].seen and caches[p].items.is_empty()): continue
+		if not caches.has(p) or (caches[p].seen and caches[p].items.is_empty()): continue
+		if player.distance_to(p)>=distance and not (caches[p].get("loose",false) and player.distance_to(p)<=1.48): continue
 		if here in city.levels and not clear_line(player,p.move_toward(player,.6)): continue
 		if homes.unobstructed(here,player,p):
+			if caches[p].get("loose",false) and player.distance_to(p)<=1.48: return p
 			found = p
 			distance = player.distance_to(p)
 	return found
@@ -2563,6 +2586,14 @@ func loot_save():
 	return saved
 
 func begin_search(p,mode=0):
+	if caches[p].get("loose",false):
+		if caches[p].seen or nearest_loot()!=p: return
+		opened=p
+		caches[p].seen=true
+		caches[p].face.hide()
+		take(-1)
+		if auto_save: checkpoint()
+		return
 	scavenging.begin(self,p,mode)
 
 func advance_search(dt):
@@ -2950,8 +2981,9 @@ func draw_shots():
 					var mark = Vector2.ONE.rotated(i*PI/2)
 					hud.draw_line(end+mark*4,end+mark*9,Color("fff1d3"),2,true)
 
+const NEW_BASES=[Vector2(-125,115),Vector2(116,-112)]
 const TOWNS = [Vector2(-88,-70),Vector2(32,-116),Vector2(105,-38),Vector2(83,81),Vector2(-41,111),Vector2(-119,28)]
-const NAMES = ["ซีดาร์","เฮเวน","ไอรอนฮิลล์","ปาล์มเบย์","เวสต์ฟิลด์","โคฟ"]
+const NAMES = ["ซีดาร์","เฮเวน","ไอรอนฮิลล์","ปาล์มเบย์","เวสต์ฟิลด์","โคฟ","ป้อมศิลา","ชุมทางเหนือ"]
 var shelters = {}
 var coast = PackedVector2Array()
 var routes = []
@@ -3003,7 +3035,10 @@ func build_island():
 			district_art.street_details(self,i,site)
 		district_art.decorate(self,i,town)
 	make_road(ring,true)
-	for i in 6:
+	make_road([SITES[6]+Vector2(0,17),Vector2(-105,141),Vector2(-80,134),TOWNS[4]],false)
+	make_road([SITES[7]+Vector2(0,12),Vector2(103,-89),TOWNS[2]],false)
+	for i in SITES.size():
+		shelters[SITES[i]]=NAMES[i]
 		build_fort(i)
 		partitions(i)
 		homestead.house(self,i)
@@ -3387,7 +3422,7 @@ func item_art(center,key):
 	hud.draw_set_transform(Vector2.ZERO)
 
 var SITES = [Vector2(-99,-94),Vector2(21,-140),Vector2(78,-45),Vector2(72,55),Vector2(-15,92),Vector2(-92,34)]
-const TYPES = ["ค่ายป่าไม้","โรงพยาบาลสนาม","โรงถลุงเหล็ก","คลังทหาร","ไร่นา","อู่ต่อเรือ"]
+const TYPES = ["ค่ายป่าไม้","โรงพยาบาลสนาม","โรงถลุงเหล็ก","คลังทหาร","ไร่นา","อู่ต่อเรือ","ค่ายทหาร","ศูนย์ขนส่ง"]
 const FAC = ["ห้องพยาบาล","แปลงผัก","ห้องนอน","โรงกระสุน","ลานรีไซเคิล","ศูนย์วิทยุ"]
 const EFFECT = ["รักษาและผลิตชุดยา","อาหาร","เตียงนอน","ปืนพก • ไรเฟิล • ลูกซอง","อะไหล่และซ่อมรถ","ค้นหาผู้รอดชีวิต"]
 const BONUS = [5,0,2,3,1,4]
@@ -3407,9 +3442,11 @@ func gate(site):
 
 func build_fort(i):
 	var site = SITES[i]
+	var index=i
+	i=rooms.style(i)
 	var tier = [0,1,2,2,0,1][i]
 	var r = 6+tier*2
-	var f = {"r":r,"cost":tier+2,"slots":[3,4,6][tier],"size":["เล็ก","กลาง","ใหญ่"][tier],"title":TYPES[i],"fixed":false,"levels":{},"bonus":BONUS[i],"models":{}}
+	var f = {"r":r,"cost":tier+2,"slots":[3,4,6][tier],"size":["เล็ก","กลาง","ใหญ่"][tier],"title":TYPES[index],"fixed":false,"levels":{},"bonus":BONUS[i],"models":{}}
 	if i==3:
 		f.size="ใหญ่มาก"
 		f.cost=6
@@ -3508,7 +3545,7 @@ func build_fort(i):
 	var signboard = Label3D.new()
 	add_child(signboard)
 	signboard.font = ui_font
-	signboard.text = NAMES[i]+"  //  "+f.title
+	signboard.text = NAMES[index]+"  //  "+f.title
 	signboard.position = pos(gate(site)+Vector2(0,.23),2.91)
 	signboard.pixel_size = .005
 	signboard.font_size = 43
@@ -3527,6 +3564,22 @@ func build_fort(i):
 		floor_node.mesh = surface.commit()
 		add_child(floor_node)
 		floor_node.material_override = patina("797162" if i!=1 else "988f7c",false,true)
+	if index==6:
+		var mast=site+Vector2(8,-7)
+		prop(pos(mast,3.5),Vector3(.12,7.,.12),"6e7567")
+		prop(pos(mast+Vector2(1,0),6.25),Vector3(2.,1.23,.06),"445839")
+		prop(pos(mast+Vector2(1,0),6.25),Vector3(.23,.78,.08),"ebe5c0")
+		prop(pos(mast+Vector2(1,0),6.25),Vector3(.8,.23,.08),"ebe5c0")
+		for s in [-1,1]:
+			for j in 5:
+				for h in 2:
+					prop(pos(site+Vector2(s*(6.+.68*j),10),.23+.38*h),Vector3(.71,.39,.58),"827655",Vector3.ZERO,true)
+	elif index==7:
+		for j in 2:
+			var cargo=site+Vector2(-8+j*2.,-6)
+			for y in range(-2,3): grid.set_point_solid(Vector2i(cargo+Vector2(0,y)))
+			prop(pos(cargo,1.12),Vector3(1.93,2.24,4.92),["9c553c","426572"][j])
+			for x in 6: prop(pos(cargo+Vector2(-.8+.32*x,2.47),1.12),Vector3(.063,2.17,.07),"3c4a4b")
 	var landmark_at = site+[Vector2(1,-9),Vector2(0,-10),Vector2(-7,-10),Vector2(6,-10),Vector2(-8,-4),Vector2(-10,-4)][i]
 	grid.set_point_solid(Vector2i(landmark_at))
 	if i==1:
@@ -5451,6 +5504,7 @@ var interior_walls = []
 
 func partitions(i):
 	var site = SITES[i]
+	i=rooms.style(i)
 	var f = forts[site]
 	f.doors = []
 	f.dividers = []

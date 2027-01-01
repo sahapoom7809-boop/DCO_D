@@ -51,7 +51,7 @@ func shot(w,a,b):
 		if not w.clear_at(q) and boundary.get(Vector2i(q.round()))!=w.camp: return false
 	return true
 
-const BONUS_TEXT=["อาหาร +2","ชุดยา +2","อะไหล่ +4","ไรเฟิล +12 นัดจากคลังทหาร","อาหาร +4","อะไหล่ +2 และน้ำ +2"]
+const BONUS_TEXT=["อาหาร +2","ชุดยา +2","อะไหล่ +4","ไรเฟิล +12 นัดจากคลังทหาร","อาหาร +4","อะไหล่ +2 และน้ำ +2","ไรเฟิล +18 นัด ลูกซอง +6 นัด","อะไหล่ +4 อาหาร +2"]
 func bonus(w,site):
 	return BONUS_TEXT[w.SITES.find(site)]+" / รอบ"
 
@@ -63,7 +63,7 @@ func harvest(w):
 		for g in w.members():
 			if w.supply.on_site(w,g): g.life.mood=maxf(0.,g.life.mood-2.)
 		w.bonds.news(w,"ขาดเตียง %d ที่ • ขวัญคนในฐานลด 2 • เพิ่มเต็นท์นอนในลาน"%shortage(w))
-	var gifts=[{"Food":2},{"Medkit":2},{"Parts":4},{"Rifle rounds":12},{"Food":4},{"Parts":2,"Water":2}][w.SITES.find(w.camp)]
+	var gifts=[{"Food":2},{"Medkit":2},{"Parts":4},{"Rifle rounds":12},{"Food":4},{"Parts":2,"Water":2},{"Rifle rounds":18,"Shells":6},{"Parts":4,"Food":2}][w.SITES.find(w.camp)]
 	for k in gifts: w.supply.store(w,k,gifts[k])
 	if 3 in addons(w): w.supply.store(w,"Parts",3)
 	if 4 in addons(w): w.supply.store(w,"Water",4)

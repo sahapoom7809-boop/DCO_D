@@ -52,6 +52,9 @@ func test():
 	assert(w.construction.job.kind==3 and w.construction.job.at==w.rooms.position(w,w.camp,3))
 	w.managing=false
 	print("PASS 54 vehicle migration and automatic room placement")
+	w.car_pos=w.tenure.parking(w,w.camp)[1]
+	w.truck.position=w.pos(w.car_pos)
+	w.refresh_vehicle()
 	for i in 5:
 		var g=w.guards[i]
 		g.hp=95
@@ -80,7 +83,7 @@ func test():
 	await redraw(w)
 	var fuel=w.ops.car[0]
 	tap(w,p.rect(w,0))
-	assert(p.car_away and p.crew(w,0).size()==4 and w.ops.car[0]==fuel-5.)
+	assert(p.car_away and p.crew(w,0).size()==4 and w.ops.car[0]==fuel)
 	var lead=w.guards[0]
 	var t=lead.life.trip
 	p.tick(w,lead,t.leg+2.)

@@ -68,23 +68,31 @@ var from_list=false
 var viewing=-1
 var vehicle_slot=-1
 
+func at_parking(w,p):
+	return w.camp!=w.HOME and w.tenure.parking(w,w.camp).any(func(at):
+		var d=(p-at).abs()
+		return d.x<=1.36 and d.y<=2.38)
+
 func choices(w):
-	var options=[-2,-1]
+	var options=[-2]
+	if w.driving or car_away: return options
+	if at_parking(w,w.car_pos) and w.fleet.hp>0 and not w.ops.car[1]: options.append(-1)
 	for i in w.fleet.parked.size():
 		var c=w.fleet.parked[i]
-		if not c.has("owner") and c.p.distance_to(w.camp)<=28.: options.append(i)
+		if not c.has("owner") and at_parking(w,c.p) and c.hp>0 and not c.get("cargo",[70.,false])[1]: options.append(i)
 	return options
 
 func cycle(w):
 	var options=choices(w)
+	if options.size()==1: note="จอดรถที่พร้อมใช้ในช่อง P ของฐานก่อน • ไม่ต้องเติมน้ำมัน"
 	var slot=options[(options.find(vehicle_slot if vehicle else -2)+1)%options.size()]
 	vehicle=slot!=-2
 	vehicle_slot=maxi(-1,slot)
 
 func ride(w):
-	if not vehicle: return "เดินเท้า • เปลี่ยน"
+	if not vehicle: return "เดินเท้า • เปลี่ยน" if choices(w).size()>1 else "เดินเท้า • รอรถที่ P"
 	var kind=w.fleet.kind if vehicle_slot<0 else w.fleet.parked[vehicle_slot].kind
-	return w.fleet.NAMES[kind]+(" • 5%" if vehicle_slot<0 else " #%d • 5%"%(vehicle_slot+1))
+	return w.fleet.NAMES[kind]+(" • ช่อง P" if vehicle_slot<0 else " #%d • ช่อง P"%(vehicle_slot+1))
 
 func shift(w,g):
 	var day=w.clock>=60. and w.clock<180.
@@ -122,15 +130,14 @@ func launch(w,ids,k,car,z,equip,slot=-1):
 		team.append(w.guards[i])
 	if car:
 		if car_away or w.driving: return "รถติดภารกิจอยู่"
+		if slot not in choices(w): return "เลือกคันที่พร้อมใช้งานในช่อง P ของฐาน"
 		if slot>=0:
-			if slot not in choices(w): return "รถคันนี้ไม่อยู่ในเขตฐาน"
 			var c=w.fleet.parked[slot]
 			var cargo=c.get("cargo",[70.,false,false,0,0,0])
 			if c.hp<=0 or cargo[1]: return "รถไม่พร้อม • ตรวจสภาพรถและยาง"
 			w.fleet.swap(w,slot)
-		if w.car_pos.distance_to(w.camp)>28.: return "จอดรถคันปัจจุบันในระยะ 28 ม. จากฐานก่อน"
 		if w.fleet.hp<=0 or w.ops.car[1]: return "ซ่อมรถและยางก่อน"
-		w.ops.car[0]=maxf(0.,w.ops.car[0]-5.)
+		# Parking is the dispatch requirement. The team supplies its own fuel.
 		car_away=true
 		w.truck.hide()
 		w.refresh_vehicle()
@@ -586,6 +593,7 @@ func input(w,e,tap,key):
 			note=launch(w,chosen,k,vehicle,zone,armed,vehicle_slot)
 			if not chosen.is_empty() and w.guards[chosen[0]].life.has("trip"):
 				chosen.clear()
+				vehicle=false
 				vehicle_slot=-1
 	return true
 

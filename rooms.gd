@@ -10,14 +10,18 @@ const WOOD=["814f30","736555","5a4639","595441","956038","564c41"]
 const IRON="414948"
 const TRIM="443a32"
 
+func style(i):
+	return 3 if i==6 else 1 if i==7 else i
+
 func extents(i):
+	i=style(i)
 	return [5,7,7,6,5,7][i]
 
 func anchor(w,site,k):
 	return position(w,site,w.forts[site].layout.find(k))
 
 func position(w,site,k):
-	var i=w.SITES.find(site)
+	var i=style(w.SITES.find(site))
 	var side=extents(i)-1
 	var garden=[Vector2(3,4),Vector2(2,5),Vector2(4,6),Vector2(3,6),Vector2(4,4),Vector2(3,4)]
 	var salvage=[Vector2(-2,4),Vector2(-2,4),Vector2(-4,5),Vector2(-4,5),Vector2(-2,4),Vector2(-3,4)]
@@ -65,6 +69,7 @@ func inside(w,p):
 
 func geometry(w,i):
 	var site=w.SITES[i]
+	i=style(i)
 	var f=w.forts[site]
 	var edge=extents(i)
 	var span=f.width
@@ -287,7 +292,7 @@ func yard(w,t,k,n,small):
 func fit(w,site,k,t,n):
 	if t.get_meta("tier",0)>=n: return
 	t.set_meta("tier",n)
-	var i=w.SITES.find(site)
+	var i=style(w.SITES.find(site))
 	match k:
 		0:
 			if n==1: ward(w,t,n)
@@ -317,6 +322,7 @@ func fit(w,site,k,t,n):
 # usable. Static crockery, rails and linen share the world's material batches.
 func domestic(w,i):
 	var site=w.SITES[i]
+	i=style(i)
 	var f=w.forts[site]
 	var outer=extents(i)
 	var timber=WOOD[i]

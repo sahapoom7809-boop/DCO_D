@@ -162,10 +162,16 @@ func rect(w,i):
 func at_base(w):
 	return w.camp!=w.HOME and w.homestead.inside(w,w.camp,w.player)
 
+func local_car(w):
+	if w.patrol.car_away: return -2
+	return -1 if w.driving else w.fleet.nearest(w)
+
 func act(w,i):
 	if i<=9 and w.patrol.car_away: return "ทีมกำลังใช้รถออกหาเสบียง"
 	if i<=9:
-		if not w.driving and w.player.distance_to(w.car_pos)>3.6: return "เข้าใกล้รถคันที่ใช้อยู่ก่อน"
+		var slot=local_car(w)
+		if slot==-2: return "เดินไปข้างรถก่อน"
+		if slot>=0: w.fleet.swap(w,slot)
 		if w.driving and w.velocity.length()>.1: return "จอดรถก่อน"
 		if i>=4:
 			var j=(i-4)%3
@@ -335,12 +341,18 @@ func draw(w):
 	for i in 4: UI.keycap(w.hud,w.ui_font,tab(w,i),TABS[i],section==i)
 	var summary=""
 	var hint=""
+	var slot=local_car(w)
+	if section<2 and slot==-2:
+		w.journey.chat.fit(w,p+Vector2(-490,0),"เดินไปข้างรถที่ต้องการตรวจ แล้วเปิดแท็บรถยนต์อีกครั้ง",990,26,gold)
+		return
+	var vehicle=w.fleet.parked[slot] if slot>=0 else {"kind":w.fleet.kind,"hp":w.fleet.hp,"cargo":car,"p":w.car_pos}
+	var info=vehicle.get("cargo",[70.,false,false,0,0,0])
 	match section:
 		0:
-			summary="%s    •    สภาพ %d / %d    •    น้ำมัน %d%%    •    %s    •    %s"%[w.fleet.NAMES[w.fleet.kind],w.fleet.hp,w.fleet.HP[w.fleet.kind],car[0],"ยางแตก" if car[1] else "ยางปกติ","ติดเกราะ" if car[2] else "ไม่มีเกราะ"]
-			hint=w.fleet.TRAIT[w.fleet.kind]+" • เติมฟรีในฐาน นอกฐานใช้อะไหล่ 1"
+			summary="%s    •    สภาพ %d / %d    •    น้ำมัน %d%%    •    %s    •    %s"%[w.fleet.NAMES[vehicle.kind],vehicle.hp,w.fleet.HP[vehicle.kind],info[0],"ยางแตก" if info[1] else "ยางปกติ","ติดเกราะ" if info[2] else "ไม่มีเกราะ"]
+			hint=w.fleet.TRAIT[vehicle.kind]+" • เติมฟรีในฐาน นอกฐานใช้อะไหล่ 1"
 		1:
-			summary="ท้ายรถ %d / %d     •     อาหาร %d     •     อะไหล่ %d     •     ยา %d"%[car[3]+car[4]+car[5],w.fleet.CARGO[w.fleet.kind],car[3],car[4],car[5]]
+			summary="ท้ายรถ %d / %d     •     อาหาร %d     •     อะไหล่ %d     •     ยา %d"%[info[3]+info[4]+info[5],w.fleet.CARGO[vehicle.kind],info[3],info[4],info[5]]
 			hint="แตะเพื่อย้ายครั้งละ 1 ชิ้น"
 		2:
 			summary="เลือกถือปืนก่อนเปิดเมนูนี้"
@@ -361,7 +373,7 @@ func draw(w):
 			labels[15]="ดูฐานย่อย" if site in outposts.sites else "ยึด • 100 อิทธิพล + 3 อะไหล่ในคลัง"
 			hint=outposts.LABEL[outposts.item(w,site)]+" ต่อวัน • เขตปลอดภัย 16 ม."
 		elif outposts.sites.is_empty(): hint="ยึดฐานย่อยในโรงพยาบาล ร้านอาหาร ปั๊ม หรือสถานีตำรวจ • จุดส่งเสบียงกลางแจ้งห่างฐาน 19 ม."
-	if section==0 and outposts.covers(w,w.car_pos,true):
+	if section==0 and outposts.covers(w,vehicle.p,true):
 		hint="น้ำมันสำรอง %d%% • เมื่อหมด ใช้อะไหล่ 1 ชิ้น"%outposts.fuel
 	for i in GROUPS[section]:
 		w.chip(rect(w,i),labels[i])

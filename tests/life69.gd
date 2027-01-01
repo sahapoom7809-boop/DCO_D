@@ -71,7 +71,7 @@ func test():
 	g.p=site
 	g.body.position=w.pos(site)
 	w.player=site+Vector2.RIGHT
-	w.car_pos=w.gate(site)+Vector2.DOWN*4.
+	w.car_pos=w.tenure.parking(w,w.camp)[0]
 	w.truck.position=w.pos(w.car_pos)
 	w.refresh_vehicle()
 	w.ops.car[0]=0.

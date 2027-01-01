@@ -58,7 +58,7 @@ func test():
 	assert(g.life.trip.load>0 and g.in_car and not w.stash.has("Cure"))
 	w.patrol.tick(w,g,180.)
 	assert(w.stash.Cure==1 and w.stash.Medkit==5 and not g.in_car)
-	w.car_pos=w.gate(w.camp)+Vector2(0,6)
+	w.car_pos=w.tenure.parking(w,w.camp)[0]
 	w.truck.position=w.pos(w.car_pos)
 	tap(w,w.patrol.rect(w,3))
 	tap(w,w.patrol.rect(w,-2))
@@ -161,7 +161,7 @@ func test():
 	for site in w.SITES:
 		w.camp=site
 		var capacity=w.daily.slots(w)
-		assert(capacity==[4,[3,5,7,8,4,6][w.SITES.find(site)]])
+		assert(capacity==[4,[3,5,7,8,4,6,8,5][w.SITES.find(site)]])
 		print("Capacity ",capacity," ",w.daily.bonus(w,site))
 		w.player=site
 		w.stash.Parts=200
