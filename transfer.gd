@@ -40,9 +40,9 @@ func valid(s):
 		if not list(e,2) or not point(e[0]): return false
 	var t = s[17]
 	if not list(t,10) or not list(t[0],2) or not list(t[1],2) or not point(t[2]): return false
-	if not list(t[9],3) or not t[9][0] in range(4) or not t[9][2] is Array or t[9][2].size()>80: return false
+	if not list(t[9],3) or not t[9][0] in range(8) or not t[9][2] is Array or t[9][2].size()>80: return false
 	for car in t[9][2]:
-		if not list(car,4) or car[0] not in range(4) or not point(car[1]): return false
+		if not list(car,4) or car[0] not in range(8) or not point(car[1]): return false
 	if not s[18] is Array or s[18].size() not in range(7,13): return false
 	var trips=0
 	var teams={}
@@ -105,6 +105,13 @@ func valid(s):
 	for id in bag[15]:
 		if id not in range(s[18].size()): return false
 	if bag.size()==24 and not city_data(bag[23],t[9][2]): return false
+	if bag.size()==24 and bag[23].has("ops"):
+		var loads=bag[23].ops
+		var kinds=[t[9][0]]+t[9][2].map(func(v):return v[0])
+		var tanks=[loads[1]]+loads[2]
+		for j in kinds.size():
+			var info=tanks[j]
+			if info[3]+info[4]+info[5]>preload("res://fleet.gd").CARGO[kinds[j]]: return false
 	if bag.size()==24:
 		if not preload("res://personal.gd").new().valid(bag[23],s[18].size()): return false
 		var more=bag[23]

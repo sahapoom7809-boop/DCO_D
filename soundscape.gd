@@ -222,7 +222,7 @@ func tick(w,dt):
 	loop("works",.136*environment*(1.-smoothstep(28.,76.,pt.distance_to(w.city.HUBS[1]))),1.,delta)
 	var running=w.driving and w.fleet.hp>0
 	var speed=clampf(w.velocity.length()/w.fleet.SPEED[w.fleet.kind],0.,1.) if running else 0.
-	var revs=[.86,1.16,.74,.93][w.fleet.kind]+speed*.84
+	var revs=[.86,1.16,.74,.93,.78,1.23,.85,.66][w.fleet.kind]+speed*.84
 	loop("engine",(.225+speed*.17) if running else 0.,revs,delta)
 	loop("tires",speed*(.113+.089*w.rain),.81+.53*speed,delta)
 

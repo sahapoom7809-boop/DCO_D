@@ -84,7 +84,8 @@ func wheel():
 		bar(p+side*.049,p+side*.083,.078,"6b7375",3,12,.056)
 	return finish()
 
-func panels(k,paint,cut=false):
+func panels(model,paint,cut=false):
+	var k=preload("res://motor75.gd").SHAPE[model]
 	start()
 	var sedan = k==1
 	var van = k==2
@@ -145,7 +146,7 @@ func panels(k,paint,cut=false):
 		if k==0:
 			bar(Vector3(s*.706,waist+.09,.343),Vector3(s*.706,waist+.09,1.415),.082,paint,0)
 			bar(Vector3(s*.716,waist+.17,.328),Vector3(s*.716,waist+.17,1.431),.033,BLACK)
-		if van and not cut:
+		if model==2 and not cut:
 			for j in 2:
 				var sy = waist+.178+j*.456
 				bar(Vector3(.78*s,sy,.711-.054),Vector3(.78*s,sy,.711+.054),.033,BLACK)
@@ -162,7 +163,7 @@ func panels(k,paint,cut=false):
 	if k==0:
 		for j in range(-5,6): bar(Vector3(j*.116,.832,.359),Vector3(j*.116,.832,1.369),.063,"373637" if j%2 else "494746")
 		bar(Vector3(-.689,.895,1.365),Vector3(.689,.895,1.365),.096,paint,0)
-	if van and not cut:
+	if model==2 and not cut:
 		shell([[waist-.053,.795,-.105,1.459,.22],[lip,.753,-.091,1.42,.23],[top,.71,-.033,1.38,.24],[top+.013,.03,.6,.7,.5]],paint)
 		for i in [-1,0,1]:
 			var off = i*.067

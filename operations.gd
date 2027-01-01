@@ -68,7 +68,10 @@ func restore(w,x):
 	w.facilities.connections=plan.get("services73",{})
 	plan.erase("services73")
 	car=x[1]
-	for i in x[2].size(): w.fleet.parked[i].cargo=x[2][i]
+	w.fleet.motor.bumper(w,w.truck,car)
+	for i in x[2].size():
+		w.fleet.parked[i].cargo=x[2][i]
+		w.fleet.motor.bumper(w,w.fleet.parked[i].node,x[2][i])
 	event=x[3]
 	outage=x[4]
 
@@ -77,10 +80,16 @@ func valid(x,count):
 	for n in [x[3],x[4]]:
 		if not n is float or not (n>=0. and n<=500.): return false
 	for c in [x[1]]+x[2]:
-		if not c is Array or c.size()!=6 or not c[0] is float or not (c[0]>=0 and c[0]<=100) or not c[1] is bool or not c[2] is bool: return false
+		if not c is Array or c.size() not in [6,10] or not c[0] is float or not (c[0]>=0 and c[0]<=100) or not c[1] is bool or not c[2] is bool: return false
+		if c.size()==10:
+			if not c[9] is bool: return false
+			for index in [6,7,8]:
+				if not c[index] is int or c[index] not in range(101): return false
 		for i in range(3,6):
-			if not c[i] is int or c[i]<0 or c[i]>36: return false
+			if not c[i] is int or c[i]<0 or c[i]>48: return false
 	var p=x[0]
+	var fuel=p.get("can75",0.)
+	if not fuel is float or not (fuel>=0. and fuel<=25.): return false
 	var services=p.get("services73",{})
 	if not services is Dictionary or services.size()>12: return false
 	for site in services:
@@ -148,7 +157,7 @@ func tick(w,dt):
 			else: w.outbreak.countdown=minf(15.,w.outbreak.countdown)
 
 const UI=preload("res://interface.gd")
-const GROUPS=[[0,1,2,3],[4,7,5,8,6,9],[10,11],[12,13,14,15]]
+const GROUPS=[[0,1,2,3,22,23,24],[4,7,5,8,6,9],[10,11],[12,13,14,15]]
 const TABS=["รถยนต์","สัมภาระ","อาวุธ","พัฒนาฐาน"]
 var section=0
 
@@ -158,12 +167,13 @@ func tab(w,i):
 func rect(w,i):
 	var p=w.hud.size*.5
 	if yard and i>=16: return Rect2(p+Vector2(-536,-235+58*(i-16)),Vector2(315,52))
-	if i>=16: return Rect2(p+Vector2(-536,-215+80*(i-16)),Vector2(320,63))
+	if i>=16 and i<22: return Rect2(p+Vector2(-536,-215+80*(i-16)),Vector2(320,63))
 	if i==-3: return Rect2(p+Vector2(-287,-309),Vector2(158,56))
 	if i==-1: return w.hub.tab(w,1)
 	if i==-2: return Rect2(p+Vector2(-548,-308),Vector2(244,55))
 	var j=GROUPS[section].find(i)
 	if j<0: return Rect2()
+	if section==0: return Rect2(p+Vector2(-548+(j%2)*554,-57+int(j/2)*68),Vector2(538,60))
 	return Rect2(p+Vector2(-548+(j%2)*554,-57+int(j/2)*90),Vector2(538,76))
 
 func at_base(w):
@@ -174,12 +184,13 @@ func local_car(w):
 	return -1 if w.driving else w.fleet.nearest(w)
 
 func act(w,i):
-	if i<=9 and w.patrol.car_away: return "ทีมกำลังใช้รถออกหาเสบียง"
-	if i<=9:
+	if (i<=9 or i>=22) and w.patrol.car_away: return "ทีมกำลังใช้รถออกหาเสบียง"
+	if i<=9 or i>=22:
 		var slot=local_car(w)
 		if slot==-2: return "เดินไปข้างรถก่อน"
 		if slot>=0: w.fleet.swap(w,slot)
 		if w.driving and w.velocity.length()>.1: return "จอดรถก่อน"
+		if i>=22: return w.fleet.motor.upgrade(w,self,i)
 		if i>=4:
 			var j=(i-4)%3
 			var sign_n=1 if i<7 else -1
@@ -213,8 +224,9 @@ func act(w,i):
 			car[2]=true
 			if w.people[0].job in [1,6,8]: w.skills.work(w,4,1)
 			return "ติดเกราะ • ลดความเสียหายรถ 30%"
-		if w.fleet.hp>=w.fleet.HP[w.fleet.kind] or w.parts<1: return "สภาพเต็มหรืออะไหล่ไม่พอ"
+		if (w.fleet.hp>=w.fleet.HP[w.fleet.kind] and not w.fleet.motor.needs(car)) or w.parts<1: return "สภาพเต็มหรืออะไหล่ไม่พอ"
 		w.parts-=1
+		w.fleet.motor.service(car)
 		w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+30+10*w.level(4))
 		if w.people[0].job in [1,6,8]: w.skills.work(w,4,2)
 		return "ซ่อมรถแล้ว"
@@ -373,6 +385,11 @@ func draw(w):
 			w.journey.chat.fit(w,p+Vector2(-540,176),"ชื่อเสียง   "+"    ".join(w.townsfolk.groups.map(func(f):return f.name+" "+str(plan.reputation[f.id]))),1080,18,mint)
 	UI.label(w.hud,w.ui_font,Rect2(p+Vector2(-541,-138),Vector2(1084,63)),summary,22,UI.CREAM,HORIZONTAL_ALIGNMENT_LEFT)
 	var labels=["เติมน้ำมัน","เปลี่ยนยาง   •   อะไหล่ 1","ติดเกราะ   •   อะไหล่ 4","ซ่อมรถ   •   อะไหล่ 1","เก็บอาหาร","เก็บอะไหล่","เก็บยา","หยิบอาหาร","หยิบอะไหล่","หยิบยา","ล้างปืน   •   อะไหล่ 1","ติดตัวลดเสียง   •   อะไหล่ 3","ไฟสำรอง  4" if not plan.power else "ไฟดับชั่วคราว" if outage>0 else "มีไฟสำรอง","น้ำสะอาด  4" if not plan.water else "มีน้ำสะอาด","เปลี่ยนผู้นำ  25" if plan.lead>=0 else "เลือกแนวผู้นำ","พัฒนาจุดส่งเสบียง" if nearest_post(w)!=null else "ตั้งจุดส่งเสบียง  3"]
+	if section==0:
+		labels.resize(22)
+		labels.append_array(["กันชน • ติดแล้ว" if info.size()==10 and info[9] else "ติดกันชน • อะไหล่ 3","ถ่ายลงถังพกพา • %.1f / 25"%plan.get("can75",0.),"เติมจากถังพกพา"])
+		var stats=info if info.size()==10 else [0,0,0,0,0,0,100,100,100]
+		w.journey.chat.fit(w,p+Vector2(18,185),"เครื่อง %d%% • ประตู %d%% • กระจก %d%%"%[stats[6],stats[7],stats[8]],515,20,mint)
 	if section==3:
 		var site=outposts.here(w)
 		summary+="   •   ฐานย่อย %d/4"%outposts.sites.size()

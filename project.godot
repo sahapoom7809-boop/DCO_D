@@ -4,7 +4,7 @@ config/quit_on_go_back=false
 config/name="Last Frontier"
 config/description="Last Frontier • คืนล้อมฐาน"
 config/icon="res://beacon.svg"
-config/version="0.74.0"
+config/version="0.75.0"
 run/main_scene="res://boot.tscn"
 [display]
 window/size/viewport_width=1280

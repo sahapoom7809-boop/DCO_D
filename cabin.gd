@@ -37,10 +37,11 @@ func clear_all(w):
 func build(w,crew):
 	clear_all(w)
 	vehicle=w.truck
-	var k=w.fleet.kind
+	var model=w.fleet.kind
+	var k=w.fleet.motor.SHAPE[model]
 	var shop=w.fleet.shop
-	if not shop.bodies.has(k+4): shop.bodies[k+4]=shop.panels(k,w.fleet.PAINT[k],true)
-	vehicle.mesh=shop.bodies[k+4]
+	if not shop.bodies.has(model+8): shop.bodies[model+8]=shop.panels(model,w.fleet.PAINT[model],true)
+	vehicle.mesh=shop.bodies[model+8]
 	root=Node3D.new()
 	vehicle.add_child(root)
 	roster=crew.duplicate()
@@ -48,24 +49,25 @@ func build(w,crew):
 	var height=[1.41,1.223,1.825,1.57][k]
 	var depth=[.83,1.15,2.25,1.68][k]
 	var z=[-.11,.11,.29,.25][k]
-	var roof=w.block(root,Vector3(0,height,z),Vector3(1.32,.08,depth),w.fleet.PAINT[k])
+	var roof=w.block(root,Vector3(0,height,z),Vector3(1.32,.08,depth),w.fleet.PAINT[model])
 	roof.material_override=StandardMaterial3D.new()
 	roof.material_override.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	roof.material_override.albedo_color=Color(Color(w.fleet.PAINT[k]),.49)
+	roof.material_override.albedo_color=Color(Color(w.fleet.PAINT[model]),.49)
 	for s in [-1,1]:
-		w.block(root,Vector3(s*.65,height,z),Vector3(.058,.076,depth+.04),w.fleet.PAINT[k])
-		w.block(root,Vector3(0,height,z+s*depth*.5),Vector3(1.31,.079,.062),w.fleet.PAINT[k])
+		w.block(root,Vector3(s*.65,height,z),Vector3(.058,.076,depth+.04),w.fleet.PAINT[model])
+		w.block(root,Vector3(0,height,z+s*depth*.5),Vector3(1.31,.079,.062),w.fleet.PAINT[model])
 	w.block(root,Vector3(0,waist+.026,.21),Vector3(1.44,.055,1.86),"1a2428")
-	for s in [-1,1]:
+	for door_index in 4:
+		var s=1 if door_index%2 else -1
 		var hinge=Node3D.new()
 		root.add_child(hinge)
-		hinge.position=Vector3(s*.812,waist,-.69)
-		w.block(hinge,Vector3(0,-.204,.377),Vector3(.053,.41,.754),w.fleet.PAINT[k])
+		hinge.position=Vector3(s*.812,waist,-.69 if door_index<2 else .09)
+		w.block(hinge,Vector3(0,-.204,.377),Vector3(.053,.41,.754),w.fleet.PAINT[model])
 		w.block(hinge,Vector3(0,.024,.377),Vector3(.065,.048,.754),"162327")
 		w.block(hinge,Vector3(s*.038,-.092,.61),Vector3(.03,.038,.16),"e3dfbf")
 		for end in [.02,.734]:
 			w.block(hinge,Vector3(0,.22,end),Vector3(.034,.43,.034),"29373a")
-		w.block(hinge,Vector3(0,.434,.377),Vector3(.036,.035,.754),w.fleet.PAINT[k])
+		w.block(hinge,Vector3(0,.434,.377),Vector3(.036,.035,.754),w.fleet.PAINT[model])
 		doors.append(hinge)
 	for i in 4:
 		var seat=Vector3(.34 if i%2==0 else -.34,waist+.06,-.22 if i<2 else .57)
@@ -96,9 +98,25 @@ func tick(w,dt):
 		if is_instance_valid(root): clear_all(w)
 		return
 	var crew=[w.hero]
-	for g in w.guards:
-		if g.in_car and not g.life.has("trip") and g.hp>0 and crew.size()<4: crew.append(g.body)
-	if vehicle!=w.truck or crew!=roster: build(w,crew)
+	var passengers=w.guards.filter(func(g):return g.in_car and not g.life.has("trip") and g.hp>0)
+	passengers.sort_custom(func(a,b):return a.get("seat75",a.id+5)<b.get("seat75",b.id+5))
+	for g in passengers:
+		if crew.size()>=4: break
+		g["seat75"]=crew.size()
+		crew.append(g.body)
+	if vehicle!=w.truck or crew!=roster:
+		var boarding=vehicle==w.truck and crew.size()>roster.size()
+		build(w,crew)
+		if boarding:
+			var seat=crew.size()-1
+			var rider=riders[seat]
+			var sign_x=1 if seat%2==0 else -1
+			rider.position=seats[seat]+Vector3(sign_x*.94,.12,0)
+			var tween=rider.create_tween()
+			tween.tween_property(rider,"position",seats[seat],.32)
+			var door=doors[[1,0,3,2][seat]]
+			door.rotation.y=sign_x*.98
+			door.create_tween().tween_property(door,"rotation:y",0.,.28).set_delay(.16)
 	if remaining<=0: return
 	remaining=maxf(0.,remaining-dt)
 	var phase=1.-remaining/DURATION
@@ -148,8 +166,9 @@ func wheel(w,anchor):
 func seating(w):
 	if remaining>0 or w.velocity.length()>1. or roster.is_empty(): return
 	var labels=[w.people[0].name]
-	for g in w.guards:
-		if g.body in roster: labels.append(g.bio.name)
+	for body in roster.slice(1):
+		for g in w.guards:
+			if g.body==body: labels.append(g.bio.name)
 	var base=w.hud.size*.5+Vector2(-132,103)
 	for i in 4:
 		var point=base+Vector2(134 if i%2==0 else 0,33 if i>=2 else 0)

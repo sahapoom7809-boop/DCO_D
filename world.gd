@@ -582,9 +582,13 @@ func vehicle_gap(p,center,yaw):
 	return ((p-center).rotated(yaw).abs()-TRUCK_HALF).max(Vector2.ZERO).length()
 
 func drive_step(axis,dt):
-	if fleet.hp<=0:
+	if fleet.hp<=0 or ops.car[0]<=0.:
+		if ops.car[0]<=0.:
+			notice="น้ำมันหมด • เติมน้ำมันในเมนูรถ"
+			notice_time=1.
 		velocity = Vector2.ZERO
 		return
+	var engine=.45+.005*fleet.motor.state(ops.car)[6]
 	var starting_point = player
 	var yaw = truck.rotation.y
 	# Integrate acceleration at the same small intervals used by vehicle sweeps.
@@ -594,7 +598,7 @@ func drive_step(axis,dt):
 		ram_cooldown = maxf(0.,ram_cooldown-tick)
 		var throttle=frontier.pedal if frontier.pedal else -axis.y if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_S) else 0.
 		var speed=velocity.dot(Vector2.UP.rotated(-yaw))
-		var target_speed=throttle*fleet.SPEED[fleet.kind]*(.48 if ops.car[1] else 1.)*(.34 if throttle<0 else 1.)
+		var target_speed=engine*throttle*fleet.SPEED[fleet.kind]*(.48 if ops.car[1] else 1.)*(.34 if throttle<0 else 1.)
 		var accel=27. if speed*throttle<0 else 5.8 if throttle==0 else fleet.ACCEL[fleet.kind]*(1.+.1*people[0].get("driver",0))*(.53 if throttle<0 else 1.)
 		speed=move_toward(speed,target_speed,accel*tick)
 		if absf(speed)<.001:
@@ -607,7 +611,7 @@ func drive_step(axis,dt):
 		if not truck_clear(target,yaw,true,false):
 			if velocity.length()>4.5:
 				if velocity.length()>9.5: ops.car[1]=true
-				fleet.damage(self,roundi(velocity.length()*1.25))
+				fleet.damage(self,roundi(velocity.length()*1.25),"impact")
 				mixer.play(self,"slam",player,-3.,6.,.57)
 			velocity = Vector2.ZERO
 			break
@@ -631,7 +635,7 @@ func bump(at,yaw):
 		var damage = clampi(floori(speed/2.6),1,4)
 		distress.hit(e)
 		e.hp -= damage
-		fleet.damage(self,damage)
+		fleet.damage(self,damage,"impact")
 		kick = minf(.22,.018*speed)
 		if ram_cooldown<=0:
 			sounds[3].pitch_scale = .68+speed*.035
@@ -1173,7 +1177,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.74.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.75.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1810,10 +1814,7 @@ func sync_car():
 		ready_time = 0.
 		motion.reset()
 	for g in guards:
-		if driving and g.order=="follow" and g.hp>0 and g.p.distance_to(car_pos)<6 and room_at(g.p)==null and can_board(g.p) and fleet.cabin.free_seat(self):
-			g.in_car = true
-			g.body.visible = false
-		elif not driving and g.in_car and not g.life.has("trip"):
+		if not driving and g.in_car and not g.life.has("trip"):
 			var exit_point = door_point(g.body)
 			if exit_point==null: continue
 			g.in_car = false
@@ -4436,10 +4437,7 @@ func orders(g,dt):
 			var d = g.p.distance_to(target)
 			if driving:
 				g.task = "ตามไปที่รถ"
-				if d<3 and room_at(g.p)==null and can_board(g.p) and fleet.cabin.free_seat(self):
-					g.in_car = true
-					g.body.visible = false
-					return
+				if d<7 and room_at(g.p)==null and fleet.motor.board(self,g,dt): return
 				target = safe_tile(outside_car(player+Vector2(1,0)))
 			var followers = guards.filter(func(a):return a.order=="follow" and not a.in_car)
 			var index = followers.find(g)

@@ -420,6 +420,7 @@ func can_repair(w,g):
 func repair_car(w,g):
 	if not can_repair(w,g) or not g.active or g.life.job!=4: return false
 	if w.supply.withdraw(w,"Parts",1)!=1: return false
+	w.fleet.motor.service(w.ops.car)
 	w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+30+10*w.level(4))
 	w.bonds.news(w,g.title+" ซ่อมรถแล้ว • อะไหล่ −1")
 	return true
