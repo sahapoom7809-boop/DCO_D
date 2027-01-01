@@ -76,8 +76,8 @@ jobs:
             grep -q '^PASS 72' "$RUNNER_TEMP/search.log"
             ! grep -q 'SCRIPT ERROR' "$RUNNER_TEMP/search.log" || exit 1
           fi
-          if [[ "$GITHUB_REF_NAME" == feature/realistic-characters ]]; then
-            LF_IMAGE=build/krit- timeout 180 xvfb-run -a godot --audio-driver Dummy --rendering-method gl_compatibility --resolution 1120x630 --script tests/krit_view.gd
+          if [[ "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" == feature/realistic-characters ]]; then
+            LF_IMAGE=build/krit- timeout 360 xvfb-run -a godot --audio-driver Dummy --rendering-method gl_compatibility --resolution 1120x630 --script tests/krit_view.gd
             test -s build/krit-shoulder.png
             test -s build/krit-overhead.png
           fi

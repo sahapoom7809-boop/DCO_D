@@ -45,7 +45,7 @@ func test():
 	for i in 4:
 		w.quality=i
 		w.apply_detail(true)
-		assert(Engine.max_fps==[24,30,40,60][i])
+		assert(Engine.max_fps==[24,30,45,60][i])
 		assert(Engine.physics_ticks_per_second==(30 if i<2 else 60))
 		assert(is_equal_approx(root.scaling_3d_scale,[.70,.82,.90,1.][i]))
 		assert(w.sun.shadow_enabled==(i>1))

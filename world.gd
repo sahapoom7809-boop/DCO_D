@@ -90,6 +90,8 @@ func actor(p,ally,id=-1,profile=null,parent=null):
 		n.rotation.x = -.23
 	n.set_meta("offset",fposmod(p.x*3.7+p.y*.32,TAU))
 	dress_actor(n,ally)
+	if ally and profile.get("scout77",false):
+		preload("res://scout/krit.gd").new().attach(self,n,parent!=null)
 	return n
 
 var crossings
@@ -1177,7 +1179,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.76.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.77.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -5470,7 +5472,7 @@ func setup_weather():
 		lamp_on = config.get_value("display","lamp",true)==true
 	apply_detail()
 
-const FPS_LIMITS=[24,30,40,60]
+const FPS_LIMITS=[24,30,45,60]
 func apply_detail(mobile=OS.has_feature("android")):
 	if mobile:
 		Engine.max_fps=FPS_LIMITS[quality]
