@@ -400,7 +400,6 @@ func begin_world(resume):
 	if camp!=HOME and camp not in homestead.surveyed: homestead.surveyed.append(camp)
 	tenure.setup(self,expansion.get("tenure",[]))
 	coastlands.found=expansion.get("coast64",{}).get("found",[])
-	outskirts.populate(self,expansion.get("district63",{}))
 	if city.target in city.avenues.camps: city.target=null
 	supply.automatic = expansion.get("auto_ammo",true) if expansion.has("orders53") else true
 	patrol.stance=expansion.get("orders53",1)
@@ -417,6 +416,7 @@ func begin_world(resume):
 	for i in expansion.get("climbs53",{}):
 		if i<enemies.size() and enemies[i] in defense.horde: enemies[i].cross=expansion.climbs53[i]
 	daily.refresh(self)
+	outskirts.populate(self,expansion.get("district63",{}))
 	daily.decorate(self)
 	relay_online=true
 	boxes.clear()
@@ -1142,7 +1142,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.64.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.65.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -3205,6 +3205,11 @@ func draw_island_map():
 		if not rect.grow(-10).has_point(q): continue
 		hud.draw_rect(Rect2(q-Vector2.ONE*2.7*scale_px,Vector2.ONE*5.4*scale_px),Color("6c7665"))
 	city.draw(self,rect,origin,scale_px)
+	for house in outskirts.alerted:
+		var mark=origin+house*scale_px
+		if rect.grow(-7).has_point(mark):
+			hud.draw_circle(mark,6,Color("6a1821"))
+			hud.draw_circle(mark,3,Color("ff866e"))
 	if map_open:
 		tracks.draw(self,origin,scale_px)
 		for post in ops.posts: hud.draw_circle(origin+post*scale_px,4,Color("91e6ff"))
@@ -4367,6 +4372,8 @@ func choose_job(g):
 	if s.preference in [2,6] and daily.can_sleep(self): return 6
 	if s.preference==7 and stash.get("Food",0)>0: return 7
 	if s.preference==8 or s.preference in [1,3,4,5] and available_job(s.preference,g): return s.preference
+	var priority=command.priority(self,g)
+	if priority>=0: return priority
 	for task in command.batches:
 		if task!=2 and (task!=0 or not recovery_team.infected(g.bio)) and available_job(task,g): return task
 	if construction.vacant(self,g): return 8
@@ -4453,6 +4460,11 @@ func routine(g,dt):
 	var duty=patrol.shift(self,g)
 	if s.get("last_shift",duty)!=duty and s.job in [1,3,4,5,8]: end_shift(g)
 	s.last_shift=duty
+	if s.preference<0 and s.job in [1,4,5,8] and not g.get("tower",false) and not command.batches.has(s.job) and s.time>=1.:
+		var priority=command.priority(self,g)
+		if priority>=0 and priority!=s.job:
+			end_shift(g)
+			begin_shift(g,priority)
 	if s.job==8 and (s.energy<28 and daily.can_sleep(self) or patrol.mealtime(self,g) and stash.get("Food",0)>0): end_shift(g)
 	if s.job<0:
 		if duty==1 and g.p.distance_to(camp)<14. and not homestead.alarm and not recovery_team.resting(g):
@@ -4484,7 +4496,8 @@ func routine(g,dt):
 		prepare_pose(g)
 	var k = s.job
 	g.task = "เฝ้าป้อมยาม" if g.get("tower",false) else DUTY[k]
-	if k==0 and g.bio.job==2 and g.hp>=84: g.task = "เตรียมยา"
+	if k==0 and g.bio.job==2 and g.hp>=84: g.task = "ดูแลผู้ป่วย" if command.needs_doctor(self) else "เตรียมยา"
+	if k==4 and command.can_repair(self,g): g.task="ซ่อมรถประจำฐาน"
 	s.food = maxf(0,s.food-dt*.06)
 	var resting = k in [0,6,7]
 	var gain = (6.7 if k==6 else 1.1)*(1.+.1*skills.effect(2,2,g))
@@ -4503,6 +4516,9 @@ func routine(g,dt):
 		if k in [1,3,4,5]:
 			if k!=3: skills.work(self,k,2,g)
 			var amount = 1+int(rank_of(s.work)>=3)+int(g.bio.perk==6)
+			if k==4 and command.repair_car(self,g):
+				end_shift(g)
+				return true
 			match k:
 				1: supply.store(self,"Food",amount)
 				2,3: pass
@@ -4511,7 +4527,7 @@ func routine(g,dt):
 			if k in [1,4] and player.distance_to(camp)<16:
 				notice = thai(g.title)+" ส่งเข้าคลัง • "+EFFECT[k]+" +"+str(amount*([1,1,3,2,1,1][k]))
 				notice_time = 1.8
-		elif k==0 and g.bio.job==2 and not recovery_team.infected(g.bio):
+		elif k==0 and g.bio.job==2 and g.hp>=84 and not recovery_team.resting(g):
 			skills.work(self,k,2,g)
 			supply.store(self,"Medkit",1)
 		if k==s.preference and k in [6,7,8] and not (k==8 and construction.towers.has(camp)): s.preference = -1
@@ -5220,12 +5236,13 @@ func draw_county():
 		var a = (player-city.HUBS[n]).abs()
 		if city.within(player,n): name_text = city.NAMES[n]+" • "+(city.THEMES[n] if city.regional else city.avenues.THEMES[n])
 	if current_room in city.levels:
-		name_text = ("บ้านติดเชื้อ • " if current_room in tenure.nests else "")+city.title(current_room)
+		name_text = ("บ้านติดเชื้อ • " if city.levels[current_room].root in tenure.nests else "")+city.title(current_room)
 		var level = city.levels[current_room]
 		for dir in [-1,1]:
 			var at = current_room+Vector2(dir*(level.x-1),level.z-2)
 			if city.stairways.has(at):
 				if not camera.is_position_behind(pos(at,1.48)): label_at(camera.unproject_position(pos(at,1.48))-Vector2(22,4),"ขึ้น" if dir>0 else "ลง",18,color)
+	elif current_room in outskirts.active: name_text="บ้านติดเชื้อ • รังอยู่ใกล้ประตู"
 	elif tenure.focus!=null and city.target==null:
 		name_text = shelters[tenure.focus]+" • %d ม."%roundi(player.distance_to(tenure.focus))
 	elif city.target!=null:

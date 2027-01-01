@@ -174,7 +174,7 @@ func draw(w):
 		UI.box(h,r,Color("192f35"))
 		w.tailor.cast.picture(h,g.bio.face,Rect2(r.position+Vector2(8,8),Vector2(78,78)))
 		text(w,-4,y+5,279,g.title,23)
-		var label=caption(w,g.life.preference) if g.order=="base" else w.thai(g.task)
+		var label=w.thai(g.task) if g.active or g.order!="base" or w.homestead.alarm else caption(w,g.life.preference)
 		if g.life.has("trip"): label=w.patrol.status(w.guards[g.life.trip.get("lead",g.id)].life.trip)
 		text(w,-4,y+44,288,label,19,UI.PALE)
 		for k in 2:
@@ -187,4 +187,6 @@ func draw(w):
 			bar.size.x*=clampf(v/float(w.skills.max_hp(w,g) if k==0 else w.skills.max_energy(w,g)),0.,1.)
 			h.draw_rect(bar,tint)
 		UI.icon(h,r.end-Vector2(23,47),10,UI.PALE,.8)
-	if not people.is_empty(): text(w,-105,275,640,"แตะชื่อเพื่อดูสถานะและเลือกงานประจำฐาน",18,UI.PALE)
+	if not people.is_empty():
+		var advice=w.command.advice(w)
+		text(w,-105,275,640,advice if advice!="" else "แตะชื่อเพื่อดูสถานะและเลือกงานประจำฐาน",18,UI.GOLD if advice!="" else UI.PALE)

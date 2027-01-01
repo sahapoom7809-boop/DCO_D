@@ -134,7 +134,7 @@ func critical(w,g,dt):
 		if g.down<=0.: wake(w,g)
 
 func speed(w):
-	return 1.5
+	return 2.25 if w.command.doctor(w)!=null else 1.5
 
 func status(w,b):
 	var left=remaining(b)

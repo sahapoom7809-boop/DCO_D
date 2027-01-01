@@ -110,7 +110,7 @@ func purge(w,site):
 	nests[site].root.queue_free()
 	nests.erase(site)
 	if site in w.forts: cleansed.append(site)
-	else: w.outskirts.cleared.append(site)
+	else: w.outskirts.clean(w,site)
 	burning=null
 	earn(150)
 	w.mixer.play(w,"slam",at,-4.,19.,.69)

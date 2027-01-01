@@ -9,15 +9,24 @@ var alerted=[]
 const NEW_PEOPLE=["มินตรา","ภาคิน","ดารา"]
 
 func save():
-	return {"expanded":expanded,"cleared":cleared,"discovered":discovered}
+	return {"expanded":expanded,"cleared":cleared,"discovered":discovered,"active65":active,"alert65":alerted,"safe65":safe_until}
 
 func valid(d):
 	if not d is Dictionary or not d.get("expanded") is bool: return false
-	for key in ["cleared","discovered"]:
-		var a=d.get(key)
-		if not a is Array or a.size()>16: return false
+	if not d.get("cleared") is Array: return false
+	var safe=d.get("safe65",{})
+	if not safe is Dictionary or safe.size()>512: return false
+	for p in safe:
+		if not p is Vector2 or not p.is_finite() or not safe[p] is int or safe[p]<0 or p not in d.get("cleared",[]): return false
+	for key in ["cleared","discovered","active65","alert65"]:
+		var a=d.get(key,[] if key.ends_with("65") else null)
+		if not a is Array or a.size()>(512 if key=="cleared" else 18): return false
 		for p in a:
 			if not p is Vector2 or not p.is_finite() or a.count(p)>1: return false
+	for p in d.get("active65",[]):
+		if p in d.cleared: return false
+	for p in d.get("alert65",[]):
+		if p not in d.get("active65",[]): return false
 	return true
 
 func extend(w):
@@ -69,16 +78,76 @@ func newcomers(w):
 		var spot=w.free_place(p)
 		w.add_guard(spot if spot!=null else p,b.name)
 
+# Use one nest per address, shared by all floors. Keep the first infection
+# locations of older saves, then use the entire residential map each dawn.
+var homes={}
+var active=[]
+var safe_until={}
+var last_day=0
+
+func catalogue(w):
+	homes.clear()
+	for p in w.roofs:
+		if w.residential(p): homes[p]=p+Vector2.DOWN*2
+	for p in w.city.buildings:
+		var b=w.city.buildings[p]
+		if p not in w.city.landmarks and b.kind in [0,1,2,7]:
+			homes[p]=p+Vector2(0,b.z-1)
+
+func infect(w,p):
+	if not homes.has(p) or p in active or p in w.tenure.nests: return false
+	active.append(p)
+	cleared.erase(p)
+	safe_until.erase(p)
+	w.tenure.build_nest(w,p,homes[p])
+	return true
+
+func clean(w,p):
+	active.erase(p)
+	alerted.erase(p)
+	if p not in cleared: cleared.append(p)
+	safe_until[p]=w.defense.day+3
+
+func eligible(w,p):
+	return homes.has(p) and p not in active and w.defense.day>=safe_until.get(p,0) and not w.daily.buffer(w,p) and w.city.surface(w.player).distance_to(p)>14.
+
+func spread(w,initial=false):
+	var day=w.defense.day
+	if not initial and day<=last_day: return
+	last_day=day
+	var pool=homes.keys().filter(func(p):return eligible(w,p))
+	var rng=RandomNumberGenerator.new()
+	rng.seed=int(w.run_seed)*7919+day*313
+	var count=4 if initial else mini(1+int(day/5),4)
+	var added=0
+	while not pool.is_empty() and added<count and active.size()<18:
+		var p=pool.pop_at(rng.randi_range(0,pool.size()-1))
+		if infect(w,p): added+=1
+	if not initial and added>0:
+		w.bonds.news(w,"วันที่ %d • พบการติดเชื้อใหม่ %d หลัง • รวม %d หลัง"%[day,added,active.size()])
+
 func populate(w,data):
-	cleared=data.get("cleared",[])
-	discovered=data.get("discovered",[])
+	catalogue(w)
+	cleared=data.get("cleared",[]).duplicate()
+	discovered=data.get("discovered",[]).duplicate()
+	last_day=w.defense.day
+	if data.has("active65"):
+		safe_until=data.get("safe65",{}).duplicate()
+		for p in data.active65: infect(w,p)
+		for p in data.get("alert65",[]):
+			if p in active: alerted.append(p)
+		return
+	if data.is_empty():
+		spread(w,true)
+		return
+	for p in cleared: safe_until[p]=last_day+3
 	var selected={}
 	for site in streets+w.city.buildings.keys():
 		var b=w.city.buildings[site]
 		if site in w.city.landmarks or b.kind not in [0,1,2] or b.height!=1 or b.district in selected: continue
 		if w.SITES.any(func(p):return site.distance_to(p)<36.): continue
 		selected[b.district]=true
-		if site not in cleared: w.tenure.build_nest(w,site,site+Vector2(0,b.z-1))
+		if site not in cleared: infect(w,site)
 
 func tick(w):
 	if w.driving or w.city.upstairs(w.player): return

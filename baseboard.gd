@@ -387,3 +387,46 @@ func draw(w):
 	chip(w,"sleep","นอนพัก %d/%d [R]"%[w.daily.sleeping(w),w.daily.beds(w)])
 	chip(w,"stock","เปิดคลังฐาน [Tab]")
 	chip(w,"close","ปิดผัง [E]")
+func ready_worker(w,g):
+	return g.order=="base" and w.supply.on_site(w,g) and g.hp>=84 and g.life.energy>=28 and g.life.food>=34 and not w.recovery_team.resting(g) and w.patrol.shift(w,g)==0 and not w.homestead.alarm
+
+func needs_doctor(w):
+	return w.level(0)>0 and (w.activities.active==6 or w.members().any(func(a):return a.hp>0 and a.order=="base" and w.supply.on_site(w,a) and (a.hp<84 or w.recovery_team.resting(a)) and w.recovery_team.can_admit(w,a)))
+
+func doctor(w):
+	if w.camp==w.HOME or w.homestead.alarm: return null
+	for g in w.members():
+		if g.bio.job==2 and g.life.job==0 and g.active and ready_worker(w,g) and g.p.distance_to(w.recovery_team.ward(w))<=3.5: return g
+	return null
+
+func can_repair(w,g):
+	return g.bio.job==1 and ready_worker(w,g) and w.level(4)>0 and not batches.has(4) and not w.driving and not w.patrol.car_away and w.car_pos.distance_to(w.camp)<=28. and w.fleet.hp<w.fleet.HP[w.fleet.kind] and w.stash.get("Parts",0)>2
+
+func repair_car(w,g):
+	if not can_repair(w,g) or not g.active or g.life.job!=4: return false
+	if w.supply.withdraw(w,"Parts",1)!=1: return false
+	w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+30+10*w.level(4))
+	w.bonds.news(w,g.title+" ซ่อมรถแล้ว • อะไหล่ −1")
+	return true
+
+func priority(w,g):
+	if not ready_worker(w,g): return -1
+	if g.bio.job==2 and needs_doctor(w):
+		if not w.members().any(func(a):return a!=g and a.life.job==0 and a.bio.job==2 and a.hp>=84 and not w.recovery_team.resting(a)): return 0
+	if can_repair(w,g) and w.available_job(4,g): return 4
+	var best=-1
+	for k in batches:
+		if k==2 or not w.available_job(k,g): continue
+		if w.skills.JOB_OUTPUT[g.bio.job]==k: return k
+		if best<0: best=k
+	return best
+
+func advice(w):
+	if w.camp==w.HOME: return ""
+	var team=w.members()
+	var want=[]
+	if w.stash.get("Medkit",0)+w.stash.get("Cure",0)<2: want.append("ยา")
+	if w.stash.get("Food",0)<team.size()+1: want.append("อาหาร")
+	if w.supply.stored(w)<12: want.append("กระสุน")
+	if want.is_empty(): return ""
+	return "คลังใกล้หมด • แนะนำให้ส่งทีมสำรวจหา"+" / ".join(want)
