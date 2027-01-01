@@ -227,6 +227,25 @@ func pickups(t):
 func can_redirect(t):
 	return t.has("lead") and t.back<0 and t.sos<=0
 
+func load_total(team):
+	var total=0
+	for member in team: total+=member.life.trip.load
+	return total
+
+func return_goal(team,t):
+	return ceili(team.size()*bag_limit(t.car)*t.get("return_pct",100)/100.)
+
+func cycle_return(w,t):
+	if not can_redirect(t): return
+	var team=crew(w,t.lead)
+	var loaded=load_total(team)
+	# Never trigger an irreversible recall while cycling past a lower target.
+	for i in 4:
+		t.return_pct=t.get("return_pct",100)%100+25
+		if return_goal(team,t)>loaded: break
+	note="กลับเมื่อเก็บได้ %d ช่อง หรือครบเวลา"%return_goal(team,t)
+	persist(w)
+
 func redirect(w,t,k):
 	if not can_redirect(t) or k not in range(3) or k==t.kind: return false
 	for g in crew(w,t.lead):
@@ -296,8 +315,10 @@ func tick(w,g,dt):
 		if t.time<=0 or t.load>=bag_limit(t.car): deliver(w,team)
 		return
 	var used=mins
+	var goal=return_goal(team,t)
 	while mins>0.00001:
 		if t.back>=0:
+			used-=maxf(0.,mins-t.back)
 			expedition_move(w,team,t,minf(mins,t.back))
 			t.back=maxf(0.,t.back-mins)
 			t.time=t.back
@@ -334,7 +355,7 @@ func tick(w,g,dt):
 		for member in team: collect(w,member,part)
 		t.time-=part
 		mins-=part
-		if t.time<=t.leg+.00001 or team.all(func(a):return a.life.trip.load>=bag_limit(t.car)): recall(w,t)
+		if t.time<=t.leg+.00001 or load_total(team)>=goal: recall(w,t)
 	for member in team:
 		member.life.trip.time=t.time
 		member.life.energy=maxf(0.,member.life.energy-used*.08)
@@ -429,8 +450,7 @@ func dashboard(w):
 		var g=list[i]
 		var t=g.life.trip
 		var team=crew(w,g.id)
-		var total=0
-		for member in team: total+=member.life.trip.load
+		var total=load_total(team)
 		var sos=t.get("sos",0.)
 		var r=team_row(w,i)
 		var y=r.position.y-w.hud.size.y*.5+31
@@ -438,7 +458,7 @@ func dashboard(w):
 		line(w,-527,y,g.title+" • %d คน"%team.size(),182,18,"ffffff")
 		line(w,-330,y,title(w,t.get("zone",-1)),165,18)
 		line(w,-155,y,"SOS • %d นาที"%ceili(sos) if sos>0 else status(t),165,19,"ffad85" if sos>0 else "97e3c8")
-		line(w,20,y,"%d/%d ช่อง"%[total,team.size()*bag_limit(t.car)],125,18)
+		line(w,20,y,"%d/%d ช่อง"%[total,team.size()*bag_limit(t.car)] if t.get("return_pct",100)==100 else "%d • เป้า %d"%[total,return_goal(team,t)],125,18)
 		line(w,150,y,"ถึงไม่เกิน "+arrival(w,t.time),350,17)
 		line(w,512,y,"›",24,24)
 	line(w,-534,308,"แตะแถวเพื่อดูของ ช่วยทีมที่ส่ง SOS หรือเรียกกลับ",1030,18)
@@ -447,6 +467,8 @@ func rect(w,i):
 	var p=w.hud.size*.5
 	match i:
 		-8,-9,-10: return Rect2(p+Vector2(46+(-8-i)*169,-5),Vector2(160,58))
+		-11: return Rect2(p+Vector2(45,75),Vector2(316,56))
+		-12: return Rect2(p+Vector2(370,75),Vector2(173,56))
 		-7: return Rect2(p+Vector2(45,-247),Vector2(498,49))
 		-1: return w.hub.tab(w,0) if not panel else Rect2(p+Vector2(-545,-247),Vector2(255,49))
 		-2: return Rect2(p+Vector2(45,147),Vector2(242,54))
@@ -535,11 +557,14 @@ func input(w,e,tap,key):
 			if rect(w,-8-k).has_point(e.position):
 				redirect(w,t,k)
 				return true
+		if can_redirect(t) and rect(w,-11).has_point(e.position):
+			cycle_return(w,t)
+			return true
 		if rect(w,-5).has_point(e.position):
 			recall(w,t)
 			note="วิทยุเรียกทีมกลับแล้ว"
 			persist(w)
-		elif rect(w,-6).has_point(e.position):
+		elif rect(w,-12 if can_redirect(t) else -6).has_point(e.position):
 			if t.get("sos",0.)>0:
 				if not assist(w,t): note="ต้องมีอีกทีมค้นในเขตเดียวกันและมีคนพก 3 นัด"
 			else:
@@ -597,8 +622,7 @@ func draw(w):
 		return
 	if t!=null:
 		var team_out=crew(w,viewing)
-		var total=0
-		for g in team_out: total+=g.life.trip.load
+		var total=load_total(team_out)
 		line(w,46,-165,"ทีม "+w.guards[viewing].title+" • "+title(w,t.get("zone",-1)),490,24,"ffcb81")
 		line(w,46,-132,status(t)+"   /   "+("รถ" if t.car else "เดินเท้า")+"   /   %d คน"%team_out.size())
 		var limit=team_out.size()*bag_limit(t.car)
@@ -619,7 +643,10 @@ func draw(w):
 		var action="จัดทีมอื่น"
 		if t.get("sos",0.)>0:
 			action="ช่วยโดย "+support.title+" • 3 นัด" if support!=null else "ไม่มีทีมพร้อมช่วยในเขตนี้"
-		w.chip(rect(w,-6),action)
+		if can_redirect(t):
+			w.chip(rect(w,-11),"กลับที่ %d%% • %d ช่อง"%[t.get("return_pct",100),return_goal(team_out,t)])
+			w.chip(rect(w,-12),action)
+		else: w.chip(rect(w,-6),action)
 		w.chip(rect(w,-5),"กำลังกลับฐาน" if t.get("back",-1.)>=0 else "วิทยุเรียกกลับ")
 		return
 	if chosen.is_empty(): line(w,46,-163,"แตะเขตบนแผนที่ • "+title(w,zone),498,21,"ffcb81")
