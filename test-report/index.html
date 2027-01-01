@@ -24,13 +24,23 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.63.0 · Android ARM64</h2>
-<p>ออกเดินหาฐานและค่ายด้วยตัวเอง ระวังรังเชื้อในบ้าน เริ่มเกมใหม่เพื่อสำรวจถนนสาขาและพบผู้รอดชีวิตใหม่ 3 คน</p>
-<a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.3 MB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.63.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
+<h2>Last Frontier 0.64.0 · Android ARM64</h2>
+<p>เริ่มเกมใหม่เพื่อสำรวจ 3 ชุมชนชายฝั่งและบ้านอีก 9 หลัง กล้องข้ามไหล่มองข้ามโต๊ะเตี้ยและลดระดับเมื่อผ่านประตูได้</p>
+<a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.4 MB</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.64.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
+<details class="card" id="coastalGuide">
+<summary style="cursor:pointer;font-weight:700">คู่มือสำรวจชายฝั่งและภาพจากเกม</summary>
+<p>เริ่มเกมในช่องใหม่ ขับรถไปตามถนนสาขาแล้วลงเดินเข้าอาคารหลัก ชื่อสถานที่จะปรากฏบนแผนที่และปักหมุดกลับมาได้ ของในตู้เติมใหม่ทุกวัน</p>
+<div class="grid">
+<div class="metric"><img src="port64.jpg" loading="lazy" alt="ป้ายตลาดปลากับกันสาดลายขาวเขียว" width="800" height="450" style="width:100%;height:auto;border-radius:8px"><strong>ตลาดปลาปลายแหลม</strong>ค้นตู้เย็นหลังแผงปลาเพื่อหาอาหาร</div>
+<div class="metric"><img src="hospital64.jpg" loading="lazy" alt="เตียงรักษากับตู้ยาสองฝั่ง" width="800" height="450" style="width:100%;height:auto;border-radius:8px"><strong>คลินิกอ่าวใต้</strong>หายาแก้เชื้อในตู้ข้างเตียงรักษา</div>
+<div class="metric"><img src="ranger.jpg" loading="lazy" alt="หอเฝ้าป่าใกล้สถานี" width="800" height="450" style="width:100%;height:auto;border-radius:8px"><strong>สถานีพิทักษ์ป่าตะวันตก</strong>มองหาหอเฝ้าป่าแล้วเข้าอาคารสถานีเพื่อค้นอะไหล่ในกล่องเครื่องมือและตรวจตู้ปืน</div>
+</div>
+<p class="muted">ภาพจากเกมบนคอมพิวเตอร์ เซฟเดิมยังใช้ผังเดิม ฐานและค่ายของฝ่ายอื่นต้องเดินสำรวจเองและปักหมุดไม่ได้</p>
+</details>
 <section class="card" id="yard">
 <h2>วางแผนพื้นที่ลานและเตียง</h2>
 <p class="muted">ในเกมเปิด ชุมชน → โรงรถและสิ่งก่อสร้าง → สร้างในลาน เลือกฐานและระดับห้องที่มีเพื่อลองจัดพื้นที่ก่อนสร้าง</p>
@@ -171,7 +181,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.63.0.apk';
+ const name='Last-Frontier-0.64.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -182,7 +192,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='8364d7c91d3d4c00790515a5f50defee817e83484ac2c108228fa1eaaa519286')throw Error();
+  if(hash!=='8ac2ed11b4a186c03640c66e50761a181a7132441fc23cefb1782a9ff4e0f965')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';
