@@ -24,13 +24,16 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.59.0 · Android ARM64</h2>
-<p>ศูนย์วิทยุรวมสถานะทุกทีม เรียง SOS ตามเวลาที่เหลือ และสั่งทีมในเขตเดียวกันให้ช่วยได้</p>
+<h2>Last Frontier 0.60.0 · Android ARM64</h2>
+<p>สั่งทีมเปลี่ยนไปหากระสุน ยา หรืออาหารระหว่างภารกิจได้ พร้อมเก็บของเดิมกลับฐาน</p>
 <a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.3 MB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.59.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.60.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
+<details class="card"><summary>วิธีเปลี่ยนของที่ทีมกำลังหา</summary>
+<p>เปิดชุมชน → ทีมสำรวจ / จัดเวร → ติดตามทุกทีม เลือกทีม แล้วแตะชนิดของที่ต้องการระหว่างเดินทางขาไปหรือค้นหา</p>
+<p>ของที่พบแล้วและเปอร์เซ็นต์ที่ค้นหาไปยังอยู่ครบ หากทีมส่ง SOS ให้ช่วยก่อน ทีมที่กลับฐานแล้วเปลี่ยนเป้าหมายไม่ได้</p></details>
 <details class="card"><summary>วิธีช่วยทีมที่ส่ง SOS</summary>
 <p>เปิดชุมชน → ทีมสำรวจ / จัดเวร → ติดตามทุกทีม แล้วเลือกแถวสีส้มที่มีเวลาน้อยที่สุด</p>
 <p>ถ้าอีกทีมกำลังค้นหาในเขตเดียวกันและมีสมาชิกพกกระสุนอย่างน้อย 3 นัด ให้แตะปุ่มช่วยเพื่อใช้กระสุน 3 นัด ทั้งสองทีมจะค้นหาต่อได้ทันที</p>
@@ -110,7 +113,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.59.0.apk';
+ const name='Last-Frontier-0.60.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -121,7 +124,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='f3326bcd5eb3a4f29535477c87d3d0327c209e306061738c092f76f1bf3aabf3')throw Error();
+  if(hash!=='c5bdb88c57f62d8392d233917d9fadb937cdeef2bcb8735aaf8bb31d19f20c89')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';
