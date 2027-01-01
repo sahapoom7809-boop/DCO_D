@@ -97,7 +97,7 @@ var ops
 var bonds
 var outbreak
 var daily=preload("res://daily.gd").new()
-var field=preload("res://fieldwork.gd").new()
+var field=preload("res://site_search72.gd").new()
 var patrol=preload("res://patrol.gd").new()
 
 func spawn(p,kind=-1,mutation=-1,raider=false):

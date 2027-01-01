@@ -36,6 +36,19 @@ func test():
 				break
 		if site!=null: break
 	assert(site!=null)
+	assert(field.click(w,field.button(w,-1).get_center()))
+	assert(field.picking)
+	field.page=int(field.list.find(site)/4)
+	assert(field.click(w,field.button(w,field.list.find(site)%4).get_center()))
+	assert(field.selected==site)
+	w.team_open=true
+	p.panel=true
+	w.hud.queue_redraw()
+	await process_frame
+	await process_frame
+	field.reset()
+	p.panel=false
+	w.team_open=false
 	for pt in w.cache_rooms[site]:
 		if pt in w.caches: w.caches[pt].items.clear()
 	w.caches[fridge].items={"Food":2}
@@ -47,6 +60,29 @@ func test():
 	g.ammo=0
 	var food=w.stash.get("Food",0)
 	print("Destination ",site," cabinet ",fridge)
+	w.car_pos=w.tenure.parking(w,w.camp)[0]
+	w.truck.position=w.pos(w.car_pos)
+	w.truck.rotation.y=0.
+	w.refresh_vehicle()
+	w.player=w.car_pos+Vector2(0,2.12)
+	assert(field.trunk(w)==-1)
+	field.open_trunk(w)
+	assert(w.ops.shown and w.ops.section==1 and is_instance_valid(field.hatch))
+	w.ops.shown=false
+	w.team_open=false
+	field.close_trunk(w,.6)
+	w.player=w.camp
+	w.ops.car[0]=49.
+	assert("50%" in p.launch(w,[0],2,true,0,false,-1,site))
+	w.ops.car[0]=100.
+	print(p.launch(w,[0],2,true,0,false,-1,site))
+	assert(p.car_away)
+	var cost=g.life.trip.fuel_cost
+	p.tick(w,g,g.life.trip.leg*.5)
+	p.recall(w,g.life.trip)
+	p.tick(w,g,200.)
+	assert(not p.car_away and is_equal_approx(w.ops.car[0],100.-cost*.5))
+	g.p=w.camp+Vector2.RIGHT
 	var result=p.launch(w,[0],2,false,0,false,-1,site)
 	print(result)
 	assert(g.life.has("trip"))

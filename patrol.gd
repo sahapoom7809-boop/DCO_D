@@ -387,7 +387,7 @@ func tick(w,g,dt):
 			used-=maxf(0.,mins-t.back)
 			expedition_move(w,team,t,minf(mins,t.back))
 			t.back=maxf(0.,t.back-mins)
-			t.time=t.back+(ceilf(t.walk/3.)+1. if t.has("site") else 0.)
+			t.time=t.back
 			break
 		if t.out>0:
 			var travel=minf(mins,t.out)
@@ -801,8 +801,8 @@ func display_trip(w,team,t,dt):
 			if gap<distance and not w.city.upstairs(pt):
 				stash=pt
 				distance=gap
-		var search=make_path(w,finish,stash)
-		if search.point_count<2: search=make_path(w,finish,finish+Vector2(6,5))
+		var search=w.field.access(w,w.caches[stash].room,stash,finish) if stash in w.caches else null
+		if search==null or search.point_count<2: search=make_path(w,finish,finish+Vector2(6,5))
 		var record={"stash":stash,"route":route,"search":search,"entry":{},"at":home}
 		for g in team:
 			record.entry[g.id]=make_path(w,g.p,home)
