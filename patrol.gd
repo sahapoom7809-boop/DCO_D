@@ -63,6 +63,8 @@ var chosen=[]
 var zone=-1
 var armed=false
 var planning=false
+var overview=false
+var from_list=false
 var viewing=-1
 var vehicle_slot=-1
 
@@ -337,13 +339,85 @@ func deliver(w,team):
 		car_away=false
 		w.truck.show()
 		w.refresh_vehicle()
-	if viewing==leader.id: viewing=-1
+	if viewing==leader.id:
+		viewing=-1
+		overview=from_list
+		from_list=false
 	w.bonds.news(w,"ทีม "+leader.title+" กลับจาก"+title(w,t.get("zone",-1))+" • "+manifest(items))
 	persist(w)
+
+func leaders(w):
+	var result=[]
+	for g in w.guards:
+		if g.life.has("trip") and g.life.trip.get("lead",g.id)==g.id: result.append(g)
+	result.sort_custom(func(a,b):
+		var ta=a.life.trip
+		var tb=b.life.trip
+		var aa=ta.get("sos",0.)
+		var bb=tb.get("sos",0.)
+		if (aa>0)!=(bb>0): return aa>0
+		return aa<bb if aa!=bb else ta.time<tb.time)
+	return result
+
+func emergency(w):
+	for g in w.guards:
+		if g.life.has("trip") and g.life.trip.get("sos",0.)>0: return true
+	return false
+
+func helper(w,t):
+	if t.get("sos",0.)<=0 or t.get("zone",-1)<0: return null
+	var best=null
+	for g in w.guards:
+		if not g.life.has("trip") or g.ammo<3 or g.hp<=0: continue
+		var id=g.life.trip.get("lead",g.id)
+		if id==t.lead: continue
+		var other=w.guards[id].life.trip
+		if other.get("zone",-1)!=t.zone or other.out>0 or other.back>=0 or other.sos>0 or other.risk: continue
+		if best==null or g.ammo>best.ammo: best=g
+	return best
+
+func assist(w,t):
+	var g=helper(w,t)
+	if g==null: return false
+	g.ammo-=3
+	t.sos=0.
+	t.risk=false
+	for member in crew(w,t.lead): member.task=status(t)
+	note=g.title+" ช่วยทีม "+w.guards[t.lead].title+" แล้ว • ใช้ 3 นัด"
+	w.bonds.news(w,note)
+	persist(w)
+	return true
+
+func team_row(w,i):
+	return Rect2(w.hud.size*.5+Vector2(-542,-186+52*i),Vector2(1084,48))
+
+func dashboard(w):
+	var list=leaders(w)
+	if list.is_empty():
+		line(w,-495,-80,"ยังไม่มีทีมออกสำรวจ • แตะจัดทีมเพื่อเริ่มส่งสมาชิก",970,23)
+		return
+	for i in list.size():
+		var g=list[i]
+		var t=g.life.trip
+		var team=crew(w,g.id)
+		var total=0
+		for member in team: total+=member.life.trip.load
+		var sos=t.get("sos",0.)
+		var r=team_row(w,i)
+		var y=r.position.y-w.hud.size.y*.5+31
+		w.hud.draw_rect(r,Color("5d3028" if sos>0 else "19353e"))
+		line(w,-527,y,g.title+" • %d คน"%team.size(),182,18,"ffffff")
+		line(w,-330,y,title(w,t.get("zone",-1)),165,18)
+		line(w,-155,y,"SOS • %d นาที"%ceili(sos) if sos>0 else status(t),165,19,"ffad85" if sos>0 else "97e3c8")
+		line(w,20,y,"%d/%d ช่อง"%[total,team.size()*bag_limit(t.car)],125,18)
+		line(w,150,y,"ถึงไม่เกิน "+arrival(w,t.time),350,17)
+		line(w,512,y,"›",24,24)
+	line(w,-534,308,"แตะแถวเพื่อดูของ ช่วยทีมที่ส่ง SOS หรือเรียกกลับ",1030,18)
 
 func rect(w,i):
 	var p=w.hud.size*.5
 	match i:
+		-7: return Rect2(p+Vector2(45,-247),Vector2(498,49))
 		-1: return w.hub.tab(w,0) if not panel else Rect2(p+Vector2(-545,-247),Vector2(255,49))
 		-2: return Rect2(p+Vector2(45,147),Vector2(242,54))
 		-3: return Rect2(p+Vector2(302,147),Vector2(242,54))
@@ -382,6 +456,8 @@ func input(w,e,tap,key):
 	if not panel and (w.skills.shown or w.bonds.shown or w.ops.shown or w.recovery_team.shown or w.supply.shown or w.crossings.shown): return false
 	if key==KEY_L or tap and rect(w,-1).has_point(e.position):
 		panel=not panel
+		overview=false
+		from_list=false
 		note=""
 		planning=false
 		viewing=-1
@@ -396,8 +472,26 @@ func input(w,e,tap,key):
 	if not tap: return true
 	note=""
 	w.hud.queue_redraw()
+	if rect(w,-7).has_point(e.position):
+		overview=not overview
+		from_list=false
+		planning=false
+		viewing=-1
+		return true
 	if rect(w,-4).has_point(e.position):
+		overview=false
+		from_list=false
+		viewing=-1
 		planning=not planning
+		return true
+	if overview:
+		var list=leaders(w)
+		for i in list.size():
+			if team_row(w,i).has_point(e.position):
+				viewing=list[i].id
+				overview=false
+				from_list=true
+				break
 		return true
 	var people=w.members()
 	for j in people.size():
@@ -411,7 +505,12 @@ func input(w,e,tap,key):
 			recall(w,t)
 			note="วิทยุเรียกทีมกลับแล้ว"
 			persist(w)
-		elif rect(w,-6).has_point(e.position): viewing=-1
+		elif rect(w,-6).has_point(e.position):
+			if t.get("sos",0.)>0:
+				if not assist(w,t): note="ต้องมีอีกทีมค้นในเขตเดียวกันและมีคนพก 3 นัด"
+			else:
+				viewing=-1
+				from_list=false
 		return true
 	if rect(w,-2).has_point(e.position): cycle(w)
 	if rect(w,-3).has_point(e.position): armed=not armed
@@ -434,6 +533,11 @@ func draw(w):
 	var h=w.hud
 	w.chip(rect(w,-1),"กลับหน้าชุมชน")
 	w.chip(rect(w,-4),"ไปจัดทีมสำรวจ" if planning else "จัดเวร / ตารางชีวิต")
+	w.chip(rect(w,-7),"จัดทีมสำรวจ" if overview else ("SOS • " if emergency(w) else "")+"ติดตามทุกทีม (%d)"%leaders(w).size())
+	if overview:
+		line(w,-542,-273,"ศูนย์วิทยุ  /  ทีมที่ออกสำรวจ",830,26,"ffce8f")
+		dashboard(w)
+		return
 	line(w,-542,-273,"ตารางชีวิต   /   แตะชื่อเพื่อเปลี่ยนเวร" if planning else "ทีมสำรวจ   /   เลือกสมาชิก  %d จาก 4 คน"%chosen.size(),870,26,"ffce8f")
 	var t=active(w)
 	for j in team.size():
@@ -453,16 +557,16 @@ func draw(w):
 	if team.is_empty(): line(w,-537,-103,"ชวนผู้รอดชีวิตเข้าทีมและพากลับฐานก่อน")
 	line(w,-538,302,note if note!="" else "แตะสมาชิกที่ออกไปแล้วเพื่อติดตามหรือเรียกกลับ",550,18,"ffcb81")
 	if planning:
-		line(w,50,-201,"ตารางเวรประจำฐาน",485,25,"ffcb81")
+		line(w,50,-166,"ตารางเวรประจำฐาน",485,25,"ffcb81")
 		var rows=["06.00–18.00   เวรกลางวัน","18.00–06.00   เวรกลางคืน","งาน   •   ผลิตของและทำงานที่มอบหมาย","ยาม   •   เฝ้าแนวรั้วหรือป้อมที่ว่าง","นอกเวร   •   พักเมื่อมีเตียงว่าง","07.00 / 12.00 / 18.00   กินเมื่อเริ่มหิว","เมื่อฐานถูกบุก ทุกเวรช่วยกันป้องกัน","อัตโนมัติ   •   เลือกตามงานและสภาพร่างกาย"]
-		for i in rows.size(): line(w,51,-142+i*56,rows[i])
+		for i in rows.size(): line(w,51,-119+i*54,rows[i])
 		return
 	if t!=null:
 		var team_out=crew(w,viewing)
 		var total=0
 		for g in team_out: total+=g.life.trip.load
-		line(w,46,-206,"ทีม "+w.guards[viewing].title+" • "+title(w,t.get("zone",-1)),490,24,"ffcb81")
-		line(w,46,-149,status(t)+"   /   "+("รถ" if t.car else "เดินเท้า")+"   /   %d คน"%team_out.size())
+		line(w,46,-165,"ทีม "+w.guards[viewing].title+" • "+title(w,t.get("zone",-1)),490,24,"ffcb81")
+		line(w,46,-132,status(t)+"   /   "+("รถ" if t.car else "เดินเท้า")+"   /   %d คน"%team_out.size())
 		var limit=team_out.size()*bag_limit(t.car)
 		line(w,46,-101,"%d/%d ช่อง • ถึงฐานไม่เกิน "%[total,limit]+arrival(w,t.time),498,19)
 		h.draw_rect(Rect2(p+Vector2(46,-83),Vector2(495,7)),Color("324c59"))
@@ -472,10 +576,14 @@ func draw(w):
 			line(w,46,-34,"ไปที่จุดสีส้มในแผนที่ภายใน %d นาที"%ceili(t.sos),490,22,"ff9975")
 			line(w,46,17,"หากไม่มีคนช่วย ทีมจะถอนตัวพร้อมของที่เก็บได้")
 		else: line(w,46,-23,"ติดตามตำแหน่งทีมได้จากจุดสีฟ้าในแผนที่")
-		w.chip(rect(w,-6),"จัดทีมอื่น")
+		var support=helper(w,t)
+		var action="จัดทีมอื่น"
+		if t.get("sos",0.)>0:
+			action="ช่วยโดย "+support.title+" • 3 นัด" if support!=null else "ไม่มีทีมพร้อมช่วยในเขตนี้"
+		w.chip(rect(w,-6),action)
 		w.chip(rect(w,-5),"กำลังกลับฐาน" if t.get("back",-1.)>=0 else "วิทยุเรียกกลับ")
 		return
-	line(w,46,-220,"แตะเขตบนแผนที่ • "+title(w,zone),498,21,"ffcb81")
+	if chosen.is_empty(): line(w,46,-163,"แตะเขตบนแผนที่ • "+title(w,zone),498,21,"ffcb81")
 	for i in 4: h.draw_line(rect(w,24).get_center(),rect(w,20+i).get_center(),Color("51776b"),3.)
 	for i in 5:
 		var z=i if i<4 else -1

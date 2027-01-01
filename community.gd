@@ -24,7 +24,11 @@ func back(w):
 	elif w.ops.shown: w.ops.shown=false
 	elif w.patrol.panel:
 		if w.patrol.planning: w.patrol.planning=false
-		elif w.patrol.viewing>=0: w.patrol.viewing=-1
+		elif w.patrol.overview: w.patrol.overview=false
+		elif w.patrol.viewing>=0:
+			w.patrol.viewing=-1
+			w.patrol.overview=w.patrol.from_list
+			w.patrol.from_list=false
 		else: w.patrol.panel=false
 	elif w.recovery_team.shown:
 		if w.recovery_team.trade.shown: w.recovery_team.trade.shown=false
