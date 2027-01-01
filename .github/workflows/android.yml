@@ -2,7 +2,7 @@ name: Android debug APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, release/coastal-search-072]
+    branches: [main, release/coastal-search-072, feature/realistic-characters]
     paths-ignore:
       - 'test-report/**'
       - '**/*.md'
@@ -99,7 +99,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Gameplay
-          path: build/Last-Frontier.jpg
+          path: |
+            build/Last-Frontier.jpg
+            build/krit-*.png
 
       - name: Rehearse 0.72.0 packaging on the release branch
         if: github.ref == 'refs/heads/release/coastal-search-072'
