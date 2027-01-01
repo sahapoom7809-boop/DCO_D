@@ -24,15 +24,21 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.75.0 · Android ARM64</h2>
-<p>เริ่มเกมช่องใหม่เพื่อพบรถกระจายตามไหล่ถนนทั่วเกาะ เซฟเดิมคงรถที่จอดไว้</p>
-<details><summary>ยานพาหนะ 0.75.0</summary><ul>
+<h2>Last Frontier 0.76.0 · Android ARM64</h2>
+<p>พายุช่วยกลบเสียง หมอกลดระยะมองเห็นของซอมบี้ ฝูงที่ได้ยินเสียงจะแสดงเส้นประไปยังต้นเสียงบนแผนที่</p>
+<details><summary>ฝูงซอมบี้และสภาพอากาศ 0.76.0</summary><ul>
+<li>ตั้งแต่คืนวันที่ 4 ระวังนักล่าราตรีพุ่งเข้าหา เมื่อถึงวันที่ 5 ตัวทุบเริ่มบุกประตูฐาน</li>
+<li>บ้านติดเชื้อแพร่ไปยังบ้านใกล้เคียงก่อน ทำลายรังเพื่อพักการติดเชื้อที่บ้านหลังนั้น 3 วัน</li>
+<li>ขับช้าลงเพื่อลดเสียงเครื่องยนต์ แถบขวาบนบอกสภาพอากาศและช่วงกลางคืน</li>
+<li>ยังมีรถกระจายตามไหล่ถนนในเกมใหม่ และนำเข้าเซฟเดิมได้จากเมนูนาฬิกา</li>
+</ul></details>
+<details><summary>ยานพาหนะ 0.76.0</summary><ul>
 <li>เพิ่มรถทหาร รถตำรวจ รถตู้ และรถบรรทุกเล็ก บรรทุกได้สูงสุด 48 ชิ้นตามรุ่น</li>
 <li>ตรวจเครื่องยนต์ ประตู ยาง กระจก และติดกันชนในแท็บรถยนต์</li>
 <li>ถ่ายน้ำมันเข้าถังพกพาได้ 25 หน่วย เดินไปคันอื่นแล้วแตะเติมจากถังพกพา</li>
 <li>จอดรอให้เพื่อนเดินถึงประตูแล้วขึ้นรถก่อนออกเดินทาง ใช้ท้ายรถเพื่อจัดของ</li>
 </ul></details>
-<details><summary>ท่าทางและอาวุธ 0.75.0</summary><ul>
+<details><summary>ท่าทางและอาวุธ 0.76.0</summary><ul>
 <li>ระหว่างปีน แตะหยุดปีนได้ บันไดอาคารมีปุ่มบอกชั้นปลายทาง</li>
 <li>กระโดด (O) และหลบ (Alt) ใช้แรง 14 หน่วย บนจุดยิงปุ่มกระโดดจะใช้ข้ามรั้วออกไปด้านนอก</li>
 <li>ย่อตัวแล้วใช้มีดโจมตีซอมบี้ทั่วไปจากด้านหลังในระยะประชิด</li>
@@ -53,7 +59,7 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <li>เดินไปด้านหลังรถเพื่อเปิดท้ายรถ ดูน้ำหนักที่หน้าเป้ เกิน 12 กก. จะวิ่งช้าลงและใช้แรงเพิ่ม</li>
 </ul></details>
 <a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.5 MiB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.75.0-source.zip">ซอร์สโค้ด ZIP</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.76.0-source.zip">ซอร์สโค้ด ZIP</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
@@ -207,7 +213,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.75.0.apk';
+ const name='Last-Frontier-0.76.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -218,7 +224,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='84defeaa79867e7f8018463c64c27bec363bb49830bd43f6456e67efc83b0930')throw Error();
+  if(hash!=='38a325495ce7b0cfd410a33644251f8f967c20c5e56bf15f4bc9761401740af6')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';
