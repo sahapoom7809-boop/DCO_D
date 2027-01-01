@@ -24,13 +24,58 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.57.0 · Android ARM64</h2>
-<p>ฝึกทักษะจากการลงมือทำ เลือกสายเชี่ยวชาญเมื่อถึงระดับ 7</p>
-<a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.4 MB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.57.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
+<h2>Last Frontier 0.58.0 · Android ARM64</h2>
+<p>วางแผนเวลาเดินทางและจำนวนช่องก่อนส่งทีม ติดตามของที่เก็บได้และตรวจยอดเข้าคลังเมื่อกลับฐาน</p>
+<a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.3 MB</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.58.0-source.zip">ซอร์สโค้ด ZIP · 8.4 MB</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
+<section class="card" id="planner">
+<h2>วางแผนทีมสำรวจ</h2>
+<div class="grid">
+<label>ฐาน<select id="home"></select></label>
+<label>พื้นที่ค้นหา<select id="zone"><option>รอบฐาน</option><option>นอร์ธพอยต์</option><option>อีสต์เกต</option><option>เซาท์แบงก์</option><option>เวสต์เอนด์</option></select></label>
+<label>วิธีเดินทาง<select id="ride"><option>เดินเท้า</option><option>รถยนต์</option></select></label>
+<label>เป้าหมาย<select id="kind"><option>กระสุน</option><option>ยา</option><option>อาหาร</option></select></label>
+<label>จำนวนสมาชิก<select id="crew"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+<label>ระดับไหวพริบต่อคน<select id="rank"></select></label>
+</div>
+<p id="bonus" class="muted"></p>
+<div class="grid" id="est" aria-live="polite">
+<div class="metric"><small>เวลาไปกลับ</small><strong id="travel"></strong></div>
+<div class="metric"><small>เวลาเก็บของ</small><strong id="search"></strong></div>
+<div class="metric"><small>จำนวนช่องที่คาดว่าจะได้</small><strong id="bags"></strong></div>
+</div>
+<p><strong id="eta"></strong></p>
+<small>คำนวณจากแผนที่เกมใหม่ สมาชิกทุกคนมีไหวพริบระดับเดียวกัน ทีมจะกลับเมื่อเต็มหรือครบเวลา ตัวเลขอาจเปลี่ยนตามสายเชี่ยวชาญ เหตุฉุกเฉิน และการเรียกกลับ</small>
+</section>
+<style>
+select{font:inherit;display:block;width:100%;margin:5px 0 9px;background:#142033;color:inherit;border:1px solid #517095;border-radius:9px;padding:10px}
+#eta,#bonus{color:#9cf4c4}label{min-width:0}
+</style>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const sites=[['ซีดาร์',-108,-111,3,'อาหาร +2'],['เฮเวน',5,-148,5,'ชุดยา +2'],['ไอรอนฮิลล์',144,-66,7,'อะไหล่ +4'],['ปาล์มเบย์',116,115,8,'กระสุนไรเฟิล +12'],['เวสต์ฟิลด์',-68,146,4,'อาหาร +4'],['โคฟ',-150,43,6,'อะไหล่ +2 และน้ำ +2']];
+sites.forEach(([n,x,y,l])=>$('home').add(new Option(n+' · 4 ห้อง '+l+' ลาน',n)));
+for(let i=0;i<=7;i++)$('rank').add(new Option(String(i)));
+const fmt=n=>Math.floor(n/60)+' ชม. '+n%60+' นาที';
+function estimate(){
+ const [name,x,y,l,perk]=sites[$('home').selectedIndex],z=$('zone').selectedIndex-1,k=$('kind').selectedIndex;
+ const car=$('ride').selectedIndex,crew=Number($('crew').value),rank=Number($('rank').value);
+ const [dx,dy]=z<0?[x,y]:[[0,-196],[196,0],[0,196],[-196,0]][z];
+ const travel=2*Math.ceil(Math.hypot(x-dx,y-dy)*(car?.095:.21)),cap=car?10:5;
+ const step=(car?32:76)*(1-.04*rank)*(z<0?1:z%3===k?.73:.87);
+ const windowMins=(car?300:360)-travel,search=Math.min(windowMins,Math.ceil(step*cap)),slots=Math.min(cap,Math.floor(windowMins/step));
+ $('bonus').textContent=name+' • โบนัสต่อรอบ '+perk;
+ $('travel').textContent=fmt(travel);$('search').textContent=fmt(search);
+ $('bags').textContent=slots*crew+' / '+cap*crew+' ช่อง';
+ $('eta').textContent='คาดว่ากลับใน '+fmt(travel+search)+(slots===cap?' • กระเป๋าเต็ม':' • ครบเวลาสำรวจ')
+}
+document.querySelectorAll('#planner select').forEach(n=>n.onchange=estimate);estimate()
+})();
+</script>
 <div class="card">
 <h2>การทำงานล่าสุด</h2>
 <p><span id="status" class="pill">กำลังตรวจสอบ…</span></p>
@@ -61,7 +106,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.57.0.apk';
+ const name='Last-Frontier-0.58.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -72,7 +117,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='28a6ccf76f6952d71af5045c49e0c33590278098b620006f46de7543edaf4ec8')throw Error();
+  if(hash!=='1d2d9014222b609ffae0bfb72f195031e6fa980d2e588fe2553727c7864c72b8')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';
