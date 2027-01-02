@@ -27,7 +27,7 @@ func check():
 	w.give_order(g,"base")
 	var start=w.xp.duplicate()
 	var old_job=g.life.work
-	for i in 8: s.tick_base(w)
+	for i in 8: s.expertise(w,1,g)
 	for key in w.stock.ALL_MANUALS:
 		w.stock.counts[key]=1
 		w.stock.use(w,key)

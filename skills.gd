@@ -69,7 +69,7 @@ func points_of(w,g,i):
 	return w.xp[i] if g==null else g.life[FIELDS[i]]
 
 # XP keeps its old save format. Each rank costs more actual practice.
-const MILESTONES=["เปลี่ยนแม็กเร็วขึ้น 20%","รับน้ำหนักเพิ่ม 4 กก. ก่อนเริ่มล้า","กระโดดและหลบใช้แรง 10 หน่วย","ลดความเสียหายจากการกัดอีก 1","เพิ่มโบนัสอาชีพเป็นสองเท่า"]
+const MILESTONES=["เปลี่ยนแม็กเร็วขึ้น 20%","รับน้ำหนักเพิ่ม 4 กก. ก่อนเริ่มล้า","กระโดดและหลบใช้แรง 10 หน่วย","ลดความเสียหายจากการกัดอีก 1","ทำงานในสายอาชีพเร็วขึ้น 24%"]
 func unlocked(w,i,g=null):
 	if g!=null and (not g.has("life") or not g.life.has(FIELDS[i])): return false
 	return w.rank_of(points_of(w,g,i))>=4
@@ -206,82 +206,16 @@ func supplies(i,g=null):
 	var amount = effect(1,i,g)
 	return 0 if amount==0 else 1+int(amount>=5)+int(amount==8)
 
-func batch_bonus(w,k,g=null):
-	if k not in [2,3]: return 0
+func expertise(w,k,g=null):
 	var bio=w.people[0] if g==null else g.bio
-	var rank=w.rank_of(points_of(w,g,4))
-	var extra=0
-	if JOB_OUTPUT[bio.job]==k and rank>=3: extra=(3 if k==2 else 2)*(1+int(rank==7))
-	var id=paths_of(g)[4]
-	if k==3 and id>0:
-		var trade=TRADES[bio.job][id-1]
-		if trade[2]=="Rifle rounds" and w.level(trade[1])>0:
-			extra+=4*(1+int(strength(4,g)>=4)+int(strength(4,g)==8))
-	return extra
+	var choice=paths_of(g)[4]
+	var specialist=choice>0 and TRADES[bio.job][choice-1][1]==k
+	if JOB_OUTPUT[bio.job]!=k and not specialist: return 0.
+	return .10+.035*w.rank_of(points_of(w,g,4))+(.025*strength(4,g) if specialist else 0.)
 
-func output_bonus(w,g=null):
-	var bio = w.people[0] if g==null else g.bio
-	var id = paths_of(g)[4]
-	if id==0: return
-	var trade = TRADES[bio.job][id-1]
-	if w.level(trade[1])==0: return
-	var amount = 1+int(strength(4,g)>=4)+int(strength(4,g)==8)
-	match trade[2]:
-		"Food": w.supply.store(w,"Food",amount)
-		"Parts": w.supply.store(w,"Parts",amount)
-		"Medkit": w.supply.store(w,"Medkit",amount)
-		"Rifle rounds": pass
-		"Morale":
-			for person in w.members(): person.life.mood=minf(100.,person.life.mood+amount*4)
-		"Recovery":
-			w.energy = minf(max_energy(w),w.energy+15*amount)
-			for person in w.members():
-				person.life.energy = minf(max_energy(w,person),person.life.energy+15*amount)
-
-# A shift needs one present worker and a functioning facility. Count only
-# the best qualified member per profession to avoid unlimited stacking.
-const BENEFITS=["อาหาร +%d","อะไหล่ +%d","ผ้าพันแผล +%d","กระสุนไรเฟิล +%d","ลดเวลารอวิทยุ %d วิ.","ฟื้นแรงทีม +%d","อะไหล่ +%d","ลดเวลารอวิทยุ %d วิ.","น้ำสะอาด +%d","ขวัญทีม +%d"]
-const UNITS=[2,2,1,4,12,8,3,8,2,3]
-
-func contribution(b,rank):
-	return UNITS[b.job]*(1+int(rank>=4)+int(rank==7))
-
-func shift_bonus(w):
-	if w.camp==w.HOME: return
-	var best={}
-	var workers={}
-	for g in [null]+w.members():
-		if g==null:
-			if not w.homestead.inside(w,w.camp,w.city.surface(w.player)): continue
-		elif not w.supply.on_site(w,g) or w.recovery_team.resting(g) or g.life.job==6: continue
-		var b=w.people[0] if g==null else g.bio
-		if w.level(JOB_OUTPUT[b.job])==0: continue
-		var score=points_of(w,g,4)+ranks_of(g)[4]
-		if not best.has(b.job) or best[b.job]<score:
-			best[b.job]=score
-			workers[b.job]=g
-	for job in best:
-		var worker=workers[job]
-		var profile=w.people[0] if worker==null else worker.bio
-		var amount=contribution(profile,w.rank_of(points_of(w,worker,4)))
-		output_bonus(w,worker)
-		match job:
-			0: w.supply.store(w,"Food",amount)
-			1,6: w.supply.store(w,"Parts",amount)
-			2: w.supply.store(w,"Bandage",amount)
-			3: w.supply.store(w,"Rifle rounds",amount)
-			4,7: w.radio_delay=maxf(0.,w.radio_delay-amount)
-			8: w.supply.store(w,"Water",amount)
-			5,9:
-				if job==5 and w.homestead.inside(w,w.camp,w.city.surface(w.player)):
-					w.energy=minf(max_energy(w),w.energy+amount)
-				for member in w.members():
-					if not w.supply.on_site(w,member): continue
-					if job==5: member.life.energy=minf(max_energy(w,member),member.life.energy+amount)
-					else: member.life.mood=minf(100.,member.life.mood+amount)
-
-func tick_base(w):
-	shift_bonus(w)
+func service(w,g=null):
+	var bio=w.people[0] if g==null else g.bio
+	return roundi((30+10*w.level(4))*(1.+(expertise(w,4,g) if bio.job==1 else 0.)))
 
 func toggle_rect(w):
 	if not shown: return w.hub.tab(w,4)
@@ -348,9 +282,7 @@ func bonus(i,n,own):
 func describe(bio,i,id,tier):
 	if i==4:
 		var t = TRADES[bio.job][id]
-		var qty = 1+int(tier>=4)+int(tier==8)
-		var product = {"Morale":"ขวัญทีม +%d"%(qty*4),"Food":"อาหาร +%d"%qty,"Medkit":"ยา +%d"%qty,"Rifle rounds":"กระสุนยาว +%d"%(qty*4),"Parts":"อะไหล่ +%d"%qty,"Recovery":"กำลังทีม +%d"%(15*qty)}
-		return FACILITIES[t[1]]+" • "+product[t[2]]
+		return FACILITIES[t[1]]+" • เร่งงานอีก %d%%"%roundi(2.5*tier)
 	var amount = 1+int(tier>=5)+int(tier==8)
 	var details = [
 		["ระยะยิง +%.1f ม."%(tier*.75),"ลดช่วงยิง %d%%"%(tier*4),"ชะงัก +%.2f วิ."%(tier*.06),"พลังยิง +%d"%(1+int(tier==8))],
@@ -394,10 +326,10 @@ func draw(w):
 		var lines=[
 			profession(bio)+"  •  ระดับ %d / 7"%rank,
 			"อาชีพติดตัวมาตั้งแต่ก่อนเกิดเหตุ เปลี่ยนอาชีพไม่ได้",
-			"ผลต่อรอบเมื่อประจำฐาน  •  "+BENEFITS[bio.job]%contribution(bio,rank),
+			"ความเร็วงาน "+FACILITIES[station]+" +%d%%"%roundi(100*expertise(w,station,g)),
 			"ต้องมี"+FACILITIES[station]+("  •  สร้างแล้ว" if w.level(station)>0 else "  •  ยังไม่ได้สร้าง"),
-			"ใช้คนที่เก่งที่สุดในอาชีพเดียวกันหนึ่งคนต่อรอบ",
-			"โบนัสเพิ่มที่ระดับ 4 และ 7   •   คู่มือช่วยให้ฝึกเร็วขึ้น 25%",
+			["ดูแลแปลงได้เร็วขึ้น","ซ่อมรถได้มากขึ้นต่ออะไหล่หนึ่งชิ้น","ประจำห้องพยาบาลเพื่อเร่งการฟื้นตัว","ใช้เวลาผลิตกระสุนน้อยลง","ลดเวลารอสัญญาณและความเสี่ยงโจรดักฟัง","ทำงานที่แปลงแล้วช่วยฟื้นแรงทีม","เร่งก่อสร้างเมื่อร่วมลงมือ","สแกนเร็วและลดโอกาสถูกดักฟัง","ประจำลานช่างช่วยให้ไฟกลับมาเร็ว","ดูแลงานแปลงแล้วช่วยฟื้นขวัญทีม"][bio.job],
+			"ทำงานเร็วขึ้นทุกระดับ   •   คู่มือช่วยให้ฝึกเร็วขึ้น 25%",
 			"สายเชี่ยวชาญเกิดเองจากงานและความถนัดเมื่อครบ 7 ระดับ",
 			"แนวโน้มตอนนี้  •  "+title_of(bio,4,paths_of(g)[4] if paths_of(g)[4] else automatic_path(bio,4)+1)]
 		for j in lines.size():

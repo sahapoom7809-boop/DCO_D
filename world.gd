@@ -1191,7 +1191,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.79.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.80.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -2484,7 +2484,7 @@ func defend(dt):
 			if make_way(g,dt) or pause_yield(g,dt): continue
 			if recovery_team.care(self,g,dt): continue
 		if construction.watch(self,g,dt): continue
-		if g.joined and g.ammo==0 and supply.automatic and supply.on_site(self,g):
+		if g.joined and not patrol.can_shoot(g) and not patrol.melee(g) and supply.automatic and supply.on_site(self,g):
 			if supply.issue(self,g)>0: g.fire=maxf(g.fire,.85)
 		if not g.body.has_node("Sidearm77"):
 			var blade=Node3D.new()
@@ -2496,17 +2496,17 @@ func defend(dt):
 			loadout.mount(self,blade,key)
 			blade.set_meta("belt",blade.transform)
 		var tool=g.body.get_node("Sidearm77")
-		tool.visible=g.ammo<=0 and not g.active
+		tool.visible=not patrol.can_shoot(g) and not g.active
 		tool.transform=tool.get_meta("belt")
 		var foe = null
 		var reach = 9.6 if g.bio.perk==4 else 6.8
-		if mobilized and g.ammo>0: reach = 14.+.4*rank_of(g.life.shots)
+		if mobilized and patrol.can_shoot(g): reach = 14.+.4*rank_of(g.life.shots)
 		if mobilized and 2 in daily.addons(self): reach+=4.
 		if patrol.following(g) and patrol.stance==0: reach=14.
 		reach+=.75*skills.effect(0,0,g)
 		foe=instincts.target(self,g,mobilized,reach)
-		if patrol.move_first(self,g,dt,foe): continue
-		if patrol.following(g) and patrol.stance==1 and foe!=null and foe.p.distance_to(player)>6. and foe.p.distance_to(g.p)>3.: foe=null
+		if not mobilized and patrol.move_first(self,g,dt,foe): continue
+		if not mobilized and patrol.following(g) and patrol.stance==1 and foe!=null and foe.p.distance_to(player)>6. and foe.p.distance_to(g.p)>3.: foe=null
 		if foe!=null: reach=g.p.distance_to(foe.p)
 		if foe==null and not mobilized and (make_way(g,dt) or pause_yield(g,dt)): continue
 		if foe==null and mobilized and homestead.respond(self,g,dt): continue
@@ -2518,10 +2518,10 @@ func defend(dt):
 			continue
 		if not g.active: stride(g.body,0,0)
 		if not g.active or g.life.job==8:
-			var draw_gun = g.ammo>0 and (foe!=null or g.beam>-.46 and g.fire>0 and g.aim!=g.home)
+			var draw_gun = patrol.can_shoot(g) and (foe!=null or g.beam>-.46 and g.fire>0 and g.aim!=g.home)
 			combat_pose(g.body,draw_gun,dt)
-			if g.ammo==0 and g.body.has_node("Slung"): g.body.get_node("Slung").hide()
-		if foe!=null and g.ammo==0 and reach<1.13:
+			if not patrol.can_shoot(g) and g.body.has_node("Slung"): g.body.get_node("Slung").hide()
+		if foe!=null and not patrol.can_shoot(g) and reach<1.13:
 			g.task = "สู้ประชิด • "+["ค้อน","มีดพร้า","มีด"][g.id%3]
 			g.body.rotation.y = atan2(g.p.x-foe.p.x,g.p.y-foe.p.y)
 			if g.fire<=0:
@@ -2545,7 +2545,7 @@ func defend(dt):
 			tool.position=wrist
 			tool.rotation=Vector3(1.1-1.36*swing,0,0)
 			continue
-		if foe!=null and g.ammo==0:
+		if foe!=null and not patrol.can_shoot(g):
 			g.task = "สู้ประชิด • "+["ค้อน","มีดพร้า","มีด"][g.id%3]
 			if not mobilized and not patrol.following(g) and reach>2.3 and instincts.seek_bullets(self,g,dt): continue
 			if not mobilized and not patrol.following(g) and (g.hp<35 or (reach<3. and instincts.outnumbered(self,g))):
@@ -2555,7 +2555,7 @@ func defend(dt):
 		if foe!=null and (reach<instincts.resolve(g.bio) or (g.hp<40 and reach<5.) or (reach<3.6 and instincts.outnumbered(self,g))):
 			instincts.retreat(self,g,foe.p,dt)
 			if not daily.shot(self,g.p,foe.p): continue
-		if foe!=null and g.ammo>0:
+		if foe!=null and patrol.can_shoot(g):
 			g.task = "DEFEND" if reach>2.15 and g.hp>=40 else "RETREAT"
 			var aim = g.p.direction_to(foe.p)
 			g.body.rotation.y = atan2(-aim.x,-aim.y)
@@ -3534,6 +3534,10 @@ func build_fort(i):
 		f.r=13
 		r=13
 		f.slots=6
+	if i==5:
+		f.size="ใหญ่"
+		f.slots=6
+		f.cost=4
 	forts[site] = f
 	var paint = ["694a32","828775","695a4c","4a594b","836345","475d65"][i]
 	# Each perimeter starts at the right gatepost and ends at the left.
@@ -3748,12 +3752,23 @@ var radio_delay = 0.
 var radio_message = ""
 
 func scan_radius():
-	return [0.,110.,220.,580.][level(5)]
+	return [0.,260.,480.,800.][level(5)]
+
+func invite_contact():
+	var visitor=radio_contact()
+	if visitor==null or camp==HOME or level(5)==0: return "ค้นหาสัญญาณก่อน"
+	if visitor.get("invited",false): return "ส่งพิกัดแล้ว"
+	visitor.invited=true
+	visitor.repath=0.
+	var risk=.28-.04*level(5)-.18*skills.expertise(self,5)
+	if randf()<risk and townsfolk.intercept(self):
+		return "มีโจรดักฟังสัญญาณ • ระวังทางเข้าฐาน"
+	return visitor.title+" กำลังเดินทางมาที่ประตูฐาน"
 
 func scan_radio():
 	if camp==HOME or level(5)==0 or radio_delay>0: return
 	var list = guards.filter(func(g):return not g.joined and not rescue.special(g) and g.order!="retired" and g.hp>0 and city.surface(g.p).distance_to(camp)<=scan_radius())
-	list.sort_custom(func(a,b):return a.p.distance_squared_to(camp)<b.p.distance_squared_to(camp))
+	list.sort_custom(func(a,b):return city.surface(a.p).distance_squared_to(camp)>city.surface(b.p).distance_squared_to(camp))
 	if list.is_empty():
 		radio_message = "ไม่มีคนตอบในระยะ %d ม."%int(scan_radius())
 		hud.queue_redraw()
@@ -3765,7 +3780,7 @@ func scan_radio():
 	radio_message = "รับสัญญาณ • "+g.title+"  %d ม."%roundi(city.surface(g.p).distance_to(camp))
 	notice = radio_message+" • ดูแผนที่ [M]"
 	notice_time = 5.
-	radio_delay = [0.,40.,25.,12.][level(5)]
+	radio_delay = [0.,40.,25.,12.][level(5)]/(1.+skills.expertise(self,5))
 	city.target = null
 	managing = false
 	if auto_save: checkpoint()
@@ -3791,7 +3806,6 @@ func production(dt):
 	daily.harvest(self)
 	if 0 in daily.addons(self): supply.store(self,"Food",2)
 	if 1 in daily.addons(self): supply.store(self,"Cure",1)
-	skills.tick_base(self)
 	supply.store(self,"Food",output(1))
 	supply.store(self,"Parts",output(4))
 	supply.store(self,"Medkit",output(0))
@@ -4425,6 +4439,12 @@ func go_to(g,goal,dt,speed,stop):
 	return false
 
 func orders(g,dt):
+	if g.get("invited",false):
+		if g.joined or camp==HOME: g.erase("invited")
+		else:
+			var dest=gate(camp)+Vector2(0,2)
+			g.task="มาถึงแล้ว • คุยได้" if go_to(g,dest,dt,3.6,1.5) else "มาตามสัญญาณวิทยุ"
+			return
 	if g.order in ["shelter","post"]:
 		g.task = "รอความช่วยเหลือ" if g.order=="shelter" else "ดูแลเสบียง"
 		if g.p.distance_to(player)<2.5:
@@ -4516,6 +4536,7 @@ func open_spot(origin,look):
 	return best
 
 func end_shift(g):
+	g.erase("upstairs_rest")
 	if g.active and g.life.job in [0,6]:
 		g.body.position=pos(g.p)
 		g.body.get_node("Contact").show()
@@ -4690,7 +4711,7 @@ func routine(g,dt):
 		prepare_pose(g)
 	var k = s.job
 	g.task = "เฝ้าป้อมยาม" if g.get("tower",false) else DUTY[k]
-	if k==0 and g.bio.job==2 and g.hp>=84: g.task = "ดูแลผู้ป่วย" if command.needs_doctor(self) else "เตรียมยา"
+	if k==0 and g.bio.job==2 and g.hp>=84: g.task = "ดูแลผู้ป่วย" if command.needs_doctor(self) else "ตรวจอุปกรณ์"
 	if k==4 and command.can_repair(self,g): g.task="ซ่อมรถประจำฐาน"
 	s.food = maxf(0,s.food-dt*.06)
 	var resting = k in [0,6,7]
@@ -4703,18 +4724,25 @@ func routine(g,dt):
 	
 	if g.bio.perk==7 and k==6: s.energy = minf(skills.max_energy(self,g),s.energy+dt*3.5)
 	if k==7: s.food = minf(100,s.food+dt*11.0)
-	s.time += dt*(1.0 if resting or g.get("tower",false) else (.78+s.mood*.003+rank_of(s.work)*.065)*(1.35 if g.bio.perk==5 else 1.0))
+	s.time += dt*(1.0 if resting or g.get("tower",false) else (.78+s.mood*.003+rank_of(s.work)*.065+skills.expertise(self,k,g))*(1.35 if g.bio.perk==5 else 1.15 if g.bio.perk==6 else 1.0))
 	animate_duty(g)
 	if s.time>=shift_length(g):
 		if g.get("tower",false): construction.last_watch = g.id
 		if k in [1,3,4,5]:
 			if k!=3: skills.work(self,k,2,g)
-			var amount = 1+int(rank_of(s.work)>=3)+int(g.bio.perk==6)
+			var amount = 1
 			if k==4 and command.repair_car(self,g):
 				end_shift(g)
 				return true
 			match k:
-				1: supply.store(self,"Food",amount)
+				1:
+					supply.store(self,"Food",amount)
+					if g.bio.job in [5,9]:
+						for peer in members():
+							if not supply.on_site(self,peer): continue
+							var boost=20.*skills.expertise(self,1,g)
+							if g.bio.job==5: peer.life.energy=minf(skills.max_energy(self,peer),peer.life.energy+boost)
+							else: peer.life.mood=minf(100.,peer.life.mood+boost)
 				2,3: pass
 				4: supply.store(self,"Parts",amount)
 				5: radio_delay = maxf(0.,radio_delay-amount*6.)
@@ -4723,7 +4751,7 @@ func routine(g,dt):
 				notice_time = 1.8
 		elif k==0 and g.bio.job==2 and g.hp>=84 and not recovery_team.resting(g):
 			skills.work(self,k,2,g)
-			supply.store(self,"Medkit",1)
+			s.mood=minf(100.,s.mood+2.)
 		if k==s.preference and k in [6,7,8] and not (k==8 and construction.towers.has(camp)): s.preference = -1
 		end_shift(g)
 	return true

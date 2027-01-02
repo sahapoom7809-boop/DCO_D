@@ -30,27 +30,15 @@ func test():
 	w.xp[0]=32.
 	assert(is_equal_approx(w.reload_seconds(),delay*.8))
 	var b=w.people[0]
-	var items=["Food","Parts","Bandage","Rifle rounds","","","Parts","","Water",""]
 	for job in 10:
 		g.bio.job=job
 		b.job=job
 		w.xp[4]=32.
 		g.life.work=0.
-		w.energy=20.
-		w.radio_delay=100.
-		g.life.mood=20.
-		var key=items[job]
-		var before=w.stash.get(key,0)
-		w.forts[w.camp].levels[s.JOB_OUTPUT[job]]=1
-		s.shift_bonus(w)
-		var expected=s.UNITS[job]*2
-		match job:
-			4,7: assert(w.radio_delay==100.-expected)
-			5: assert(w.energy==20.+expected)
-			9: assert(g.life.mood==20.+expected)
-			_: assert(w.stash.get(key,0)==before+expected)
-		print(s.JOBS[job]," ",expected)
-	print("PASS ten careers, non-stacking, rank perks and consistent traits")
+		var k=s.JOB_OUTPUT[job]
+		assert(s.expertise(w,k)>s.expertise(w,k,g) and s.expertise(w,k,g)>0.)
+		assert(s.expertise(w,(k+1)%6,g)==0.)
+	print("PASS ten careers, worker-specific speed and consistent traits")
 	w.xp[4]=0.
 	for i in 700: s.work(w,1,2)
 	assert(s.branches[4] in [1,2] and w.xp[4]==56 and s.mastery[4]>0.)

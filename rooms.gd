@@ -15,7 +15,7 @@ func style(i):
 
 func extents(i):
 	i=style(i)
-	return [5,7,7,6,5,7][i]
+	return [6,8,8,7,6,8][i]
 
 func anchor(w,site,k):
 	return position(w,site,w.forts[site].layout.find(k))
@@ -298,17 +298,20 @@ func fit(w,site,k,t,n):
 			if n==1: ward(w,t,n)
 			else: bunk(w,t,n,.5,true)
 		2:
-			var frame=Node3D.new()
-			t.add_child(frame)
-			frame.rotation.y=PI*.5
-			frame.position.x=[0.,-.96,.96][n-1]
-			for level in [1,2]: bunk(w,frame,level,0.,false)
-			for a in [-1,1]:
-				for b in [-1,1]:
-					w.block(frame,Vector3(.89*a,1.,.37*b),Vector3(.069,1.92,.069),IRON)
-				w.block(frame,Vector3(0,1.87,.37*a),Vector3(1.74,.08,.05),IRON)
-			for rung in 4:
-				w.block(frame,Vector3(.91,.32+rung*.32,0),Vector3(.06,.06,.71),IRON)
+			for x in ([0.] if n==3 else [-.96,.96]):
+				var frame=Node3D.new()
+				t.add_child(frame)
+				frame.rotation.y=PI*.5
+				frame.position.x=x
+				if n!=2: bunk(w,frame,1,0.,false)
+				if n==1: continue
+				bunk(w,frame,2,0.,false)
+				for a in [-1,1]:
+					for b in [-1,1]:
+						w.block(frame,Vector3(.89*a,1.,.37*b),Vector3(.069,1.92,.069),IRON)
+					w.block(frame,Vector3(0,1.87,.37*a),Vector3(1.74,.08,.05),IRON)
+				for rung in 4:
+					w.block(frame,Vector3(.91,.32+rung*.32,0),Vector3(.06,.06,.71),IRON)
 		3: locker(w,t,n)
 		5: communications(w,t,n)
 		_: yard(w,t,k,n,false)
@@ -433,9 +436,9 @@ func lie_down(w,g,medical):
 	if not medical and w.camp in w.loft.rooms:
 		var hero_up=w.activities.active==7 and w.loft.at_bed(w,w.player)
 		var lower=w.daily.beds(w)-2-int(w.activities.active==7 and not hero_up and b!=w.hero)
-		if b==w.hero and hero_up or number>=lower:
+		if b==w.hero and hero_up or number>=lower or g.get("upstairs_rest",false):
 			upstairs=true
-			var slot=0 if b==w.hero and hero_up else 1 if hero_up else number-lower
+			var slot=0 if b==w.hero and hero_up else 1 if hero_up else maxi(0,number-lower)
 			center=w.pos(w.loft.rooms[w.camp]+Vector2(2,-1),.78+1.12*slot)
 			yaw=0.
 	if not upstairs and w.camp!=w.HOME and k in w.forts[w.camp].models:
@@ -454,7 +457,7 @@ func lie_down(w,g,medical):
 		elif medical:
 			center=model.position+Vector3(.5,.865 if number==0 else .73+.69*number,-.05)
 		else:
-			center=model.position+Vector3([0.,-.96,.96][number/2]*model.scale.x,.735+1.12*(number%2),0)
+			center=model.position+Vector3([-.96,.96,-.96,.96,0.,0.][number]*model.scale.x,.735+1.12*int(number in [2,3,5]),0)
 			yaw=0.
 	b.rotation=Vector3(PI*.5,yaw,0)
 	b.position=center-b.basis*Vector3(0,.9,0)

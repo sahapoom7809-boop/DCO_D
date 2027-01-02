@@ -67,6 +67,8 @@ func handle(w,e):
 func start(w,k):
 	stop(w)
 	if k in [3,7] and not w.rooms.at_station(w,w.player,2 if k==7 else 3): return
+	if k==6 and not w.recovery_team.treatment(w) or k==7 and not w.daily.can_sleep(w): return
+	if k in [6,7] and w.recovery_team.handover(w,k): return
 	active=k
 	started=w.construction.job.kind if k==BUILD else k
 	if k==7:

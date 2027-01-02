@@ -220,11 +220,11 @@ func tick(w,dt):
 	var safe = w.homestead.approach_clear(w,job.site) if job.kind==GATE else not w.danger(w.player)
 	if w.activities.active== -1 and safe and not w.homestead.alarm and w.activities.near(w,job.at):
 		count = 1
-		rate = 1.+w.rank_of(w.xp[4])*.09+(.32 if w.people[0].job==1 else 0.)
+		rate = 1.+w.rank_of(w.xp[4])*.09+w.skills.expertise(w,4)
 	for g in w.guards:
 		if g.life.job!=9 or not g.active or g.hp<=0 or w.homestead.alarm: continue
 		count += 1
-		rate += .67+.1*w.rank_of(g.life.work)+(.45 if g.bio.job==1 else 0.)+(.21 if g.bio.perk==5 else 0.)
+		rate += .67+.1*w.rank_of(g.life.work)+w.skills.expertise(w,4,g)+(.21 if g.bio.perk==5 else 0.)
 	# Extra hands save time, with diminishing returns on a crowded site.
 	if rate>1.:
 		var extra = job.total/60.-1.

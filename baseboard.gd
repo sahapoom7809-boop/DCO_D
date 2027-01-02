@@ -42,8 +42,9 @@ func worker(w,k):
 func speed(w,k):
 	var g=worker(w,k)
 	var manual=1. if w.activities.active==k and (k!=3 or w.rooms.at_station(w,w.player,3)) else 0.
+	manual*=1.+w.skills.expertise(w,k)
 	if g==null: return manual
-	return manual+1.25+.05*w.rank_of(g.life.work)+(.25 if w.skills.JOB_OUTPUT[g.bio.job]==k else 0.)
+	return manual+1.25+.05*w.rank_of(g.life.work)+w.skills.expertise(w,k,g)
 
 func refund(w):
 	for k in batches:
@@ -56,9 +57,6 @@ func yield_count(w,k):
 	if k not in [2,3]: return value
 	if k==3 and w.ops.plan.lead==0: value+=6
 	value+=(w.level(k)-1)*2
-	if w.activities.active==k: value+=w.skills.batch_bonus(w,k)
-	var member=worker(w,k)
-	if member!=null: value+=w.skills.batch_bonus(w,k,member)
 	return value
 
 func tick(w,dt):
@@ -159,6 +157,7 @@ func button(w,id):
 		"sleep": return Rect2(p+Vector2(-280,256),Vector2(263,58))
 		"stock": return Rect2(p+Vector2(-4,256),Vector2(274,58))
 		"close": return Rect2(p+Vector2(283,256),Vector2(284,58))
+		"invite": return Rect2(p+Vector2(33,-63),Vector2(510,34))
 		"intel": return Rect2(p+Vector2(33,-26),Vector2(247,48))
 		"checkin": return Rect2(p+Vector2(288,-26),Vector2(255,48))
 		"start": return Rect2(p+Vector2(33,30),Vector2(510,52))
@@ -236,7 +235,8 @@ func handle(w,e):
 				note=w.notice
 		elif w.level(selected)>0:
 			var crew=staff(w)
-			if selected==5 and button(w,"intel").has_point(pt):
+			if selected==5 and button(w,"invite").has_point(pt): note=w.invite_contact()
+			elif selected==5 and button(w,"intel").has_point(pt):
 				var threats=w.outbreak.roaming.groups
 				var closest=INF
 				for group in threats: closest=minf(closest,w.camp.distance_to(group.p))
@@ -343,9 +343,11 @@ func details(w):
 	if k==3: output="ปืนพก +%d • ลูกซอง +%d"%[8+4*n,2+n]
 	title(w,33,-88,output+"    /    "+now,18,MINT)
 	if k==2:
-		title(w,33,-36,"เตียงสองชั้น +2 ต่อระดับ • เพิ่มเต็นท์ได้ในลาน",18)
+		title(w,33,-36,"เตียงเดี่ยว 2 → สองชั้น 4 → 6 • เพิ่มเต็นท์แยกในลาน",18)
 		chip(w,"start","นอนพัก [F]",w.daily.can_sleep(w))
 	elif k==5:
+		var contact=w.radio_contact()
+		chip(w,"invite","เรียก "+contact.title+" มาที่ฐาน • เสี่ยงโจรดักฟัง" if contact!=null else "ค้นหาก่อนเรียกคนมาที่ฐาน",contact!=null)
 		chip(w,"intel","ตรวจภัยรอบฐาน")
 		chip(w,"checkin","ติดต่อทีมสำรวจ")
 		chip(w,"start","ค้นหาผู้รอดชีวิต [F]" if w.radio_delay<=0 else "รออีก %d วินาที"%ceili(w.radio_delay),w.radio_delay<=0)
@@ -421,7 +423,7 @@ func repair_car(w,g):
 	if not can_repair(w,g) or not g.active or g.life.job!=4: return false
 	if w.supply.withdraw(w,"Parts",1)!=1: return false
 	w.fleet.motor.service(w.ops.car)
-	w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+30+10*w.level(4))
+	w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+w.skills.service(w,g))
 	w.bonds.news(w,g.title+" ซ่อมรถแล้ว • อะไหล่ −1")
 	return true
 

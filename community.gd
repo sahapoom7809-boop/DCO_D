@@ -86,6 +86,11 @@ func handle(w,tap,pt,key):
 				selected=-1
 			else:
 				var g=people[selected]
+				if g.order=="follow" and weapon_rect(w).has_point(pt):
+					g.bio.weapon80=2 if g.bio.get("weapon80",1)==1 else 1
+					if w.auto_save: w.checkpoint()
+					w.hud.queue_redraw()
+					return true
 				for j in 3:
 					if quick(w,j).has_point(pt) and ready_for(w,g,j):
 						if g.order!=ORDERS[j]: w.give_order(g,ORDERS[j])
@@ -114,6 +119,9 @@ func handle(w,tap,pt,key):
 
 func text(w,x,y,width,label,n=21,c=UI.CREAM):
 	UI.label(w.hud,w.ui_font,Rect2(w.hud.size*.5+Vector2(x,y),Vector2(width,40)),label,n,c,HORIZONTAL_ALIGNMENT_LEFT)
+
+func weapon_rect(w):
+	return Rect2(w.hud.size*.5+Vector2(-103,86),Vector2(580,62))
 
 func draw(w):
 	var h=w.hud
@@ -152,7 +160,9 @@ func draw(w):
 		if w.bonds.partner(w,g)!=null:
 			text(w,-103,24,635,"กำลังทำงานเป็นคู่ • เรียกกลับที่เมนูความสัมพันธ์",21,UI.PALE)
 			return
-		if g.order!="base" or w.camp==w.HOME or g.hp<=0:
+		if g.order=="follow":
+			w.chip(weapon_rect(w),"อาวุธ • ประชิดเท่านั้น   (แตะเพื่อสลับ)" if w.patrol.melee(g) else "อาวุธ • ปืน  /  ประชิดเมื่อกระสุนหมด   (แตะเพื่อสลับ)")
+		elif g.order!="base" or w.camp==w.HOME or g.hp<=0:
 			text(w,-103,24,635,"มอบหมายงานได้เมื่อสมาชิกพร้อมและได้รับคำสั่งกลับฐาน",21,UI.PALE)
 		else:
 			text(w,-103,-13,636,"งานประจำฐาน    •    "+caption(w,s.preference),19,UI.MINT)

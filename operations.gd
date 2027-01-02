@@ -132,6 +132,9 @@ func production(w):
 			w.bonds.news(w,f.name+" ส่งอาหารให้ฐาน 1 มื้อ")
 
 func tick(w,dt):
+	if outage>0 and w.camp!=w.HOME:
+		var tech=w.command.worker(w,4)
+		if tech!=null and tech.bio.job==8: outage-=dt*w.skills.expertise(w,4,tech)
 	outage=maxf(0.,outage-dt)
 	if w.camp==w.HOME: return
 	event=maxf(0.,event-dt)
@@ -228,7 +231,7 @@ func act(w,i):
 		if (w.fleet.hp>=w.fleet.HP[w.fleet.kind] and not w.fleet.motor.needs(car)) or w.parts<1: return "สภาพเต็มหรืออะไหล่ไม่พอ"
 		w.parts-=1
 		w.fleet.motor.service(car)
-		w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+30+10*w.level(4))
+		w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+w.skills.service(w))
 		if w.people[0].job in [1,6,8]: w.skills.work(w,4,2)
 		return "ซ่อมรถแล้ว"
 	if i==10 or i==11:

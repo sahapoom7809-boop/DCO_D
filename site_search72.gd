@@ -135,17 +135,27 @@ func choose_ui(w):
 	w.chip(button(w,5),"ดูบนแผนที่")
 
 # Use existing navigation obstacles. Bias only this query toward the painted roads.
-func road(w,a,b):
+func road(w,a,b,drive=false):
 	var grid=w.nav
 	var bounds=Rect2i(Vector2i(a),Vector2i.ONE).expand(Vector2i(b)).grow(64).intersection(grid.region)
-	grid.fill_weight_scale_region(bounds,3.4)
+	grid.fill_weight_scale_region(grid.region if drive else bounds,12. if drive else 3.4)
 	for line in w.routes:
-		for pt in line:
-			var cell=Vector2i(pt.round())
+		for i in range(1,line.size()):
+			var start=line[i-1]
+			var end=line[i]
+			var steps=maxi(1,ceili(start.distance_to(end)))
+			for j in steps:
+				var cell=Vector2i(start.lerp(end,float(j)/steps).round())
+				if bounds.has_point(cell):
+					grid.fill_weight_scale_region(Rect2i(cell-Vector2i.ONE,Vector2i(3,3)).intersection(bounds),1.)
+	if drive:
+		for at in w.openings.entries:
+			if bounds.has_point(Vector2i(at)): grid.set_point_weight_scale(Vector2i(at),300.)
+		for cell in [Vector2i(a),Vector2i(b)]:
 			if bounds.has_point(cell):
 				grid.fill_weight_scale_region(Rect2i(cell-Vector2i.ONE,Vector2i(3,3)).intersection(bounds),1.)
 	var curve=w.patrol.make_path(w,a,b)
-	grid.fill_weight_scale_region(bounds,1.)
+	grid.fill_weight_scale_region(grid.region if drive else bounds,1.)
 	return curve
 
 func access(w,site,pt,entry):
@@ -237,7 +247,7 @@ func plan(w,site,car,slot,cache=false):
 	var kind=w.fleet.kind if slot<0 or not car else w.fleet.parked[slot].kind
 	var key=[home,site,car,kind]
 	if cache and preview.get("key")==key: return preview
-	var route=road(w,home,entrance(w,site))
+	var route=road(w,home,entrance(w,site),car)
 	var length=route.get_baked_length()
 	var cost=ceili(length*2.*w.fleet.FUEL[kind]) if car else 0
 	var leg=maxf(1.,ceilf(length/(10.5 if car else 4.7)))

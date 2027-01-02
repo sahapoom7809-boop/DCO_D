@@ -175,9 +175,47 @@ func incident(w,f,dt):
 				w.spawn(at)
 				w.senses.noise(w,f.base+Vector2(0,7),12.)
 
+var raider=null
+var pursuit=0.
+
+func intercept(w):
+	if raider!=null: return false
+	for id in [1,3]:
+		var f=groups[id]
+		if f.state!="quiet": continue
+		for g in f.members:
+			if g.hp<=0 or g.driver or w.relief.assigned(g): continue
+			raider=g
+			pursuit=240.
+			hostile.append(g)
+			return true
+	return false
+
+func visit(w,dt):
+	if raider==null: return
+	var g=raider
+	var f=groups[g.faction]
+	pursuit-=dt
+	if g.hp<=0 or pursuit<=0. or w.camp==w.HOME or f.state!="quiet":
+		hostile.erase(g)
+		raider=null
+		return
+	g.fire-=dt
+	g.hit-=dt
+	g.stagger-=dt
+	if g.stagger>0.: return
+	var alert=f.get("alert",-1.)
+	f.alert=0.
+	var fighting=defend(w,f,g,dt)
+	f.alert=alert
+	if not fighting:
+		g.task="ตามสัญญาณวิทยุ"
+		if walk(w,g,w.gate(w.camp)+Vector2(0,1.5),dt,3.9,1.2): pursuit=minf(pursuit,30.)
+
 func tick(w,dt):
 	for g in people: w.fieldwork.stow(g)
 	w.relief.tick(w,dt)
+	visit(w,dt)
 	var sync = false
 	for f in groups:
 		if f.state=="fallen": continue
@@ -188,7 +226,7 @@ func tick(w,dt):
 		incident(w,f,dt)
 		for g in f.members:
 			if w.result!="": return
-			if w.relief.assigned(g): continue
+			if g==raider or w.relief.assigned(g): continue
 			if g.hp<=0:
 				if g in hostile: down(w,g)
 				continue

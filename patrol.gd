@@ -46,6 +46,12 @@ func unload(w):
 	return dest
 
 
+func melee(g):
+	return g.joined and g.order=="follow" and g.bio.get("weapon80",0)==2
+
+func can_shoot(g):
+	return g.ammo>0 and not melee(g)
+
 func following(g):
 	return g.joined and g.hp>0 and g.order=="follow" and not g.in_car
 
@@ -86,11 +92,11 @@ func move_first(w,g,dt,foe):
 		w.orders(g,dt)
 		return true
 	if foe==null: return false
-	if stance==0 and g.p.distance_to(foe.p)>(5.8 if g.ammo else 1.1):
+	if stance==0 and g.p.distance_to(foe.p)>(5.8 if can_shoot(g) else 1.1):
 		g.task="เข้าจู่โจม"
-		w.go_to(g,foe.p,dt,4.8,4.9 if g.ammo else .9)
+		w.go_to(g,foe.p,dt,4.8,4.9 if can_shoot(g) else .9)
 		return true
-	if stance==1 and g.ammo==0 and foe.p.distance_to(w.player)>2.4 and g.p.distance_to(foe.p)>1.1:
+	if stance==1 and not can_shoot(g) and foe.p.distance_to(w.player)>2.4 and g.p.distance_to(foe.p)>1.1:
 		w.orders(g,dt)
 		return true
 	return false
@@ -165,7 +171,7 @@ func fuel_cost(w,z,slot,preview=false):
 	var end=route_target(w,z)
 	var key=[start,end,kind]
 	if preview and preview_key==key: return preview_cost
-	var route=make_path(w,start,end)
+	var route=w.field.road(w,start,end,true)
 	preview_key=key
 	preview_cost=maxi(1,ceili(2.*route.get_baked_length()*w.fleet.FUEL[kind])) if route.point_count>0 else -1
 	return preview_cost
@@ -828,7 +834,7 @@ func display_trip(w,team,t,dt):
 	var home=mission(w).p if t.car else t.start
 	var target=route_target(w,t.zone)
 	if not travel_paths.has(id):
-		var route=make_path(w,home,target) if t.car else w.field.road(w,home,target)
+		var route=w.field.road(w,home,target,t.car)
 		if route.point_count==0: return
 		var finish=point_on(route,1.)
 		var stash=finish+Vector2(6,5)

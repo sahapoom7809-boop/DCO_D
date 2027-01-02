@@ -44,6 +44,14 @@ func prepare(w,site):
 		if w.enemies.size()>n: need -= 1
 	if need<=0: surveyed.append(site)
 
+func near_wall(w,p,limit):
+	if p.distance_squared_to(w.camp)>pow(23.+limit,2): return false
+	var polygon=w.forts[w.camp].outline
+	var q=p-w.camp
+	for i in polygon.size():
+		if Geometry2D.get_closest_point_to_segment(q,polygon[i-1],polygon[i]).distance_squared_to(q)<=limit*limit: return true
+	return false
+
 func tick(w,dt):
 	w.outskirts.tick(w)
 	for site in w.forts:
@@ -55,20 +63,23 @@ func tick(w,dt):
 	intruders.clear()
 	alarm = false
 	if w.camp==w.HOME: return
-	var door = w.gate(w.camp)
 	for e in w.enemies:
 		if e.hp<=0: continue
 		if inside(w,w.camp,e.p): intruders.append(e)
-		elif e.p.distance_to(door)<7. or e in w.defense.horde: threats.append(e)
+		elif near_wall(w,e.p,7.) or e in w.defense.horde: threats.append(e)
 	alarm = not intruders.is_empty() or not threats.is_empty() or w.defense.countdown>=0.
 
 func called(w,g):
-	if not alarm or not g.joined or w.camp==w.HOME or g.p.distance_to(w.camp)>24.: return false
+	if not g.joined or w.camp==w.HOME or g.p.distance_to(w.camp)>24.: return false
+	if not alarm:
+		if g.order!="base" or not w.patrol.can_shoot(g) or not inside(w,w.camp,g.p): return false
+		var reach=14.+.4*w.rank_of(g.life.shots)+.75*w.skills.effect(0,0,g)+(4. if 2 in w.daily.addons(w) else 0.)
+		return w.enemies.any(func(e):return e.hp>0 and e.p.distance_squared_to(g.p)<=reach*reach and w.daily.shot(w,g.p,e.p))
 	return g.order=="base" or (g.order in ["follow","wait","scout"] and inside(w,w.camp,g.p))
 
 func respond(w,g,dt):
 	if g.life.job>=0: w.end_shift(g)
-	if g.ammo==0 and w.supply.automatic: w.supply.issue(w,g)
+	if g.ammo==0 and w.supply.automatic and not w.patrol.melee(g): w.supply.issue(w,g)
 	var target = null
 	var best = INF
 	for e in intruders:
@@ -76,12 +87,32 @@ func respond(w,g,dt):
 			best = e.p.distance_squared_to(g.p)
 			target = e.p
 	var door = w.gate(w.camp)
+	if target==null and w.patrol.can_shoot(g):
+		var enemy=null
+		for e in threats:
+			if e.hp>0 and g.p.distance_squared_to(e.p)<best:
+				best=g.p.distance_squared_to(e.p)
+				enemy=e
+		if enemy!=null:
+			g.cover_time=g.get("cover_time",0.)-dt
+			if g.get("cover_enemy")!=enemy.p.round() or g.cover_time<=0.:
+				g.cover_time=1.
+				g.cover_enemy=enemy.p.round()
+				g.erase("cover_at")
+				for radius in [3.,5.,8.,11.,13.]:
+					for angle in [0.,.35,-.35,.72,-.72,1.12,-1.12]:
+						var at=(enemy.p+enemy.p.direction_to(w.camp).rotated(angle)*radius).round()
+						if inside(w,w.camp,at) and w.floor_clear(at) and not w.occupied_by_actor(at,g.body) and w.daily.shot(w,at,enemy.p):
+							g.cover_at=at
+							break
+					if g.has("cover_at"): break
+			target=g.get("cover_at")
 	if target==null:
 		var lane = [0.,-1.,1.][g.id%3]
 		target = door+Vector2(lane,-1.6-floorf(g.id/3.)*1.2)
 		if not w.floor_clear(target): target = door+Vector2.UP*2.
-	g.task = "สกัดในฐาน" if best<INF else "ตั้งรับที่ประตู"
-	w.combat_pose(g.body,g.ammo>0,dt)
+	g.task = "คุ้มกันแนวรั้ว" if intruders.is_empty() and best<INF else "สกัดในฐาน" if best<INF else "ตั้งรับที่ประตู"
+	w.combat_pose(g.body,w.patrol.can_shoot(g),dt)
 	if w.go_to(g,target,dt,4.45,.68):
 		g.body.rotation.y = PI
 	return true

@@ -111,6 +111,8 @@ func flip(w,e,instant=false):
 			if a.hp>0 and not (a.get("tower",false) and a.active) and not a.get("in_car",false) and maxf(absf(a.p.x-p.x),absf(a.p.y-p.y))<.83: return false
 	e.open = not e.open
 	w.doors.toggled(e)
+	if not e.window and e.open and not e.get("broken",false) and e.get("wood",1)>0: pending[p]=3.
+	else: pending.erase(p)
 	if p in changed: changed.erase(p)
 	else: changed[p] = true
 	if not e.window:
@@ -186,7 +188,7 @@ func tick(w,dt):
 	for p in pending.keys():
 		pending[p]-=dt
 		if pending[p]>0.: continue
-		if not entries[p].open or flip(w,entries[p]): pending.erase(p)
+		if not entries[p].open or entries[p].get("broken",false) or entries[p].get("wood",1)==0 or flip(w,entries[p]): pending.erase(p)
 		else: pending[p]=.5
 	for p in moving.keys():
 		var e = moving[p]

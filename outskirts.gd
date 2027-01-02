@@ -52,8 +52,9 @@ func extend(w):
 				var kind=0 if side<0 else [2,6,0][j-1]
 				if site.length()>w.shore(site.angle())-13 or not w.city.vacant(w,site,7 if kind==6 else 6): continue
 				# Reserve one address per approach road independently of the town floor list.
-				if j==1 and side==(1 if branch%2==0 else -1):
-					var upstairs=Vector2(330 if branch<4 else -330,[224,268,-224,-268][n])
+				if j==1:
+					var x=330 if side==(1 if branch%2==0 else -1) else 354
+					var upstairs=Vector2(x if branch<4 else -x,[224,268,-224,-268][n])
 					w.city.build(w,site,kind,n,true,2,upstairs)
 				else: w.city.build(w,site,kind,n,true)
 				streets.append(site)

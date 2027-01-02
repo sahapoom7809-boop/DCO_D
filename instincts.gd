@@ -70,7 +70,7 @@ func target(w,g,mobilized,reach):
 		if g.joined and g.order=="follow" and w.patrol.stance!=0 and w.senses.quiet and not mobilized and not e.has("faction"):
 			if e.get("mode","idle")!="chase" and d>2.4 and e.p.distance_to(w.player)>2.4: continue
 		if mobilized and not w.homestead.intruders.is_empty() and e not in w.homestead.intruders and d>2.2: continue
-		if mobilized and g.ammo==0 and not w.homestead.inside(w,w.camp,e.p) and d>1.13: continue
+		if mobilized and not w.patrol.can_shoot(g) and not w.homestead.inside(w,w.camp,e.p) and d>1.13: continue
 		var cost=d
 		if e.get("variant",0)==3: cost-=3.
 		if e.get("variant",0)==4 and d<3. and g.ammo>0: cost+=3.
@@ -82,7 +82,7 @@ func target(w,g,mobilized,reach):
 				cost-=6. if caring or peer.hp<46 else 3.
 				break
 		if e.hp<=1: cost-=.6
-		if cost<score and (w.daily.shot(w,g.p,e.p) if g.ammo>0 and g.joined else w.clear_line(g.p,e.p)):
+		if cost<score and (w.daily.shot(w,g.p,e.p) if w.patrol.can_shoot(g) and g.joined else w.clear_line(g.p,e.p)):
 			score=cost
 			best=e
 	return best

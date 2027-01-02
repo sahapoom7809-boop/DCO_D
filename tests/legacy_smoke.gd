@@ -959,12 +959,9 @@ func test():
 			trip.xp[4] = 0
 			record[facility] = 0
 			var inventory = [trip.stash.get("Food",0),trip.stash.get("Medkit",0),trip.stash.get("Parts",0),trip.stash.get("Rifle rounds",0),trip.energy]
-			group.output_bonus(trip)
+			assert(group.expertise(trip,facility)>.25)
+			assert(group.expertise(trip,(facility+2)%6)==0. or group.JOB_OUTPUT[occupation]==(facility+2)%6)
 			assert(inventory==[trip.stash.get("Food",0),trip.stash.get("Medkit",0),trip.stash.get("Parts",0),trip.stash.get("Rifle rounds",0),trip.energy])
-			record[facility] = 1
-			group.output_bonus(trip)
-			var item = ["Food","Medkit","Parts","Rifle rounds","Recovery"].find(option[2])
-			assert([trip.stash.get("Food",0),trip.stash.get("Medkit",0),trip.stash.get("Parts",0),trip.stash.get("Rifle rounds",0),trip.energy][item]>inventory[item])
 			record[facility] = previous
 	print("Mastery attacks and facility requirements of all twelve trade paths passed")
 	city_test(g)

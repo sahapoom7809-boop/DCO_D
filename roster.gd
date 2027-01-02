@@ -15,7 +15,7 @@ var trade=preload("res://handover.gd").new()
 func save(w):
 	var profiles={}
 	for g in w.guards:
-		if changed.has(g.id) or g.bio.job>=6 or g.bio.has("injury") or infected(g.bio): profiles[g.id]=g.bio.duplicate(true)
+		if g.bio.has("weapon80") or changed.has(g.id) or g.bio.job>=6 or g.bio.has("injury") or infected(g.bio): profiles[g.id]=g.bio.duplicate(true)
 	return profiles
 
 func restore(w,profiles):
@@ -134,7 +134,8 @@ func critical(w,g,dt):
 		if g.down<=0.: wake(w,g)
 
 func speed(w):
-	return 2.25 if w.command.doctor(w)!=null else 1.5
+	var doc=w.command.doctor(w)
+	return 2.25*(1.+w.skills.expertise(w,0,doc)) if doc!=null else 1.5
 
 func status(w,b):
 	var left=remaining(b)
@@ -244,7 +245,7 @@ func care(w,g,dt):
 func reason(w,g):
 	if coma(g): return "โคม่า • ยังสลับตัวไม่ได้"
 	if w.camp==w.HOME: return "ยึดฐานก่อนสลับตัว"
-	if not w.homestead.inside(w,w.camp,w.player): return "กลับเข้าฐานก่อน"
+	if not w.homestead.inside(w,w.camp,w.city.surface(w.player)): return "กลับเข้าฐานก่อน"
 	if w.driving or w.searching!=null or not w.openings.vault.is_empty(): return "ลงจากรถและหยุดกิจกรรมก่อน"
 	if not w.supply.on_site(w,g): return "สมาชิกยังไม่พร้อมที่ฐาน"
 	if w.homestead.alarm or w.danger(w.player) or w.danger(g.p): return "เคลียร์ภัยใกล้ตัวก่อน"
@@ -252,7 +253,30 @@ func reason(w,g):
 	if g.hp<30: return "บาดเจ็บหนัก • รอให้ชีวิตถึง 30"
 	return ""
 
-func switch_to(w,g):
+func handover(w,k):
+	if w.camp==w.HOME or not w.activities.allowed(w): return false
+	var upstairs=k==7 and w.loft.at_bed(w,w.player)
+	var next=null
+	for g in w.members():
+		if g.life.job in [0,6] or g.life.has("trip") or resting(g) or reason(w,g)!="": continue
+		if next==null or g.hp+g.life.energy>next.hp+next.life.energy: next=g
+	if next==null or k==6 and not dose(w,null): return false
+	if not switch_to(w,next,false): return false
+	if upstairs:
+		next.p=w.loft.down[w.loft.rooms[w.camp]].exit
+		next.next=next.p
+		next.upstairs_rest=true
+	if k==6 and remaining(next.bio)<=0:
+		next.bio.injury=maxf(1.,(w.skills.max_hp(w,next)-next.hp)*w.GAME_MINUTES_PER_SECOND*.5)
+	w.begin_shift(next,6 if k==7 else 0)
+	next.life.target=next.p
+	next.active=true
+	w.prepare_pose(next)
+	w.animate_duty(next)
+	if w.auto_save: w.checkpoint()
+	return true
+
+func switch_to(w,g,save_now=true):
 	note=reason(w,g)
 	if note!="": return false
 	w.activities.stop(w)
@@ -307,7 +331,7 @@ func switch_to(w,g):
 	w.notice="กำลังเล่นเป็น "+current.name+"   •   "+old.name+" อยู่ที่ฐาน"
 	w.notice_time=4.
 	w.hud.queue_redraw()
-	if w.auto_save: w.checkpoint()
+	if save_now and w.auto_save: w.checkpoint()
 	return true
 
 func button(w,i):

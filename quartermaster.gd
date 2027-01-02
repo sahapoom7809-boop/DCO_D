@@ -136,7 +136,7 @@ func prepare(w,g,dt):
 	if not g.joined: return
 	var life=g.life
 	var home=on_site(w,g)
-	if home and automatic and g.ammo<CAPACITY and (g.ammo==0 or (g.fire<=0. and not w.homestead.alarm)) and stored(w)>0:
+	if home and not w.patrol.melee(g) and automatic and g.ammo<CAPACITY and (g.ammo==0 or (g.fire<=0. and not w.homestead.alarm)) and stored(w)>0:
 		issue(w,g)
 		g.fire=.7
 	for tag in ["ration","bandage"]:
