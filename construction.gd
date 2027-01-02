@@ -12,6 +12,10 @@ var count = 0
 var pending = []
 var reserved_parts = {}
 var last_watch = -1
+var upkeep=preload("res://maintenance84.gd").new()
+
+func worker_name(w):
+	return w.guards[upkeep.worker].title if upkeep.worker in range(w.guards.size()) else ""
 
 func budget(w,site):
 	return w.parts+(int(w.stash.get("Parts",0)) if site==w.camp and w.near_store() else 0)
@@ -176,6 +180,9 @@ func update_frame():
 		if node.has_meta("stage"): node.visible = job.done/job.total>=node.get_meta("stage")
 
 func work(w,g,dt):
+	if job.get("maintenance84",false) and (g.id!=upkeep.worker or not upkeep.eligible(w,g)):
+		if g.life.job==9: w.end_shift(g)
+		return false
 	if job.is_empty() or w.homestead.alarm or (g.order=="base" and (w.patrol.shift(w,g)!=0 or g.life.job in [6,7] or g.life.food<34 and w.stash.get("Food",0)>0)) or g.get("tower",false) or not g.joined or g.order not in ["base","follow"] or g.hp<55 or g.life.energy<22 or g.p.distance_to(job.at)>19 or g.life.preference==8:
 		if g.life.job==9: w.end_shift(g)
 		return false
@@ -186,12 +193,14 @@ func work(w,g,dt):
 		var best = INF
 		for i in 16:
 			var spot = (aim+Vector2.from_angle(i*TAU/16)*2.).round()
+			if job.kind in [10,11] and not w.homestead.inside(w,job.site,spot): continue
 			if not w.floor_clear(spot) or w.occupied_by_actor(spot,g.body): continue
 			if w.guards.any(func(a):return a.life.job==9 and a.life.target==spot): continue
 			if g.p.distance_to(spot)<best:
 				target = spot
 				best = g.p.distance_to(spot)
 		if target==null: return false
+		g.repath=0.
 		g.life.job = 9
 		g.life.focus = aim
 		g.life.target = target
@@ -201,13 +210,14 @@ func work(w,g,dt):
 		g.p = g.life.target
 		g.body.position = w.pos(g.p)
 		w.prepare_pose(g)
-	g.task = "กำลังก่อสร้าง"
+	g.task = "ซ่อมแนวรั้ว" if job.kind==10 else "กำลังก่อสร้าง"
 	g.life.time += dt
 	g.life.energy = maxf(0,g.life.energy-dt*.115)
 	w.animate_duty(g)
 	return true
 
 func tick(w,dt):
+	upkeep.tick(w,dt)
 	if not w.homestead.alarm and towers.has(w.camp) and w.guards.filter(func(a):return a.get("tower",false)).size()<total(w.camp):
 		for person in w.members():
 			if not person.get("tower",false) and vacant(w,person):
@@ -229,7 +239,7 @@ func tick(w,dt):
 	if rate>1.:
 		var extra = job.total/60.-1.
 		rate = 1.+extra*(rate-1.)/(extra+rate-1.)
-	if (job.kind==GATE and not safe) or (job.kind in [10,11] and w.danger(job.at)): rate = 0.
+	if w.homestead.alarm or (job.kind==GATE and not safe) or (job.kind in [10,11] and w.danger(job.at)): rate = 0.
 	job.done = minf(job.total,job.done+dt*w.GAME_MINUTES_PER_SECOND*rate)
 	update_frame()
 	if job.done<job.total: return

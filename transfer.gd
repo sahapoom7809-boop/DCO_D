@@ -179,6 +179,8 @@ func valid(s):
 			if not s[22].has(site) or not s[22][site][0]: return false
 			if not works[0][site] is bool and works[0][site] not in [1,2,3,4]: return false
 		var job = works[1]
+		if not job.get("maintenance84",false) is bool: return false
+		if job.get("maintenance84",false) and job.get("kind")!=10: return false
 		var credit = job.get("paid_from_store",{})
 		if not credit is Dictionary or credit.size()>2: return false
 		for kind in credit:
@@ -208,6 +210,9 @@ func valid(s):
 				if slots>6: return false
 	if bag.size()==24 and not preload("res://relief.gd").new().valid(bag[23].get("relief",[]),bag[23].groups,s[22]): return false
 	if bag.size()==24 and not bag[23].get("store_output",false) is bool: return false
+	if bag.size()==24:
+		var reserve=bag[23].get("reserve84",-1)
+		if not reserve is int or reserve not in preload("res://maintenance84.gd").LIMITS: return false
 	if bag.size()==24 and not bag[23].get("auto_ammo",false) is bool: return false
 	for name in ["Parts","Food","Medkit","Pistol rounds","Rifle rounds","Cure","Bandage"]:
 		if not bag[3].get(name,0) is int or bag[3].get(name,0)<0: return false

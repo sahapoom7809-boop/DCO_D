@@ -202,6 +202,9 @@ func finish(w,site,upgrade):
 		old[1]=100 if old[0] else 50
 		w.crossings.sync(w,pt)
 	render_gate(w,site)
+	var at=w.gate(site)
+	if w.openings.entries.has(at) and w.openings.entries[at].open:
+		w.openings.pending[at]=1.
 
 func needs_repair(w,site):
 	if health(site)<maximum(site) or w.frontier.damaged(site): return true

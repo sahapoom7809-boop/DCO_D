@@ -75,6 +75,7 @@ func start_staffed(w):
 		if k==4 and can_repair(w,g): continue
 		var r=RECIPES[k]
 		var reserve=24 if k==4 else w.members().size()+1 if k==0 else 0
+		if r[0]=="Parts": reserve=maxi(reserve,w.construction.upkeep.reserve)
 		if w.stash.get(r[0],0)<r[1]+reserve: continue
 		w.supply.withdraw(w,r[0],r[1])
 		batches[k]=float(r[4])
@@ -174,6 +175,7 @@ func point(w,x,y):
 func button(w,id):
 	var p=w.hud.size*.5
 	match id:
+		"upkeep": return Rect2(p+Vector2(278,-229),Vector2(287,48))
 		"back": return Rect2(p+Vector2(292,-353),Vector2(217,46))
 		"build": return Rect2(p+Vector2(-569,256),Vector2(276,58))
 		"sleep": return Rect2(p+Vector2(-280,256),Vector2(263,58))
@@ -229,6 +231,8 @@ func handle(w,e):
 	if not overview: return false
 	if key in [KEY_ESCAPE,KEY_E,KEY_R,KEY_TAB]: return false
 	if button(w,"close").has_point(pt): w.managing=false
+	elif button(w,"upkeep").has_point(pt):
+		note=w.construction.upkeep.cycle(w)
 	elif button(w,"sleep").has_point(pt):
 		w.managing=false
 		w.daily.rest(w)
@@ -416,7 +420,12 @@ func draw(w):
 		var eta="หยุดชั่วคราว" if c.rate<=0 else "เสร็จราว "+c.finish_text(w,(c.job.total-c.job.done)/c.rate)
 		work=c.name_of(w,c.job.kind)+"    %d%%   •   "%int(100*c.job.done/c.job.total)+eta
 		for k in c.pending: work+="    ›    "+c.name_of(w,k)
-	title(w,-549,-198,work,19,MINT,1100)
+	if c.job.is_empty() and c.upkeep.reserve>=0 and w.defense.needs_repair(w,w.camp):
+		work="รั้วชำรุด • "+c.upkeep.status(w)
+	elif c.job.get("maintenance84",false) and c.worker_name(w)!="":
+		work+=" • "+c.worker_name(w)
+	title(w,-549,-198,work,18,MINT,805)
+	chip(w,"upkeep",c.upkeep.caption(),c.upkeep.reserve>=0)
 	h.draw_rect(Rect2(point(w,7,-167),Vector2(558,400)),Color("152a30"))
 	plan(w)
 	details(w)
@@ -439,7 +448,7 @@ func doctor(w):
 	return null
 
 func can_repair(w,g):
-	return g.bio.job==1 and ready_worker(w,g) and w.level(4)>0 and not batches.has(4) and not w.driving and not w.patrol.away() and w.car_pos.distance_to(w.camp)<=28. and w.fleet.hp<w.fleet.HP[w.fleet.kind] and w.stash.get("Parts",0)>2
+	return g.bio.job==1 and ready_worker(w,g) and w.level(4)>0 and not batches.has(4) and not w.driving and not w.patrol.away() and w.car_pos.distance_to(w.camp)<=28. and w.fleet.hp<w.fleet.HP[w.fleet.kind] and w.stash.get("Parts",0)>maxi(2,w.construction.upkeep.reserve)
 
 func repair_car(w,g):
 	if not can_repair(w,g) or not g.active or g.life.job!=4: return false
