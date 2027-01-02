@@ -4443,7 +4443,7 @@ func orders(g,dt):
 		if g.joined or camp==HOME: g.erase("invited")
 		else:
 			var dest=gate(camp)+Vector2(0,2)
-			g.task="มาถึงแล้ว • คุยได้" if go_to(g,dest,dt,3.6,1.5) else "มาตามสัญญาณวิทยุ"
+			g.task="มาถึงแล้ว • คุยได้" if townsfolk.travel(self,g,dest,dt,3.6,1.5) else "มาตามสัญญาณวิทยุ"
 			return
 	if g.order in ["shelter","post"]:
 		g.task = "รอความช่วยเหลือ" if g.order=="shelter" else "ดูแลเสบียง"

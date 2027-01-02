@@ -66,7 +66,13 @@ func check():
 	w.begin_shift(doc,0)
 	doc.p=w.recovery_team.ward(w)
 	doc.active=true
-	assert(w.recovery_team.speed(w)==2.25)
+	var work=doc.life.work
+	doc.life.work=0.
+	var novice=w.recovery_team.speed(w)
+	assert(is_equal_approx(novice,2.25*1.1))
+	doc.life.work=48.
+	assert(w.recovery_team.speed(w)>novice)
+	doc.life.work=work
 	w.homestead.alarm=true
 	assert(w.recovery_team.speed(w)==1.5)
 	w.homestead.alarm=false

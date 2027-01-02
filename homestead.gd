@@ -113,7 +113,7 @@ func respond(w,g,dt):
 		if not w.floor_clear(target): target = door+Vector2.UP*2.
 	g.task = "คุ้มกันแนวรั้ว" if intruders.is_empty() and best<INF else "สกัดในฐาน" if best<INF else "ตั้งรับที่ประตู"
 	w.combat_pose(g.body,w.patrol.can_shoot(g),dt)
-	if w.go_to(g,target,dt,4.45,.68):
+	if w.townsfolk.travel(w,g,target,dt,4.45,.68):
 		g.body.rotation.y = PI
 	return true
 

@@ -191,6 +191,35 @@ func intercept(w):
 			return true
 	return false
 
+# Keep a waypoint until reached. Replanning at every cell boundary can
+# alternate between equally short paths on opposite sides of a building.
+func travel(w,g,goal,dt,speed,stop):
+	if g.p.distance_to(goal)<=stop and w.clear_line(g.p,goal):
+		g.erase("journey80")
+		w.stride(g.body,0.,0.)
+		return true
+	var trip=g.get("journey80",{})
+	if trip.is_empty() or trip.goal!=goal or trip.stuck>1. or g.p.distance_to(trip.path[trip.index])>2.:
+		var src=w.safe_tile(g.p)
+		var dst=w.safe_tile(goal)
+		var mode=w.nav.diagonal_mode
+		w.nav.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_NEVER
+		var path=w.route_around(src,dst)
+		w.nav.diagonal_mode=mode
+		if path.is_empty(): return false
+		trip={"goal":goal,"path":path,"index":0,"stuck":0.}
+		g.journey80=trip
+	while trip.index<trip.path.size()-1 and g.p.distance_to(trip.path[trip.index])<.06:
+		trip.index+=1
+	var step=trip.path[trip.index]-g.p
+	var before=g.p
+	w.move_member(g,step.limit_length(speed*dt))
+	trip.stuck=trip.stuck+dt if before.distance_to(g.p)<.003 else 0.
+	g.body.position=w.pos(g.p)
+	if step.length()>.01: g.body.rotation.y=atan2(-step.x,-step.y)
+	w.stride(g.body,dt,.88)
+	return false
+
 func visit(w,dt):
 	if raider==null: return
 	var g=raider
@@ -210,7 +239,7 @@ func visit(w,dt):
 	f.alert=alert
 	if not fighting:
 		g.task="ตามสัญญาณวิทยุ"
-		if walk(w,g,w.gate(w.camp)+Vector2(0,1.5),dt,3.9,1.2): pursuit=minf(pursuit,30.)
+		if travel(w,g,w.gate(w.camp)+Vector2(0,1.5),dt,3.9,1.2): pursuit=minf(pursuit,30.)
 
 func tick(w,dt):
 	for g in people: w.fieldwork.stow(g)

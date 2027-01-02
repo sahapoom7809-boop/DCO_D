@@ -44,6 +44,16 @@ func test():
 	assert(w.radio_contact()!=null)
 	print(w.invite_contact())
 	assert(w.radio_contact().invited)
+	var visitor=w.radio_contact()
+	var destination=w.gate(w.camp)+Vector2(0,2)
+	assert(visitor.p.distance_to(destination)>110.)
+	for i in 9000:
+		var dt=1./Engine.physics_ticks_per_second
+		w.orders(visitor,dt)
+		w.openings.tick(w,dt)
+		if visitor.p.distance_to(destination)<1.5: break
+	assert(visitor.p.distance_to(destination)<1.5)
+	print("PASS long-distance radio arrival")
 	if w.townsfolk.raider==null: assert(w.townsfolk.intercept(w))
 	w.townsfolk.visit(w,.03)
 	var door=w.openings.entries[w.gate(site)]
@@ -77,5 +87,18 @@ func test():
 	g.body.position=w.pos(site)
 	w.defend(.04)
 	assert(g.has("cover_at") and w.homestead.inside(w,site,g.cover_at) and w.daily.shot(w,g.cover_at,z.p))
-	print("PASS radio, occupancy, loadout and flank fire")
+	w.player=site+Vector2(1,1)
+	w.supply.automatic=false
+	for off in [Vector2(-13,0),Vector2(14,0),Vector2(0,-15),Vector2(4,12)]:
+		z.p=site+off
+		g.p=site
+		g.next=site
+		g.ammo=6
+		g.fire=0.
+		for i in 250:
+			w.defend(.05)
+			w.openings.tick(w,.05)
+			if g.ammo<6: break
+		assert(g.ammo==5 and w.homestead.inside(w,site,g.p))
+	print("PASS radio, occupancy, loadout and fire from all four sides")
 	quit()
