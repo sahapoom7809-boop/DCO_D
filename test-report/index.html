@@ -24,8 +24,13 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.76.0 · Android ARM64</h2>
-<p>พายุช่วยกลบเสียง หมอกลดระยะมองเห็นของซอมบี้ ฝูงที่ได้ยินเสียงจะแสดงเส้นประไปยังต้นเสียงบนแผนที่</p>
+<h2>Last Frontier 0.77.0 · Android ARM64</h2>
+<p>ปิดช่องโหว่ผนังบ้านในฐาน ประตูปิดเมื่อเริ่มเกม เพิ่มบันไดด้านข้างและด้านหลัง ฐานขนาดใหญ่บางแห่งมีชั้นสองสำหรับยืนยิง</p>
+<details><summary>การเอาตัวรอดและทีมสำรวจ 0.77.0</summary><ul>
+<li>สมาชิกส่วนใหญ่เริ่มด้วยอาวุธประชิด ความแม่นปืนขึ้นกับทักษะ ระยะยิงและความเหนื่อย</li>
+<li>บ้านติดเชื้อเริ่มวันที่ 4 ระวังฝูงซอมบี้และตัวกรีดร้อง ใช้อาวุธประชิดหรือยิงทำลายรัง</li>
+<li>ระหว่างทีมออกหาเสบียง ขับรถคันอื่นได้ ทีมลงจากรถเมื่อกลับถึงฐาน</li>
+</ul></details>
 <details><summary>ฝูงซอมบี้และสภาพอากาศ 0.76.0</summary><ul>
 <li>ตั้งแต่คืนวันที่ 4 ระวังนักล่าราตรีพุ่งเข้าหา เมื่อถึงวันที่ 5 ตัวทุบเริ่มบุกประตูฐาน</li>
 <li>บ้านติดเชื้อแพร่ไปยังบ้านใกล้เคียงก่อน ทำลายรังเพื่อพักการติดเชื้อที่บ้านหลังนั้น 3 วัน</li>
@@ -59,7 +64,7 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <li>เดินไปด้านหลังรถเพื่อเปิดท้ายรถ ดูน้ำหนักที่หน้าเป้ เกิน 12 กก. จะวิ่งช้าลงและใช้แรงเพิ่ม</li>
 </ul></details>
 <a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.5 MiB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.76.0-source.zip">ซอร์สโค้ด ZIP</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.77.0-source.zip">ซอร์สโค้ด ZIP</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
@@ -213,7 +218,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.76.0.apk';
+ const name='Last-Frontier-0.77.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -224,7 +229,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='38a325495ce7b0cfd410a33644251f8f967c20c5e56bf15f4bc9761401740af6')throw Error();
+  if(hash!=='5b2153411b5820abbb245401b010579d596387cf076b86475906e9685e0bca58')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';
