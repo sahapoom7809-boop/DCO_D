@@ -58,6 +58,7 @@ func punch(w,base,g=null,human=false):
 func target(w,g,mobilized,reach):
 	var best=null
 	var score=INF
+	var post=w.homestead.posts.get(g.id) if mobilized else null
 	var caring=temperament(g.bio)==1
 	var enemies=w.enemies
 	if g.joined and not w.townsfolk.hostile.is_empty(): enemies=enemies+w.townsfolk.hostile
@@ -72,6 +73,9 @@ func target(w,g,mobilized,reach):
 		if mobilized and not w.homestead.intruders.is_empty() and e not in w.homestead.intruders and d>2.2: continue
 		if mobilized and not w.patrol.can_shoot(g) and not w.homestead.inside(w,w.camp,e.p) and d>1.13: continue
 		var cost=d
+		if post!=null and post.hp>0 and d>2.2 and not e.has("faction"):
+			if e==post: cost-=7.
+			elif w.homestead.sector(e.p-w.camp)!=w.homestead.sector(post.p-w.camp): continue
 		if e.get("variant",0)==3: cost-=3.
 		if e.get("variant",0)==4 and d<3. and g.ammo>0: cost+=3.
 		if d<1.65: cost-=12.

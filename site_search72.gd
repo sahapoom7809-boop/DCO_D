@@ -222,19 +222,34 @@ func encounter(w,t,team):
 				near=e
 				victim=g
 	if near==null: return
+	var shooter=null
+	var chance=0.
+	var aid=0.
 	for g in team:
-		if g.ammo<=0 or not g.body.visible or not w.clear_line(g.p,near.p): continue
-		g.ammo-=1
-		w.blast(g.body,near.p,true,true)
-		w.distress.hit(near)
-		near.hp-=2
-		if near.hp<=0:
-			w.collapse(near.body,g.p.direction_to(near.p))
-			w.enemies.erase(near)
-		return
+		if g.hp<=0 or not g.body.visible: continue
+		if g.bio.job==2 and g.p.distance_to(victim.p)<4.: aid=maxf(aid,w.skills.expertise(w,0,g))
+		if g.ammo<=0 or not w.clear_line(g.p,near.p): continue
+		var accuracy=w.skills.accuracy(w,g,g.p.distance_to(near.p))
+		if accuracy>chance:
+			chance=accuracy
+			shooter=g
+	if shooter!=null:
+		shooter.ammo-=1
+		var d=shooter.p.distance_to(near.p)
+		if randf()<chance:
+			w.blast(shooter.body,near.p,true,true)
+			w.distress.hit(near)
+			w.skills.shot(w,d,"Rifle",shooter)
+			near.hp-=w.instincts.shot(w,1,d,shooter)
+			if near.hp<=0:
+				w.collapse(near.body,shooter.p.direction_to(near.p))
+				w.enemies.erase(near)
+			return
+		w.blast(shooter.body,near.p+Vector2.from_angle(randf()*TAU),false,true)
+		if distance>=2.1: return
 	if distance<2.1:
 		victim.hit=0.
-		w.harm_survivor(victim,mini(12,victim.hp-1))
+		w.harm_survivor(victim,maxi(0,mini(roundi(12.*(1.-aid)),victim.hp-1)))
 	t.sos=45.
 	t.risk=false
 	w.notice="SOS • "+victim.title+" พบซอมบี้ • HP %d • ดูจุดสีส้มบนแผนที่"%victim.hp
@@ -356,7 +371,7 @@ func tick(w,t,team,dt):
 		elif t.walk<r.search.get_baked_length():
 			t.walk=minf(r.search.get_baked_length(),t.walk+step*3.)
 		else:
-			t.waiting+=step
+			t.waiting+=step*p.team_rate(w,team,t.kind)
 			if t.waiting>=12.:
 				take(w,t,team)
 				t.checked.append(t.stop)

@@ -293,11 +293,26 @@ func time_limit(car):
 func bag_limit(car):
 	return 10 if car else 5
 
+# Field training speeds up the matching search without creating extra loot.
+const SCAVENGERS=[[1,3,6],[2],[0,5]]
+func efficiency(w,g,kind):
+	var bonus=.03*w.skills.effect(1,[1,3,2][kind],g)
+	if g.bio.job in SCAVENGERS[kind]:
+		bonus+=w.skills.expertise(w,w.skills.JOB_OUTPUT[g.bio.job],g)
+	return bonus
+
+func team_rate(w,team,kind):
+	var rate=1.
+	for g in team:
+		if g.hp<=0: continue
+		rate=maxf(rate,1.+.04*w.rank_of(g.life.sense)+.04*w.skills.effect(1,0,g)+efficiency(w,g,kind))
+	return rate
+
 func pace(w,g,car,z,kind):
 	var step=(32. if car else 76.)*(1.-.04*w.rank_of(g.life.sense))
 	step*=1.-.04*w.skills.effect(1,0,g)
 	if z>=0: step*=.73 if z%3==kind else .87
-	return step
+	return step/(1.+efficiency(w,g,kind))
 
 # Assume uninterrupted travel. A rescue or early recall changes the outcome.
 func forecast(w,ids,car,z,kind):
@@ -367,11 +382,6 @@ func cargo(w,team,_kind):
 			continue
 		var slots=pickups(g.life.trip)
 		if slots.is_empty(): continue
-		# One skill bonus per member, determined by the first collected slot.
-		var first=slots[0]
-		var bonus=w.skills.supplies([1,3,2][first],g)
-		var key=["Parts","Medkit","Food"][first]
-		if bonus: result[key]=result.get(key,0)+bonus
 		var rounds=slots.count(0)
 		var meds=slots.count(1)
 		var food=slots.count(2)
@@ -502,7 +512,11 @@ func deliver(w,team):
 		g.repath=0.
 		g.task="ส่งของเข้าคลัง"
 		g.life.erase("trip")
-		for k in 3: w.skills.award(w,1,float(slots.count(k)),g,[1,3,2][k])
+		for k in 3:
+			var recovered=slots.count(k)
+			if recovered==0: continue
+			w.skills.award(w,1,float(recovered),g,[1,3,2][k])
+			if g.bio.job in SCAVENGERS[k]: w.skills.work(w,w.skills.JOB_OUTPUT[g.bio.job],.25*recovered,g)
 	if viewing==leader.id:
 		viewing=-1
 		overview=from_list
@@ -738,6 +752,10 @@ func draw(w):
 		h.draw_rect(r,Color("27675b" if focus else "253e49" if busy else "1b3339"))
 		var caption="พร้อม" if eligible(w,g) else "ไม่พร้อม"
 		if busy: caption=status(w.guards[id].life.trip)+" • %d/%d"%[g.life.trip.load,10 if g.life.trip.car else 5]
+		if not busy and eligible(w,g) and not planning:
+			for k in 3:
+				if g.bio.job in SCAVENGERS[k]:
+					caption="พร้อม • หา%sเร็วขึ้น %d%%"%[GOODS[k],roundi(100*efficiency(w,g,k))]
 		if planning: caption=WATCH[g.life.get("watch55",0)]+" • "+("สำรวจ" if busy else g.task)
 		var prefix="+  " if focus else ""
 		line(w,-531,r.position.y-p.y+26,prefix+g.title,155,19,"ffffff")

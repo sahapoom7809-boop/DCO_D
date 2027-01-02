@@ -52,6 +52,53 @@ func near_wall(w,p,limit):
 		if Geometry2D.get_closest_point_to_segment(q,polygon[i-1],polygon[i]).distance_squared_to(q)<=limit*limit: return true
 	return false
 
+# Rebuild from live threats, so a dead target never holds a post.
+var posts={}
+var sectors=[0,0,0,0]
+const DIRECTIONS=["เหนือ","ตะวันออก","ใต้","ตะวันตก"]
+
+func sector(delta):
+	if absf(delta.x)>absf(delta.y): return 1 if delta.x>0 else 3
+	return 2 if delta.y>0 else 0
+
+func deploy(w):
+	posts.clear()
+	sectors.fill(0)
+	var waiting=[]
+	for e in threats:
+		if e.hp>0:
+			sectors[sector(e.p-w.camp)]+=1
+			waiting.append(e)
+	if waiting.is_empty() or not intruders.is_empty(): return
+	var available=w.members().filter(func(g):return g.order=="base" and w.supply.on_site(w,g) and not g.life.has("trip") and not g.get("tower",false) and w.supply.ready(w,g))
+	var assigned=[0,0,0,0]
+	var covered=[]
+	while not available.is_empty():
+		var score=INF
+		var guard=null
+		var foe=null
+		for e in waiting:
+			var side=sector(e.p-w.camp)
+			var priority=(100. if assigned[side]>0 else 0.)+50.*assigned[side]/sectors[side]+e.p.distance_to(w.camp)
+			if e.get("variant",0)==3: priority-=4.
+			for g in available:
+				var cost=priority+g.p.distance_to(e.p)+12.*int(e in covered)
+				if cost<score:
+					score=cost
+					guard=g
+					foe=e
+		posts[guard.id]=foe
+		covered.append(foe)
+		available.erase(guard)
+		assigned[sector(foe.p-w.camp)]+=1
+
+func report():
+	var labels=PackedStringArray()
+	if not intruders.is_empty(): labels.append("ในฐาน %d"%intruders.size())
+	for i in 4:
+		if sectors[i]>0: labels.append(DIRECTIONS[i]+" %d"%sectors[i])
+	return " • ".join(labels)
+
 func tick(w,dt):
 	w.outskirts.tick(w)
 	for site in w.forts:
@@ -62,11 +109,14 @@ func tick(w,dt):
 	threats.clear()
 	intruders.clear()
 	alarm = false
+	posts.clear()
+	sectors.fill(0)
 	if w.camp==w.HOME: return
 	for e in w.enemies:
 		if e.hp<=0: continue
 		if inside(w,w.camp,e.p): intruders.append(e)
 		elif near_wall(w,e.p,7.) or e in w.defense.horde: threats.append(e)
+	deploy(w)
 	alarm = not intruders.is_empty() or not threats.is_empty() or w.defense.countdown>=0.
 
 func called(w,g):
@@ -93,15 +143,21 @@ func respond(w,g,dt):
 			if e.hp>0 and g.p.distance_squared_to(e.p)<best:
 				best=g.p.distance_squared_to(e.p)
 				enemy=e
+		var assigned=posts.get(g.id)
+		if assigned!=null and assigned.hp>0: enemy=assigned
 		if enemy!=null:
 			g.cover_time=g.get("cover_time",0.)-dt
 			if g.get("cover_enemy")!=enemy.p.round() or g.cover_time<=0.:
 				g.cover_time=1.
 				g.cover_enemy=enemy.p.round()
 				g.erase("cover_at")
+				var reserved=[]
+				for peer in w.members():
+					if peer!=g and posts.has(peer.id) and peer.has("cover_at"): reserved.append(peer.cover_at)
 				for radius in [3.,5.,8.,11.,13.]:
 					for angle in [0.,.35,-.35,.72,-.72,1.12,-1.12]:
 						var at=(enemy.p+enemy.p.direction_to(w.camp).rotated(angle)*radius).round()
+						if at in reserved: continue
 						if inside(w,w.camp,at) and w.floor_clear(at) and not w.occupied_by_actor(at,g.body) and w.daily.shot(w,at,enemy.p):
 							g.cover_at=at
 							break

@@ -238,15 +238,18 @@ func panel(w,p):
 	w.chip(w.fort_rect(13),"พัฒนากำแพง • %d ชิ้น"%cost(site))
 
 func mark(w,rect,origin,scale_px):
-	if w.camp==w.HOME or (countdown<0 and horde.is_empty()): return
+	if w.camp==w.HOME or (countdown<0 and horde.is_empty() and not w.homestead.alarm): return
 	var red = Color("ff784f")
 	for dir in [Vector2.LEFT,Vector2.UP,Vector2.RIGHT,Vector2.DOWN]:
+		var count=w.homestead.sectors[w.homestead.sector(dir)]
+		if count==0 and countdown<0: continue
 		var end=origin+(w.camp+dir*w.forts[w.camp].r)*scale_px
 		var start=end+dir*26.
 		if rect.grow(-10).has_point(start) and rect.grow(-10).has_point(end):
 			w.hud.draw_line(start,end,red,3.,true)
 			w.hud.draw_colored_polygon(PackedVector2Array([end,end+dir*10+dir.orthogonal()*6,end+dir*10-dir.orthogonal()*6]),red)
-	for e in horde:
+	for e in w.homestead.threats+w.homestead.intruders:
+		if e.hp<=0: continue
 		var q = origin+e.p*scale_px
 		if rect.grow(-7).has_point(q): w.hud.draw_arc(q,6,0,TAU,16,red,1.5,true)
 
@@ -254,7 +257,7 @@ func draw(w):
 	if w.camp==w.HOME or w.map_open or w.managing: return
 	var door = w.openings.entries.get(w.gate(w.camp))
 	if door==null: return
-	var alert = countdown>=0 or not horde.is_empty()
+	var alert = countdown>=0 or not horde.is_empty() or w.homestead.alarm
 	if not alert and w.player.distance_to(door.at)>3.2: return
 	var h = health(w.camp)
 	var ratio = h/maximum(w.camp)
@@ -262,9 +265,10 @@ func draw(w):
 	var col = Color("ff896e") if ratio<.35 else Color("a8e2c0")
 	w.hud.draw_rect(Rect2(p-Vector2(204,0),Vector2(408,76 if alert else 46)),Color("101c21ed"))
 	if alert:
-		var side = ["ตะวันตกเฉียงใต้","ใต้","ตะวันออกเฉียงใต้"][flank+1]
+		var summary=w.homestead.report()
 		var msg = "บุกหลายทิศ • "+(w.construction.duration_text(countdown*w.GAME_MINUTES_PER_SECOND) if countdown>=0 else "เหลือ %d ตัว"%horde.size())
-		w.hud.draw_string(w.ui_font,p+Vector2(-200,25),msg,HORIZONTAL_ALIGNMENT_CENTER,400,20,Color("ffbd80"))
+		if summary!="": msg=summary
+		w.hud.draw_string(w.ui_font,p+Vector2(-200,25),msg,HORIZONTAL_ALIGNMENT_CENTER,400,16 if msg.length()>32 else 20,Color("ffbd80"))
 		p.y += 30
 	var status = "พัง • ซ่อมที่โต๊ะจัดการฐาน" if h<=0 else "เปิดอยู่" if door.open else "ปิดอยู่"
 	w.hud.draw_string(w.ui_font,p+Vector2(-200,24),"ประตู %s    %d / %d"%[status,ceili(h),int(maximum(w.camp))],HORIZONTAL_ALIGNMENT_CENTER,400,18,col)
