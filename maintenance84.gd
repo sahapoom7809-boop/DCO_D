@@ -22,7 +22,7 @@ func eligible(w,g):
 	if g.life.job in [6,7] or g.hp<55 or g.life.energy<22 or w.recovery_team.resting(g): return false
 	if g.life.food<34 and w.stash.get("Food",0)>0: return false
 	if g.life.job==0 and w.command.needs_doctor(w): return false
-	return g.p.distance_to(w.gate(w.camp))<=19.
+	return true
 
 func choose(w):
 	var best=null
@@ -53,7 +53,7 @@ func tick(w,dt):
 	worker=g.id if g!=null else -1
 	if paid or worker<0: return
 	if w.supply.withdraw(w,"Parts",1)!=1: return
-	c.begin(w,10,w.camp,w.gate(w.camp),120)
+	c.begin(w,10,w.camp,w.defense.wire.repair_point(w,w.camp),120)
 	c.job.maintenance84=true
 	w.bonds.news(w,g.title+" รับงานซ่อมรั้วและประตู • ใช้ 1 อะไหล่จากคลัง")
 	if w.auto_save: w.checkpoint()

@@ -305,6 +305,7 @@ func plan(w):
 	h.draw_colored_polygon(outline,Color("28423a"))
 	h.draw_circle(mid+Vector2.DOWN*f.r*scale_map,7,GOLD)
 	h.draw_polyline(outline,Color("afac88"),4,true)
+	w.defense.wire.mark(w,mid,scale_map)
 	var edge=w.rooms.extents(w.SITES.find(w.camp))
 	var span=f.width
 	var boxes=[Rect2(-edge,-2,edge-span,4),Rect2(-2,-5,4,3),Rect2(2,-6,4,4),Rect2(span,-2,edge-span,4),Rect2(-span,-2,span*2,4)]

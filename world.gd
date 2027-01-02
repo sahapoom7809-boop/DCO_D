@@ -421,7 +421,7 @@ func begin_world(resume):
 	frontier.restore(self,expansion)
 	tracks.restore(expansion.get("paths",null))
 	crossings.restore(self,expansion.get("crossings",[]))
-	defense.restore(self,expansion.get("defenses",[]))
+	defense.restore(self,expansion.get("defenses",[]),expansion.get("wire85",{}))
 	for pt in frontier.panels: frontier.reinforce(self,pt)
 	distress.restore(self,expansion.get("distress",[]))
 	for i in expansion.get("climbs53",{}):
@@ -1138,6 +1138,7 @@ func _physics_process(dt):
 		wave = maxf(3.,12.-defense.day)*(.8 if night() else 1.)
 		spawn_local()
 	for e in enemies:
+		if e.get("wire_slow",0.)>0: e.wire_slow-=dt
 		if e.get("ram_lock",0.)>0: e.ram_lock -= dt
 		if e.get("stagger",0)>0:
 			e.stagger -= dt
@@ -1214,7 +1215,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.84.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.85.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1679,7 +1680,7 @@ func checkpoint():
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car or g.life.has("trip"),g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"coast64":{"enabled":coastlands.enabled,"found":coastlands.found},"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"doors77":true,"portals":openings.changed.keys().filter(func(pt):return openings.entries[pt].get("wood",1)>0),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"reserve84":construction.upkeep.reserve,"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"groups66":outbreak.roaming.save(self),"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car or g.life.has("trip"),g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"coast64":{"enabled":coastlands.enabled,"found":coastlands.found},"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"doors77":true,"portals":openings.changed.keys().filter(func(pt):return openings.entries[pt].get("wood",1)>0),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"wire85":defense.wire.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"reserve84":construction.upkeep.reserve,"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"groups66":outbreak.roaming.save(self),"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
 	save_timer = 15.0
 	save_status = "SAVED" if store_run(state) else "SAVE FAILED"
 
@@ -3952,7 +3953,7 @@ func fort_input(e):
 		return
 	if i in [12,13]: defense.order(self,i==13)
 	elif i==11:
-		if camp not in defense.spikes: construction.start(self,9,camp,gate(camp)+Vector2.DOWN,2,120)
+		defense.wire.order(self)
 	elif i==10: construction.undo(self)
 	elif i==9:
 		if construction.total(camp)<construction.limit(self,camp): construction.start(self,6,camp,construction.anchor(self,camp,construction.total(camp)),3,240)
@@ -3983,6 +3984,7 @@ func draw_fort():
 	for q in f.outline: outline.append(mid+q*scale_map)
 	hud.draw_colored_polygon(outline,Color("294239"))
 	hud.draw_polyline(outline,Color("bbac87"),4,true)
+	defense.wire.mark(self,mid,scale_map)
 	for segment in f.dividers:
 		hud.draw_rect(Rect2(mid+(segment-camp)*scale_map-Vector2.ONE*scale_map*.29,Vector2.ONE*scale_map*.58),Color("a09272"))
 	for door in f.doors:
@@ -4017,7 +4019,9 @@ func draw_fort():
 	var cap = construction.limit(self,camp)
 	var label = "[7] ป้อม %d/%d • 3 ชิ้น • 4 ชม."%[built,cap]
 	if built>=cap: label = "ป้อมครบ %d แห่ง • ยาม %d คน"%[cap,guards.filter(func(a):return a.get("tower",false) and a.active).size()]
-	chip(fort_rect(11),"ติดตั้งกับดักแล้ว" if camp in defense.spikes else "[8] กับดักหนาม • 2 ชิ้น • 2 ชม.")
+	chip(fort_rect(11),defense.wire.caption(self))
+	if construction.job.is_empty():
+		journey.chat.fit(self,p+Vector2(-491,66),defense.wire.status(self),397,18,mint)
 	var slot_number = construction.position_of(6)
 	if slot_number>=0: label = "ป้อมยาม • "+("กำลังสร้าง" if slot_number==0 else "รอคิว %d"%slot_number)
 	chip(fort_rect(9),label)

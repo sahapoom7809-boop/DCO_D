@@ -47,7 +47,7 @@ func restore(w,data):
 	job.erase("paid_from_store")
 	if not job.is_empty():
 		if job.kind<TOWER: job.at=w.pad_at(job.site,job.kind)
-		elif job.kind in [7,10,11]: job.at=w.gate(job.site)
+		elif job.kind in [7,11]: job.at=w.gate(job.site)
 		if job.total<=12.:
 			var fraction = job.done/job.total
 			job.total = 120. if job.kind in [GATE,CLINIC] else 240. if job.kind==TOWER else 60.*(3+w.level(job.kind))
@@ -55,7 +55,7 @@ func restore(w,data):
 		scaffold(w)
 
 func name_of(w,k):
-	return w.FAC[k] if k<6 else ["ป้อมยาม","ซ่อมประตู","คลินิก","กับดักหนาม","ซ่อมกำแพงและประตู","พัฒนากำแพงและประตู"][k-6]
+	return w.FAC[k] if k<6 else ["ป้อมยาม","ซ่อมประตู","คลินิก","แนวป้องกันรอบฐาน","ซ่อมกำแพงและประตู","พัฒนากำแพงและประตู"][k-6]
 
 func position_of(k):
 	if job.is_empty(): return -1
@@ -183,7 +183,7 @@ func work(w,g,dt):
 	if job.get("maintenance84",false) and (g.id!=upkeep.worker or not upkeep.eligible(w,g)):
 		if g.life.job==9: w.end_shift(g)
 		return false
-	if job.is_empty() or w.homestead.alarm or (g.order=="base" and (w.patrol.shift(w,g)!=0 or g.life.job in [6,7] or g.life.food<34 and w.stash.get("Food",0)>0)) or g.get("tower",false) or not g.joined or g.order not in ["base","follow"] or g.hp<55 or g.life.energy<22 or g.p.distance_to(job.at)>19 or g.life.preference==8:
+	if job.is_empty() or w.homestead.alarm or (g.order=="base" and (w.patrol.shift(w,g)!=0 or g.life.job in [6,7] or g.life.food<34 and w.stash.get("Food",0)>0)) or g.get("tower",false) or not g.joined or g.order not in ["base","follow"] or g.hp<55 or g.life.energy<22 or (g.p.distance_to(job.at)>19 and (job.kind!=10 or not w.supply.on_site(w,g))) or g.life.preference==8:
 		if g.life.job==9: w.end_shift(g)
 		return false
 	if g.life.job!=9:
@@ -193,7 +193,7 @@ func work(w,g,dt):
 		var best = INF
 		for i in 16:
 			var spot = (aim+Vector2.from_angle(i*TAU/16)*2.).round()
-			if job.kind in [10,11] and not w.homestead.inside(w,job.site,spot): continue
+			if job.kind in [9,10,11] and not w.homestead.inside(w,job.site,spot): continue
 			if not w.floor_clear(spot) or w.occupied_by_actor(spot,g.body): continue
 			if w.guards.any(func(a):return a.life.job==9 and a.life.target==spot): continue
 			if g.p.distance_to(spot)<best:

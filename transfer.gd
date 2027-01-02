@@ -187,7 +187,7 @@ func valid(s):
 			if works.size()!=4 or not works[2] is Array or kind not in works[2] or not credit[kind] is int or credit[kind] not in range(1,5): return false
 		if not job.is_empty():
 			if not job.has_all(["kind","site","at","total","done"]) or job.kind not in range(12) or not point(job.at): return false
-			if not job.total is float or not job.done is float or not (job.done>=0 and job.done<=job.total and job.total in [6.,8.,10.,12.,120.,180.,240.,300.]): return false
+			if not job.total is float or not job.done is float or not (job.done>=0 and job.done<=job.total and (job.total in [6.,8.,10.,12.,120.,180.,240.,300.] or job.kind==9 and job.total in [360.,420.,480.])): return false
 			if job.kind==8:
 				if job.site!=Vector2(0,10) or s[5]: return false
 			elif not s[22].has(job.site): return false
@@ -227,6 +227,14 @@ func valid(s):
 				if not s[22].has(site) or not s[22][site][0] or not list(gate_state,2): return false
 				if not gate_state[0] is int or gate_state[0]<0 or gate_state[0]>10000000: return false
 				if not gate_state[1] is float or not (0.<=gate_state[1] and gate_state[1]<=100.+70.*gate_state[0]): return false
+		var wire=bag[23].get("wire85",{})
+		if not wire is Dictionary or wire.size()>d[3].size(): return false
+		for site in wire:
+			var row=wire[site]
+			if site not in d[3] or not list(row,2) or not row[0] is int or row[0] not in range(1,5): return false
+			if not row[1] is Dictionary or row[1].size()>96: return false
+			for wire_id in row[1]:
+				if not wire_id is int or wire_id not in range(96) or not row[1][wire_id] is int or row[1][wire_id] not in range(1,28): return false
 		for gate in d[3]:
 			if not s[22].has(gate): return false
 		for idx in d[4]:

@@ -1,6 +1,7 @@
 extends RefCounted
 
 var spikes = {}
+var wire=preload("res://perimeter85.gd").new()
 var day = 1
 var next = 2
 var countdown = -1.
@@ -15,12 +16,14 @@ var next_bang = 0.
 func save(w):
 	return [day,next,countdown,spikes.keys(),horde.filter(func(e):return e in w.enemies).map(func(e):return w.enemies.find(e)),0.,gates.duplicate(true),flank,wins]
 
-func restore(w,data):
+func restore(w,data,extra={}):
 	if data.is_empty(): return
 	day = data[0]
 	next = data[1]
 	countdown = data[2]
-	for site in data[3]: build(w,site)
+	for site in data[3]:
+		var row=extra.get(site,[1,{}])
+		wire.build(w,site,row[0],row[1])
 	for id in data[4]:
 		if id<w.enemies.size(): horde.append(w.enemies[id])
 	if data.size()==9:
@@ -32,16 +35,7 @@ func restore(w,data):
 	for site in gates: render_gate(w,site)
 
 func build(w,site):
-	spikes[site] = true
-	var gate = w.gate(site)
-	for side in [-1,1]:
-		for i in 9:
-			var at = gate+Vector2(side*(.9+i*.33),1.14)
-			w.block(w,w.pos(at,.34),Vector3(.29,.22,.82),"65472e")
-			for j in 2:
-				var peg = w.drum(w,w.pos(at+Vector2(0,j*.39),.48),.076,.86,"99805b",.008)
-				peg.rotation.x = .62
-		w.block(w,w.pos(gate+Vector2(side*2.2,1.34),.23),Vector3(3.04,.28,.24),"77593a")
+	wire.build(w,site,mini(4,spikes.get(site,0)+1))
 
 func raid(w):
 	var directions=[Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT,Vector2.UP]
@@ -128,19 +122,7 @@ func tick(w,dt):
 		w.notice = "ป้องกันฐานสำเร็จ • เก็บอะไหล่ได้ 2 ชิ้น"
 		w.notice_time = 4.
 		if w.auto_save: w.checkpoint()
-	if w.camp in spikes:
-		for e in w.enemies.duplicate():
-			var d = (e.p-gate).abs()
-			if d.x>3.9 or d.y>2.1 or e.p.y<gate.y: continue
-			if e.get("thorn",0.)>0:
-				e.thorn -= delta
-				continue
-			e.thorn = 2.
-			e.hp -= 1
-			e.stagger = .24
-			if e.hp<=0:
-				w.collapse(e.body,Vector2.DOWN)
-				w.enemies.erase(e)
+	wire.tick(w,delta)
 
 func tier(site):
 	return gates.get(site,[0,100.])[0]
@@ -193,6 +175,7 @@ func finish(w,site,upgrade):
 	var rank=tier(site)+int(upgrade)
 	gates[site]=[rank,100.+70.*rank]
 	w.frontier.mend(w,site)
+	wire.mend(w,site)
 	for pt in w.frontier.panels:
 		if w.frontier.panels[pt].site==site: w.frontier.reinforce(w,pt)
 	for pt in w.crossings.pieces:
@@ -207,7 +190,7 @@ func finish(w,site,upgrade):
 		w.openings.pending[at]=1.
 
 func needs_repair(w,site):
-	if health(site)<maximum(site) or w.frontier.damaged(site): return true
+	if health(site)<maximum(site) or w.frontier.damaged(site) or wire.damaged(site): return true
 	for pt in w.crossings.pieces:
 		var old=w.crossings.pieces[pt]
 		if pt.distance_to(site)<=w.forts[site].r+11. and old[1]<(100 if old[0] else 50): return true
@@ -226,11 +209,11 @@ func order(w,upgrade):
 	elif c.budget(w,site)<(cost(site) if upgrade else 1): msg="อะไหล่ไม่พอ • ใช้ของในคลังได้ที่โต๊ะฐาน"
 	else:
 		w.activities.stop(w)
-		c.start(w,11 if upgrade else 10,site,w.gate(site),cost(site) if upgrade else 1,180 if upgrade else 120)
+		c.start(w,11 if upgrade else 10,site,w.gate(site) if upgrade else wire.repair_point(w,site),cost(site) if upgrade else 1,180 if upgrade else 120)
 		w.crossings.shown=false
 		w.ops.shown=false
 		w.team_open=false
-		msg="ไปที่ประตูฐานแล้วกดเข้าร่วมก่อสร้าง"
+		msg="ไปที่จุดซ่อมแล้วกดเข้าร่วมก่อสร้าง"
 	c.report(w,msg)
 	return msg
 

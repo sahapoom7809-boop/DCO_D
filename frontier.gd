@@ -272,7 +272,10 @@ func siege(w,e,dt):
 		w.mixer.play(w,"pound",target,-4.,16.,.78,2)
 		if target==gate: w.defense.damage(w,9.)
 		else:
-			damage[target]=minf(130.,damage.get(target,0.)+1300./w.defense.wall_max(w.camp))
+			var wire=w.defense.wire
+			var index=wire.nearest(w,w.camp,target,1.)
+			var armor=.5 if index>=0 and w.defense.spikes[w.camp]==4 else 1.
+			damage[target]=minf(130.,damage.get(target,0.)+armor*1300./w.defense.wall_max(w.camp))
 			sync(w,target)
 			if damage[target]>=130.:
 				w.notice="กำแพงแตก! ซ่อมพร้อมประตูที่โต๊ะฐาน"

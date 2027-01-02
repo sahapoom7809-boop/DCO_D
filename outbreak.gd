@@ -65,6 +65,9 @@ func assign(w,e,k):
 		for side in [-1,1]: w.oval(coat,Vector3(.29*side,1.36,0),Vector3(.42,.39,.44),c)
 
 func speed(w,e):
+	return speed_free(w,e)*(.54 if e.get("wire_slow",0.)>0. else 1.)
+
+func speed_free(w,e):
 	if e.get("variant",0)==6 and w.night() and e.get("burst76",0.)>0.: return 2.35
 	return [1.,1.64,.75,.94,.85,.83,.91,.81][e.get("variant",0)]*(1.1 if w.night() else 1.)*(1.+minf(.55,(w.defense.day-1)*.028))
 
