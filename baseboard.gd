@@ -449,14 +449,16 @@ func doctor(w):
 	return null
 
 func can_repair(w,g):
-	return g.bio.job==1 and ready_worker(w,g) and w.level(4)>0 and not batches.has(4) and not w.driving and not w.patrol.away() and w.car_pos.distance_to(w.camp)<=28. and w.fleet.hp<w.fleet.HP[w.fleet.kind] and w.stash.get("Parts",0)>maxi(2,w.construction.upkeep.reserve)
+	return g.bio.job==1 and ready_worker(w,g) and w.level(4)>0 and not batches.has(4) and not w.driving and not w.patrol.away() and w.car_pos.distance_to(w.camp)<=28. and w.fleet.hp<w.fleet.HP[w.fleet.kind] and w.stash.get("ToolKit",0)+w.stash.get("ProKit",0)>0
 
 func repair_car(w,g):
 	if not can_repair(w,g) or not g.active or g.life.job!=4: return false
-	if w.supply.withdraw(w,"Parts",1)!=1: return false
+	var kit="ToolKit" if w.stash.get("ToolKit",0)>0 else "ProKit"
+	if w.supply.withdraw(w,kit,1)!=1: return false
+	if kit=="ProKit": w.fleet.motor.service(w.ops.car)
 	w.fleet.motor.service(w.ops.car)
-	w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+w.skills.service(w,g))
-	w.bonds.news(w,g.title+" ซ่อมรถแล้ว • อะไหล่ −1")
+	w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+w.skills.service(w,g)+(35 if kit=="ProKit" else 0))
+	w.bonds.news(w,g.title+" ซ่อมรถแล้ว • ชุดซ่อม −1")
 	return true
 
 func priority(w,g):

@@ -2,7 +2,7 @@ extends RefCounted
 
 # Only inactive survivors live here. The active bag stays in the legacy save fields.
 var catalog=preload("res://catalog.gd").new()
-const TOOLS=["Knife","Bat","Crowbar","Axe","Machete","Hammer","Pipe","Spade"]
+const TOOLS=["Knife","Bat","Crowbar","Axe","Machete","Hammer","Pipe","Spade"]+preload("res://outfitter86.gd").MELEE
 const SLOTS=["Pistol","Rifle","Medkit","Food","Pistol rounds","Rifle rounds","Parts","Power cell","Helmet","Vest","","Knife","Bat","Crowbar","Axe",""]
 var packs={}
 var locker={}
@@ -19,6 +19,7 @@ func restore(expansion):
 	packs=expansion.get("packs",{}).duplicate(true)
 	for b in packs.values():
 		if b.pockets.size()==28: b.pockets.append_array(catalog.ADDITIONAL_SLOTS)
+		if b.pockets.size()==40: b.pockets.append_array(catalog.EXTRA.slice(24))
 		for k in catalog.STACK:
 			if not b.counts.has(k): b.counts[k]=0
 		while b.cylinders.size()<4: b.cylinders.append(0)
@@ -104,6 +105,9 @@ func withdraw(w,index):
 	var taken=0
 	for key in keys:
 		if key in w.owned: continue
+		if not w.outfit.fits(w,key,1,locker[key][0]):
+			w.outfit.message="น้ำหนักหรือช่องไม่พอ"
+			continue
 		var loaded=locker[key].pop_front()
 		if locker[key].is_empty(): locker.erase(key)
 		var i=catalog.GUNS.find(key)
@@ -141,17 +145,18 @@ func valid(expansion,size):
 			for i in b[k].size():
 				if not quantity(b[k][i],1000000 if k=="reserve" else catalog.CAP[i+(2 if k=="cylinders" else 0)]): return false
 		for k in ["gear","counts"]:
-			var keys=["Helmet","Vest"] if k=="gear" else catalog.STACK.slice(0,6) if legacy else catalog.STACK
+			var keys=["Helmet","Vest"] if k=="gear" else catalog.STACK.slice(0,6) if legacy else catalog.STACK.slice(0,14) if b.pockets.size()==40 else catalog.STACK
 			if not b[k] is Dictionary or b[k].size()!=keys.size(): return false
 			for item in keys:
 				if not quantity(b[k].get(item)): return false
 		if not b.worn is Array or not b.owned is Array or not b.pockets is Array: return false
 		for k in b.worn:
-			if k not in b.gear or b.gear[k]<1 or b.worn.count(k)!=1: return false
+			if b.gear.get(k,b.counts.get(k,0))<1: return false
+		if not catalog.Outfit.new().valid_worn(b.worn): return false
 		for k in b.owned:
 			if k not in TOOLS+catalog.GUNS or b.owned.count(k)!=1: return false
 		if b.selected not in ["Fists"]+b.owned or b.preferred not in ["Fists"]+b.owned: return false
-		var slots=SLOTS+(catalog.EXTRA.slice(0,12) if legacy else catalog.EXTRA)
+		var slots=SLOTS+(catalog.EXTRA.slice(0,12) if legacy else catalog.EXTRA.slice(0,24) if b.pockets.size()==40 else catalog.EXTRA)
 		if b.pockets.size()!=slots.size(): return false
 		for k in b.pockets:
 			if k not in slots: return false

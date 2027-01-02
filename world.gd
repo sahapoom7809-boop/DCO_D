@@ -358,6 +358,7 @@ func finish_map():
 	journal.bind(self)
 	crossings.build(self)
 	stock.loose_supplies(self)
+	outfit.supply(self)
 	daily.snapshot(self)
 	streets.flush(self)
 	roll_locations(profile_rng)
@@ -1215,7 +1216,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.85.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.86.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -2701,6 +2702,10 @@ func begin_search(p,mode=0):
 		caches[p].seen=true
 		caches[p].face.hide()
 		take(-1)
+		if not caches[p].items.is_empty():
+			caches[p].seen=false
+			caches[p].face.show()
+			opened=null
 		if auto_save: checkpoint()
 		return
 	scavenging.begin(self,p,mode)
@@ -2712,6 +2717,8 @@ func advance_search(dt):
 		return
 	if not scavenging.advance(self,dt): return
 	reset_bag()
+	outfit.remote_page=0
+	outfit.message=""
 	opened = searching
 	searching = null
 	if not caches[opened].seen:
@@ -2732,9 +2739,15 @@ func take(index):
 	if opened==null and not near_store(): return
 	var items = container_items()
 	if index>=items.size(): return
+	var picked=[]
+	outfit.message=""
 	var keys = items.keys() if index<0 else [items.keys()[index]]
 	for key in keys:
-		var number = items[key]
+		if key in owned: continue
+		var number = outfit.fits(self,key,items[key])
+		if number<items[key]: outfit.message="น้ำหนักหรือช่องไม่พอ • ของที่เหลือยังอยู่ที่เดิม"
+		if number<=0: continue
+		picked.append(thai(key))
 		match key:
 			"Power cell": boxes.erase(opened)
 			"Helmet","Vest": gear[key] += number
@@ -2754,10 +2767,11 @@ func take(index):
 					if key=="SMG": stock.cylinders[2]=15
 					if key=="DMR": stock.cylinders[3]=5
 					if selected=="Fists" or key=="Rifle": choose_weapon(key)
-		items.erase(key)
+		items[key]-=number
+		if items[key]<=0: items.erase(key)
 		if key in stock.EXTRA: stock.page = stock.page_of(pockets,key)
-	if not keys.is_empty(): mixer.play(self,"grab",player,-7.)
-	notice = "ไม่พบของ" if keys.is_empty() else "เก็บแล้ว  "+", ".join(keys.map(func(k):return thai(k)))
+	if not picked.is_empty(): mixer.play(self,"grab",player,-7.)
+	notice = outfit.message if outfit.message!="" else "เก็บแล้ว  "+", ".join(picked) if picked else "ไม่มีของใหม่"
 	notice_time = 1.7
 	if items.is_empty() and opened!=null:
 		opened = null
@@ -3461,8 +3475,8 @@ func pin(rect,origin,p,s,c,r):
 		hud.draw_circle(q,r+1.5,Color("152528"))
 		hud.draw_circle(q,r,Color(c))
 
-func item_art(center,key):
-	hud.draw_set_transform(center,0,Vector2(.86,.86))
+func item_art(center,key,scale_factor=.86):
+	hud.draw_set_transform(center,0,Vector2.ONE*scale_factor)
 	var cream = Color("f5e6bf")
 	var gold = Color("ffbe58")
 	var dark = Color("152325")
@@ -3471,6 +3485,7 @@ func item_art(center,key):
 	hud.draw_rect(Rect2(-34,-33,68,66),Color("627670"),false,1)
 	hud.draw_circle(Vector2(3,5),25,Color("0a161886"))
 	match key:
+		_ when key in outfit.DATA: outfit.icon(hud,key,edge,gold)
 		_ when key in stock.EXTRA: stock.icon(hud,key,edge,gold)
 		"Power cell":
 			for x in [-12,5]: hud.draw_rect(Rect2(x,-24,8,6),edge)
@@ -4086,6 +4101,7 @@ func meadow(site):
 
 const TH = {"POWER":"แบตเตอรี่","RELAY":"สถานีสื่อสาร","MOVE":"เดิน","FIRE":"ยิง","PLAY AGAIN":"เริ่มใหม่","CANCEL SEARCH":"หยุดค้นหา","EXIT TRUCK":"ลงรถ","RESCUE":"ช่วยหมอ","CLEAR GATE FIRST":"กำจัดซอมบี้หน้าประตู","CLEAR AREA FIRST":"กำจัดซอมบี้ในพื้นที่","CLAIM BASE":"ตรวจสิทธิ์ยึดฐาน","MANAGE BASE":"โต๊ะจัดการฐาน","BUILD CLINIC":"สร้างห้องพยาบาล","DRIVE":"ขับรถ","FRIDGE":"ตู้เย็น","DRAWERS":"ลิ้นชัก","POWER BANK":"ตู้แบตเตอรี่","MEDICINE":"ตู้ยา","TOOLBOX":"กล่องเครื่องมือ","GUN LOCKER":"ตู้ปืน","AMMO":"ตู้กระสุน","Pistol":"ปืนพก","Helmet":"หมวกนิรภัย","Vest":"เสื้อเกราะ","Power cell":"แบตเตอรี่","Parts":"อะไหล่","Food":"อาหาร","Medkit":"ชุดปฐมพยาบาล","Pistol rounds":"กระสุนปืนพก","Rifle rounds":"กระสุนไรเฟิล","Rifle":"ปืนไรเฟิล","MEDIC":"หมอ","HELP":"ช่วยด้วย","NOK":"นก","KAI":"ไก่","MIN":"มิน","DOC":"หมอ","DEFEND":"ป้องกัน","RETREAT":"ถอย","REST":"พัก","RETURN":"กลับฐาน","SEARCH":"ค้นหา","SCOUT":"สำรวจ","TRUCK":"รถกระบะ","DRIVING":"กำลังขับรถ","MELEE":"ประชิด","RELOADING":"เติมกระสุน","RIFLE  [2]":"ไรเฟิล  [2]","PISTOL  [1]":"ปืนพก  [1]","PACK  [TAB]":"กระเป๋า [Tab]","CLOSE":"ปิด","SAVE":"บันทึก","SAVED":"บันทึกแล้ว","SAVE FAILED":"บันทึกไม่สำเร็จ","PATROL":"ลาดตระเวน","IDLE":"รอ"}
 func thai(txt):
+	if txt in outfit.DATA: return outfit.DATA[txt][0]
 	if txt in stock.names: return stock.names[txt]
 	if txt in CLOSE: return CLOSE[txt][5]
 	if TH.has(txt): return TH[txt]
@@ -4096,6 +4112,7 @@ func thai(txt):
 	if txt.begins_with("OPEN "): return "เปิด"+thai(txt.substr(5))
 	return txt.replace("  NIGHT","  กลางคืน").replace("  DAY","  กลางวัน")
 
+var outfit=preload("res://outfitter86.gd").new()
 var gear = {"Helmet":0,"Vest":0}
 var worn = []
 var pockets=[]
@@ -4112,7 +4129,7 @@ func page_button():
 	return Rect2(hud.size/2+Vector2(-212,188),Vector2(134,52))
 
 func turn_page():
-	stock.page = (stock.page+1)%3
+	stock.page = (stock.page+1)%5
 	reset_bag()
 	hud.queue_redraw()
 
@@ -4122,13 +4139,14 @@ func reset_bag():
 	last_tap = 0
 
 func protection():
-	return int("Helmet" in worn)+2*int("Vest" in worn)
+	return outfit.armor(worn)
 
 func show_armor():
 	if armor_models.is_empty():
 		armor_models.Helmet = oval(hero.get_node("Head"),Vector3(0,.092,.012),Vector3(.272,.176,.305),"797850")
 		armor_models.Vest = oval(hero,Vector3(0,1.25,0),Vector3(.565,.55,.41),"4b503d")
 	for key in armor_models: armor_models[key].visible = key in worn
+	outfit.visuals(self)
 
 func near_store():
 	return camp!=HOME and homestead.at_table(self,camp)
@@ -4167,7 +4185,7 @@ func deposit(k):
 
 func bag_rect(i):
 	var p = hud.size/2
-	if i>=32: return Rect2(p+Vector2(-557+(i-32)*82,-128),Vector2(68,68))
+	if i>=32: return Rect2(p+Vector2(-557+(i-32)%3*92,-158+int((i-32)/3)*85),Vector2(63,61))
 	if i>=16: return Rect2(p+Vector2(227+(i-16)%4*78,-180+(i-16)/4*77),Vector2(70,70))
 	if i<4: return Rect2(p+Vector2(-208+i*84,-180),Vector2(70,70))
 	return Rect2(p+Vector2(-208+(i-4)%4*84,-55+(i-4)/4*77),Vector2(70,70))
@@ -4185,14 +4203,20 @@ func bag_button(i):
 	if i>=4: return Rect2(p+Vector2(223+(i-4)*158,149),Vector2(150,64))
 	return Rect2(p+Vector2(-560+i*283,250),Vector2(270,56))
 
+func remote_button():
+	return Rect2(hud.size*.5+Vector2(185,-241),Vector2(148,51))
+
+func remote_offset():
+	outfit.remote_page=mini(outfit.remote_page,maxi(0,int((container_items().size()-1)/16)))
+	return outfit.remote_page*16
+
 func slot_key(i):
 	if i<0: return ""
-	if i>=32:
-		var name_key = ["Helmet","Vest",selected if selected!="Fists" else ""][i-32]
-		return name_key if i==34 or name_key in worn else ""
+	if i>=32: return (selected if selected!="Fists" else "") if i==34 else outfit.equipped(worn,i-32)
 	if i>=16:
 		var keys = container_items().keys()
-		return keys[i-16] if i-16<keys.size() else ""
+		var offset=i-16+remote_offset()
+		return keys[offset] if offset<keys.size() else ""
 	var k = pockets[stock.slot(i)]
 	return k if carried().get(k,0)>int(k in worn) else ""
 
@@ -4200,8 +4224,10 @@ func activate_slot(i):
 	var k = slot_key(i)
 	if k=="": return
 	if i>=16 and i<32:
-		take(i-16)
+		take(i-16+remote_offset())
 	elif k=="Shells": reload_gun()
+	elif outfit.group(k)>=0: outfit.wear(self,k)
+	elif k in outfit.ITEMS: outfit.consume(self,k)
 	elif k in stock.STACK: stock.use(self,k)
 	elif k in gear:
 		if k in worn: worn.erase(k)
@@ -4226,14 +4252,14 @@ func drop_slot(a,b):
 			reset_bag()
 			return
 		var page_before = stock.page
-		take(a-16)
+		take(a-16+remote_offset())
 		stock.page = page_before
 		var j = pockets.find(k)
 		if j>=0:
 			pockets[j] = pockets[stock.slot(b)]
 			pockets[stock.slot(b)] = k
-	elif a>=32 and a<34 and b<16: activate_slot(a)
-	elif b==32 and k=="Helmet" or b==33 and k=="Vest" or b==34 and k in owned:
+	elif a>=32 and a!=34 and b<16: activate_slot(a)
+	elif b>=32 and (outfit.group(k)==b-32 or b==34 and k in owned):
 		if a<16: activate_slot(a)
 	reset_bag()
 
@@ -4264,6 +4290,8 @@ func bag_action(i):
 			pockets = pockets.slice(0,4)+sorted
 			stock.page = 0
 		7:
+			outfit.message=""
+			outfit.remote_page=0
 			opened = null
 			pack = false
 	reset_bag()
@@ -4278,7 +4306,7 @@ func bag_input(e):
 		elif e.keycode in keys: bag_action(keys.find(e.keycode))
 		elif e.keycode>=KEY_1 and e.keycode<=KEY_9:
 			var i = e.keycode-KEY_1
-			if opened!=null: take(i)
+			if opened!=null: take(i+remote_offset())
 			else: activate_slot(i)
 		hud.queue_redraw()
 		return
@@ -4289,9 +4317,15 @@ func bag_input(e):
 	if not (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)): return
 	pointer = e.position
 	var idx = -1
-	for i in 35:
+	for i in 38:
 		if bag_rect(i).has_point(pointer): idx = i
 	if e.pressed:
+		outfit.message=""
+		if container_items().size()>16 and remote_button().has_point(pointer):
+			outfit.remote_page=(outfit.remote_page+1)%ceili(container_items().size()/16.)
+			reset_bag()
+			hud.queue_redraw()
+			return
 		if page_button().has_point(pointer):
 			turn_page()
 			return
@@ -4331,18 +4365,22 @@ func draw_bag():
 	var hint="แตะดูข้อมูล • แตะซ้ำเพื่อใช้หรือหยิบ • ลากเพื่อย้าย"
 	if opened==null and near_store() and personal.weapons_page:
 		hint=personal.feedback if personal.feedback!="" else "เลือกอาวุธในกระเป๋าแล้วแตะฝาก • แตะซ้ำในตู้เพื่อหยิบ"
+	if outfit.message!="": hint=outfit.message
 	journey.chat.fit(self,p+Vector2(-218,-267),hint,662,20,mint)
 	label_at(p+Vector2(-555,-203),"อุปกรณ์ที่สวม",23,plain)
 	label_at(p+Vector2(-209,-201),"ช่องด่วน   1–4",22,gold)
-	journey.chat.fit(self,p+Vector2(-209,-71),"เป้ • %.1f กก. • วิ่ง %d%%"%[field.mass(self),roundi(100.-32.*field.strain(self))],350,20,gold)
+	var used=outfit.usage(self)
+	var cap=outfit.limit(worn)
+	journey.chat.fit(self,p+Vector2(-209,-71),"%d/%d ช่อง • %.1f/%d กก. • วิ่ง %d%%"%[used[0],cap[0],used[1],cap[1],roundi(100.-32.*field.strain(self))],364,19,Color("ff997a") if used[0]>=cap[0] or used[1]>=cap[1] else gold)
 	var remote = opened!=null or near_store()
 	var preview = "" if remote else inspect_key()
-	label_at(p+Vector2(226,-201),thai(caches[opened].kind) if opened!=null else ("ตู้อาวุธ" if personal.weapons_page else "คลังฐาน") if remote else "ตรวจอาวุธ" if preview!="" else "คลังอยู่ที่โต๊ะแผนที่",22,gold)
+	if container_items().size()>16: chip(remote_button(),"คลัง %d/%d ›"%[1+int(remote_offset()/16),ceili(container_items().size()/16.)])
+	else: label_at(p+Vector2(226,-201),thai(caches[opened].kind) if opened!=null else ("ตู้อาวุธ" if personal.weapons_page else "คลังฐาน") if remote else "ตรวจอาวุธ" if preview!="" else "คลังอยู่ที่โต๊ะแผนที่",22,gold)
 	var at_desk=opened==null and remote
 	if at_desk: chip(bag_button(1),"ไปคลังของ [U]" if personal.weapons_page else "ไปตู้อาวุธ [U]")
 	var items = container_items()
 	var counts = carried()
-	for i in 35:
+	for i in 38:
 		var rect = bag_rect(i)
 		var k = slot_key(i)
 		hud.draw_rect(rect,Color("213037" if i<16 else "302e29" if remote else "1b2528"))
@@ -4350,24 +4388,25 @@ func draw_bag():
 			item_art(rect.get_center(),k)
 			var n = items[k] if i>=16 and i<32 else counts[k]-int(k in worn) if i<16 else 1
 			if n>1: label_at(rect.end-Vector2(29,5),str(n),18,plain)
-		if i>=32: label_at(rect.position-Vector2(0,10),["ศีรษะ","ลำตัว","อาวุธ"][i-32],16,mint)
+		if i>=32: label_at(rect.position-Vector2(0,4),["ศีรษะ","ลำตัว","อาวุธ","มือ","เท้า","เป้"][i-32],16,mint)
 		hud.draw_rect(rect,gold if i==selection else Color("536765"),false,3 if i==selection else 1)
 	if at_desk and personal.weapons_page and items.is_empty():
 		label_at(p+Vector2(243,-41),"ลากอาวุธมาฝากที่นี่",19,mint)
 	if opened!=null and items.is_empty(): label_at(p+Vector2(240,90),"ว่างเปล่า • ถูกค้นไปแล้ว",18,gold)
 	if preview!="": armory.panel(self,p+Vector2(218,-182),preview)
 	for j in 4:
-		var q = p+Vector2(-555,-7+j*43)
+		var q = p+Vector2(-555,16+j*34)
 		var value = [hp,energy,food,protection()*10][j]
 		label_at(q,["ชีวิต","กำลัง","อาหาร","เกราะ"][j],19,plain)
 		hud.draw_rect(Rect2(q+Vector2(70,-14),Vector2(131,11)),Color("33403f"))
 		hud.draw_rect(Rect2(q+Vector2(70,-14),Vector2(131.*value/[skills.max_hp(self),skills.max_energy(self),100,100][j],11)),[Color("d26958"),mint,gold,Color("87b2dd")][j])
 		label_at(q+Vector2(211,0),str(int(value)),18,plain)
-	chip(page_button(),"หน้า %d/3 [V]"%(1+stock.page))
+	chip(page_button(),"หน้า %d/5 [V]"%(1+stock.page))
 	var chosen = slot_key(selection)
 	if chosen!="":
-		label_at(p+Vector2(-555,176),thai(chosen),20,gold)
+		journey.chat.fit(self,p+Vector2(-555,169),"%s • %.2f กก. • %d/ช่อง"%[thai(chosen),outfit.kg(self,chosen),outfit.stack(chosen)],299,19,gold)
 		var info="พกไว้ • ฝึกจากการกระทำเร็วขึ้น 25%" if chosen in stock.BOOKS else INFO.get(chosen,stock.NOTES.get(chosen,""))
+		if chosen in outfit.DATA: info=outfit.DATA[chosen][2]
 		if at_desk and personal.weapons_page and selection>=16 and selection<32:
 			info="มีอาวุธนี้แล้ว" if chosen in owned else "กระสุนในปืน %d นัด"%personal.locker[chosen][0] if chosen in stock.GUNS else "แตะซ้ำเพื่อหยิบอาวุธ"
 		journey.chat.fit(self,p+Vector2(-555,211),info,302,18,plain)
@@ -4375,7 +4414,7 @@ func draw_bag():
 	else: label_at(p+Vector2(-555,193),"แตะอาวุธเพื่อดูภาพขยาย",18,mint)
 	for i in 8:
 		if i==1 or (not remote and i in [4,5]): continue
-		chip(bag_button(i),[("เลือกสิ่งของเพื่อใช้" if chosen=="" else ("หยิบ " if selection>=16 and selection<32 else "ดูผล " if chosen in stock.ALL_MANUALS else "ใช้ ")+thai(chosen)+"  [Enter]"),"",("ให้หมอตาม" if stationed else "ให้หมอรอ") if recruited and player.distance_to(camp)<=2.5 and guards[3].p.distance_to(player)<=4 and not driving else "ไปที่ฐานพร้อมหมอ",thai(save_status),"หยิบอาวุธ [E]" if at_desk and personal.weapons_page else "เก็บหมด [E]",("ฝากชิ้นนี้ [P]" if selection>=0 and selection<16 and chosen in owned else "ฝากทุกชิ้น [P]") if at_desk and personal.weapons_page else "ฝากหมด [P]","จัดเรียง [T]","ปิด"][i])
+		chip(bag_button(i),[("เลือกสิ่งของเพื่อใช้" if chosen=="" else ("หยิบ " if selection>=16 and selection<32 else "ถอด " if selection>=32 and selection!=34 else "สวม " if outfit.group(chosen)>=0 else "ดูผล " if chosen in stock.ALL_MANUALS else "ใช้ ")+thai(chosen)+"  [Enter]"),"",("ให้หมอตาม" if stationed else "ให้หมอรอ") if recruited and player.distance_to(camp)<=2.5 and guards[3].p.distance_to(player)<=4 and not driving else "ไปที่ฐานพร้อมหมอ",thai(save_status),"หยิบอาวุธ [E]" if at_desk and personal.weapons_page else "เก็บหมด [E]",("ฝากชิ้นนี้ [P]" if selection>=0 and selection<16 and chosen in owned else "ฝากทุกชิ้น [P]") if at_desk and personal.weapons_page else "ฝากหมด [P]","จัดเรียง [T]","ปิด"][i])
 	if held_slot>=0 and slot_key(held_slot)!="" and pointer.distance_to(bag_rect(held_slot).get_center())>36:
 		item_art(pointer,slot_key(held_slot))
 
@@ -4910,6 +4949,10 @@ func draw_team():
 
 # Reach, damage, cycle in seconds, stamina, sweep half-angle, display name, knockback.
 const CLOSE = {
+	"Cleaver":[1.48,2,.41,5,.88,"มีดปังตอ",.16],
+	"Saber":[2.,2,.62,10,1.17,"ดาบลาดตระเวน",.24],
+	"Baton":[1.76,1,.39,4,1.23,"กระบองยาม",.88],
+	"Sledge":[2.06,4,1.13,21,1.01,"ค้อนปอนด์",1.1],
 	"Fists":[1.12,1,.46,3,.79,"หมัด",.15],
 	"Knife":[1.39,1,.28,3,.64,"มีด",.08],
 	"Bat":[2.02,1,.63,8,1.22,"ไม้เบสบอล",.72],
@@ -5032,7 +5075,7 @@ func resolve_swing():
 	var stats = CLOSE[swing_key]
 	var nest=tenure.target(self,swing_dir,maxf(stats[0],1.82),.97)
 	if nest!=null:
-		tenure.hit(self,nest,1 if swing_key=="Fists" else 4 if swing_key in ["Hammer","Axe"] else 2)
+		tenure.hit(self,nest,1 if swing_key=="Fists" else 4 if swing_key in ["Hammer","Axe","Sledge"] else 2)
 		return
 	var targets = []
 	for enemy in targets_in_reach():
@@ -5040,7 +5083,7 @@ func resolve_swing():
 		if offset.length()>stats[0] or (offset.length()>.1 and swing_dir.dot(offset.normalized())<cos(stats[4])): continue
 		if clear_line(player,enemy.p): targets.append(enemy)
 	targets.sort_custom(func(a,b):return player.distance_squared_to(a.p)<player.distance_squared_to(b.p))
-	for i in mini(targets.size(),3 if swing_key in ["Bat","Spade"] else 2 if swing_key in ["Crowbar","Pipe","Machete"] else 1):
+	for i in mini(targets.size(),3 if swing_key in ["Bat","Spade","Saber"] else 2 if swing_key in ["Crowbar","Pipe","Machete","Sledge","Baton"] else 1):
 		var e = targets[i]
 		var push = player.direction_to(e.p)
 		skills.award(self,3,1,null,3 if swing_key=="Fists" else 2 if swing_key in ["Bat","Hammer","Pipe"] else 1 if swing_key in ["Crowbar","Spade"] else 0)
@@ -5119,13 +5162,21 @@ func setup_blades():
 		hero.add_child(t)
 		t.visible = false
 		hand_models[k] = t
-		var length = {"Knife":.31,"Bat":.94,"Crowbar":.73,"Axe":.84,"Machete":.58,"Spade":1.09,"Hammer":.42,"Pipe":.87}[k]
-		if k not in ["Machete","Knife"]:
+		var length = {"Baton":.65,"Sledge":.97,"Cleaver":.41,"Saber":.88,"Knife":.31,"Bat":.94,"Crowbar":.73,"Axe":.84,"Machete":.58,"Spade":1.09,"Hammer":.42,"Pipe":.87}[k]
+		if k not in ["Machete","Knife","Cleaver","Saber"]:
 			var shaft = armory.tube(self,t,Vector3(0,0,-length*.44),.026 if k!="Bat" else .051,length+.14,"606b70" if k=="Pipe" else "895034" if k!="Crowbar" else "a33e28")
 			shaft.mesh.bottom_radius = .028
 		for j in 6:
 			drum(t,Vector3(0,0,.096-j*.041),.041,.037,"2b2926" if j%2 else "423d37").rotation.x = PI/2
 		match k:
+			"Sledge":
+				block(t,Vector3(0,0,-.93),Vector3(.36,.15,.16),"4d5961")
+				block(t,Vector3(0,0,-.93),Vector3(.09,.16,.17),"ce913e")
+			"Baton":
+				block(t,Vector3(.09,0,-.19),Vector3(.2,.046,.05),"303e42")
+			"Saber","Cleaver":
+				block(t,Vector3(0,0,-.12),Vector3(.19,.048,.04),"c99745")
+				block(t,Vector3(0,0,-.1-length*.5),Vector3(.14 if k=="Cleaver" else .06,.023,length),"d6e4ec")
 			"Pipe":
 				for j in 3: drum(t,Vector3(0,0,-.81+j*.041),.06,.03,"5c625e").rotation.x = PI/2
 			"Spade","Hammer","Machete","Knife","Axe":
@@ -5274,7 +5325,7 @@ func contact_phase():
 func strike_pose(t):
 	var ambush=swing_key=="Knife" and senses.quiet
 	var thrust = swing_key in ["Fists","Knife"]
-	var overhead = swing_key in ["Axe","Hammer"]
+	var overhead = swing_key in ["Axe","Hammer","Sledge"]
 	var grip = loadout.GRIPS[swing_key]
 	var long_grip = grip[2]>0.
 	var hit = contact_phase()
@@ -5506,7 +5557,7 @@ func inherited(id):
 	return people[0].has("origin_id") and people[0].perk==id
 
 func swing_cost(stats):
-	return maxf(1.,stats[3]*(.7 if talent(2) else 1.0)*(1.-.06*rank_of(xp[3])))
+	return maxf(1.,stats[3]*(.8 if "Gloves" in worn else 1.)*(.7 if talent(2) else 1.0)*(1.-.06*rank_of(xp[3])))
 
 func reload_seconds():
 	return [1.1,1.6,1.85,2.1,1.45,2.35][gun_index()]*(.7 if talent(4) else 1.0)*(.8 if skills.unlocked(self,0) else 1.)

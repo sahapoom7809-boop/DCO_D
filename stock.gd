@@ -27,6 +27,7 @@ var page = 0
 func expand(bag):
 	if bag.size()==16: bag.append_array(EXTRA)
 	elif bag.size()==28: bag.append_array(ADDITIONAL_SLOTS)
+	if bag.size()==40: bag.append_array(EXTRA.slice(24))
 	for k in STACK:
 		if not counts.has(k): counts[k]=0
 	while cylinders.size()<4: cylinders.append(0)

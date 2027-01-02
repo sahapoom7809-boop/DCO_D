@@ -200,6 +200,7 @@ func act(w,i):
 			var sign_n=1 if i<7 else -1
 			if sign_n==1 and (w[GOODS[j]]<1 or car[3]+car[4]+car[5]>=w.fleet.CARGO[w.fleet.kind]): return "ของไม่พอหรือท้ายรถเต็ม"
 			if sign_n<0 and car[3+j]<1: return "ท้ายรถไม่มีของชิ้นนี้"
+			if sign_n<0 and not w.outfit.fits(w,["Food","Parts","Medkit"][j],1): return "กระเป๋าเต็ม"
 			w[GOODS[j]]-=sign_n
 			car[3+j]+=sign_n
 			return "ย้าย"+TH[j]+"แล้ว"
@@ -216,8 +217,8 @@ func act(w,i):
 			return "เติมน้ำมันแล้ว"
 		if i==1:
 			if not car[1]: return "ยางยังปกติ"
-			if w.parts<1: return "ต้องมีอะไหล่ 1"
-			w.parts-=1
+			if w.stock.counts.Spare<1: return "ต้องมียางอะไหล่"
+			w.stock.counts.Spare-=1
 			car[1]=false
 			if w.people[0].job in [1,6,8]: w.skills.work(w,4,1)
 			return "เปลี่ยนยางแล้ว"
@@ -228,10 +229,13 @@ func act(w,i):
 			car[2]=true
 			if w.people[0].job in [1,6,8]: w.skills.work(w,4,1)
 			return "ติดเกราะ • ลดความเสียหายรถ 30%"
-		if (w.fleet.hp>=w.fleet.HP[w.fleet.kind] and not w.fleet.motor.needs(car)) or w.parts<1: return "สภาพเต็มหรืออะไหล่ไม่พอ"
-		w.parts-=1
+		if (w.fleet.hp>=w.fleet.HP[w.fleet.kind] and not w.fleet.motor.needs(car)) : return "สภาพเต็มแล้ว"
+		var kit="ToolKit" if w.stock.counts.ToolKit>0 else "ProKit"
+		if w.stock.counts[kit]<1: return "ต้องมีชุดซ่อมรถ • ค้นกล่องเครื่องมือ"
+		w.stock.counts[kit]-=1
+		if kit=="ProKit": w.fleet.motor.service(car)
 		w.fleet.motor.service(car)
-		w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+w.skills.service(w))
+		w.fleet.hp=mini(w.fleet.HP[w.fleet.kind],w.fleet.hp+w.skills.service(w)+(35 if kit=="ProKit" else 0))
 		if w.people[0].job in [1,6,8]: w.skills.work(w,4,2)
 		return "ซ่อมรถแล้ว"
 	if i==10 or i==11:
@@ -388,7 +392,7 @@ func draw(w):
 			hint="ฐานนี้ • ไฟ "+("พร้อม" if powered() else "ดับ" if plan.power else "ยังไม่ติดตั้ง")+" • น้ำ "+("พร้อม" if plan.water else "ยังไม่ติดตั้ง")+" • เมื่อมีทั้งคู่ ปั๊มน้ำเพิ่ม 3 ต่อรอบ"
 			w.journey.chat.fit(w,p+Vector2(-540,176),"ชื่อเสียง   "+"    ".join(w.townsfolk.groups.map(func(f):return f.name+" "+str(plan.reputation[f.id]))),1080,18,mint)
 	UI.label(w.hud,w.ui_font,Rect2(p+Vector2(-541,-138),Vector2(1084,63)),summary,22,UI.CREAM,HORIZONTAL_ALIGNMENT_LEFT)
-	var labels=["เติมน้ำมัน","เปลี่ยนยาง   •   อะไหล่ 1","ติดเกราะ   •   อะไหล่ 4","ซ่อมรถ   •   อะไหล่ 1","เก็บอาหาร","เก็บอะไหล่","เก็บยา","หยิบอาหาร","หยิบอะไหล่","หยิบยา","ล้างปืน   •   อะไหล่ 1","ติดตัวลดเสียง   •   อะไหล่ 3","ไฟสำรอง  4" if not plan.power else "ไฟดับชั่วคราว" if outage>0 else "มีไฟสำรอง","น้ำสะอาด  4" if not plan.water else "มีน้ำสะอาด","เปลี่ยนผู้นำ  25" if plan.lead>=0 else "เลือกแนวผู้นำ","พัฒนาจุดส่งเสบียง" if nearest_post(w)!=null else "ตั้งจุดส่งเสบียง  3"]
+	var labels=["เติมน้ำมัน","เปลี่ยนยาง • ยางอะไหล่ 1","ติดเกราะ   •   อะไหล่ 4","ซ่อมรถ • ชุดซ่อม 1","เก็บอาหาร","เก็บอะไหล่","เก็บยา","หยิบอาหาร","หยิบอะไหล่","หยิบยา","ล้างปืน   •   อะไหล่ 1","ติดตัวลดเสียง   •   อะไหล่ 3","ไฟสำรอง  4" if not plan.power else "ไฟดับชั่วคราว" if outage>0 else "มีไฟสำรอง","น้ำสะอาด  4" if not plan.water else "มีน้ำสะอาด","เปลี่ยนผู้นำ  25" if plan.lead>=0 else "เลือกแนวผู้นำ","พัฒนาจุดส่งเสบียง" if nearest_post(w)!=null else "ตั้งจุดส่งเสบียง  3"]
 	if section==0:
 		labels.resize(22)
 		labels.append_array(["กันชน • ติดแล้ว" if info.size()==10 and info[9] else "ติดกันชน • อะไหล่ 3","ถ่ายลงถังพกพา • %.1f / 25"%plan.get("can75",0.),"เติมจากถังพกพา"])

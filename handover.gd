@@ -16,7 +16,7 @@ func blocked(w,g):
 
 func count(b,k):
 	if k in FIELDS: return b[FIELDS[k]]
-	if k in b.counts: return b.counts[k]
+	if k in b.counts: return b.counts[k]-int(k in b.worn)
 	if k in b.gear: return b.gear[k]-int(k in b.worn)
 	if k in ["Pistol rounds","Rifle rounds"]: return b.reserve[int(k=="Rifle rounds")]
 	return int(k in b.owned)
@@ -35,10 +35,10 @@ func move_item(w,g,whole):
 	message=blocked(w,g)
 	if message!="": return
 	var bags=[w.personal.capture(w),w.personal.kit(g).duplicate(true)]
-	var side=int(cursor>=40)
+	var side=int(cursor>=64)
 	var a=bags[side]
 	var b=bags[1-side]
-	var k=a.pockets[cursor%40]
+	var k=a.pockets[cursor%64]
 	var amount=count(a,k)
 	if amount<=0:
 		message="เลือกสิ่งของในกระเป๋าก่อน"
@@ -67,6 +67,11 @@ func move_item(w,g,whole):
 	else:
 		add(a,k,-amount)
 		add(b,k,amount)
+	var used=w.outfit.usage(w,b)
+	var cap=w.outfit.limit(b.worn)
+	if used[0]>cap[0] or used[1]>cap[1]:
+		message="กระเป๋าผู้รับเต็ม • ลองส่งทีละชิ้น"
+		return
 	var prev=w.selected
 	w.personal.apply_bag(w,bags[0])
 	w.personal.packs[g.id]=bags[1]
@@ -80,8 +85,8 @@ func rect(w,i):
 	if i==-1: return Rect2(p+Vector2(-538,-306),Vector2(220,54))
 	if i==-2: return Rect2(p+Vector2(-512,200),Vector2(496,70))
 	if i==-3: return Rect2(p+Vector2(16,200),Vector2(496,70))
-	var j=i%40
-	return Rect2(p+Vector2((-529 if i<40 else 29)+(j%8)*62,-165+floori(j/8.)*61),Vector2(60,59))
+	var j=i%64
+	return Rect2(p+Vector2((-529 if i<64 else 29)+(j%8)*62,-165+floori(j/8.)*39),Vector2(60,38))
 
 func input(w,g,key,pt):
 	if key in [KEY_G,KEY_V] or rect(w,-1).has_point(pt):
@@ -91,12 +96,12 @@ func input(w,g,key,pt):
 	else:
 		var old=cursor
 		match key:
-			KEY_LEFT: cursor=posmod(cursor-1,80)
-			KEY_RIGHT: cursor=(cursor+1)%80
-			KEY_UP: cursor=posmod(cursor-8,80)
-			KEY_DOWN: cursor=(cursor+8)%80
-			KEY_TAB: cursor=(cursor+40)%80
-		for i in 80:
+			KEY_LEFT: cursor=posmod(cursor-1,128)
+			KEY_RIGHT: cursor=(cursor+1)%128
+			KEY_UP: cursor=posmod(cursor-8,128)
+			KEY_DOWN: cursor=(cursor+8)%128
+			KEY_TAB: cursor=(cursor+64)%128
+		for i in 128:
 			if rect(w,i).has_point(pt): cursor=i
 		if old!=cursor: message=""
 	w.hud.queue_redraw()
@@ -110,27 +115,27 @@ func draw(w,g,p):
 	var names=[w.people[0].name,g.title]
 	for side in 2:
 		var b=bags[side]
-		var pos=rect(w,40*side).position
+		var pos=rect(w,64*side).position
 		var who="คุณ • " if side==0 else "สมาชิก • "
 		w.tailor.cast.picture(w.hud,[w.people[0],g.bio][side].face,Rect2(pos-Vector2(0,74),Vector2(58,58)))
-		w.journey.chat.fit(w,pos+Vector2(72,-40),who+names[side],410,22,GOLD if side==int(cursor>=40) else MINT)
+		w.journey.chat.fit(w,pos+Vector2(72,-40),who+names[side],410,22,GOLD if side==int(cursor>=64) else MINT)
 		w.journey.chat.fit(w,pos+Vector2(72,-12),"ถืออยู่ • "+w.thai(b.selected),410,16,Color("c1cecc"))
-		for j in 40:
-			var r=rect(w,j+side*40)
+		for j in 64:
+			var r=rect(w,j+side*64)
 			var k=b.pockets[j]
 			var n=count(b,k)
-			var focus=cursor==j+side*40
+			var focus=cursor==j+side*64
 			w.hud.draw_rect(r,Color("574432") if focus else Color("21383c" if n else "192a30"))
 			w.hud.draw_rect(r,GOLD if focus else Color("405b5c"),false,3 if focus else 1)
 			if n<=0: continue
-			w.item_art(r.get_center(),k)
+			w.item_art(r.get_center(),k,.54)
 			if n>1 or k in catalog.GUNS:
 				var s=str(loaded(b,k) if k in catalog.GUNS else n)
 				w.hud.draw_rect(Rect2(r.end-Vector2(33,20),Vector2(32,19)),Color("081215e6"))
 				w.label_at(r.end-Vector2(30,4),s,16,MINT)
-	var side=int(cursor>=40)
+	var side=int(cursor>=64)
 	var source=bags[side]
-	var k=source.pockets[cursor%40]
+	var k=source.pockets[cursor%64]
 	var hint="แตะช่องสิ่งของ • ใช้ลูกศรหรือ Tab เพื่อเปลี่ยนฝั่ง"
 	if count(source,k)>0:
 		hint="ส่ง%sให้ %s"%[w.thai(k),names[1-side]]

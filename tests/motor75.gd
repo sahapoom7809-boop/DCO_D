@@ -35,6 +35,7 @@ func test():
 	assert(ops.car[6]==78 and ops.car[7]==100 and ops.car[8]==89)
 	f.damage(w,5)
 	assert(ops.car[7]==85 and ops.car[8]==79)
+	w.stock.counts.ToolKit=1
 	print(ops.act(w,3))
 	assert(not m.needs(ops.car))
 	for j in 48:

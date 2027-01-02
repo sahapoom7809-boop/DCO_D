@@ -145,15 +145,8 @@ func damage(w,n,source="attack"):
 
 func repair(w):
 	if not w.driving or (hp>=HP[kind] and not motor.needs(w.ops.car)): return
-	if w.velocity.length()>.1: w.notice = "จอดรถก่อนซ่อม"
-	elif w.parts<1: w.notice = "ต้องใช้อะไหล่ 1 ชิ้น"
-	else:
-		w.parts -= 1
-		motor.service(w.ops.car)
-		hp = mini(HP[kind],hp+30+10*w.level(4))
-		if w.people[0].job in [1,6,8]: w.skills.work(w,4,2)
-		w.notice = "ซ่อมแล้ว • สภาพรถ %d / %d"%[hp,HP[kind]]
-		if w.auto_save: w.checkpoint()
+	w.notice=w.ops.act(w,3)
+	if w.auto_save: w.checkpoint()
 	w.notice_time = 2.5
 	w.hud.queue_redraw()
 
@@ -165,4 +158,4 @@ func draw(w):
 	w.label_at(pt+Vector2(12,-44),NAMES[kind]+"  %d / %d"%[hp,HP[kind]],19,tint)
 	w.hud.draw_rect(Rect2(pt+Vector2(12,-24),Vector2(222,8)),Color("39494c"))
 	w.hud.draw_rect(Rect2(pt+Vector2(12,-24),Vector2(222.*hp/HP[kind],8)),tint)
-	if hp<HP[kind] or motor.needs(w.ops.car): w.chip(w.reload_rect(),"ซ่อมรถ  •  1 อะไหล่ [R]")
+	if hp<HP[kind] or motor.needs(w.ops.car): w.chip(w.reload_rect(),"ชุดซ่อมรถ ×%d [R]"%(w.stock.counts.ToolKit+w.stock.counts.ProKit))

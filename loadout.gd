@@ -28,7 +28,7 @@ func mount(w,node,key):
 		node.rotation = Vector3(1.33,-.17,1.52)
 		w.block(node,Vector3(0,0,-.30),Vector3(.121,.10,.066),"5a3925")
 		return
-	if key=="Machete":
+	if key in ["Machete","Cleaver"]:
 		node.position = Vector3(.284,.973,.075)
 		node.rotation = Vector3(-1.92,.23,.1)
 		w.block(node,Vector3(0,0,-.389),Vector3(.143,.067,.57),"5a3925")
@@ -41,7 +41,7 @@ func mount(w,node,key):
 		w.block(node,Vector3(0,.026,-.053),Vector3(.108,.114,.058),"67472d")
 		return
 	var rifle = key in ["Rifle","Shotgun","SMG","DMR"]
-	var angle = -.592 if rifle else {"Bat":-.58,"Crowbar":-.38,"Spade":-.22,"Pipe":-.85,"Axe":-.54}[key]
+	var angle = -.592 if rifle else {"Saber":-.53,"Sledge":-.49,"Baton":-.75,"Bat":-.58,"Crowbar":-.38,"Spade":-.22,"Pipe":-.85,"Axe":-.54}[key]
 	node.basis = Basis(Vector3.BACK,angle)*Basis(Vector3.RIGHT,PI/2)
 	node.position = Vector3(-.068,1.006,.463) if rifle else Vector3(-.222,.843,.47)
 	if key=="Axe":
@@ -99,6 +99,10 @@ func grip(w,body,side,wrist):
 
 # Wrist, local pitch/yaw/roll, second hand spacing and horizontal swing.
 const GRIPS = {
+	"Cleaver":[Vector3(.29,1.04,-.23),Vector3(-.34,-.41,-.12),0.,1.46],
+	"Saber":[Vector3(.31,1.,-.22),Vector3(-.34,-.41,-.12),0.,1.46],
+	"Baton":[Vector3(.29,1.05,-.23),Vector3(.29,-.32,.78),0.,1.24],
+	"Sledge":[Vector3(.168,.998,-.307),Vector3(.64,.64,1.53),.224,0.],
 	"Fists":[Vector3(.22,1.26,-.29),Vector3.ZERO,0.,0.],
 	"Knife":[Vector3(.257,1.13,-.35),Vector3(.14,-.21,-.23),0.,0.],
 	"Hammer":[Vector3(.31,1.035,-.26),Vector3(.68,-.39,1.52),0.,0.],

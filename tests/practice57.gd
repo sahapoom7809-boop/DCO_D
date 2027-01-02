@@ -69,6 +69,7 @@ func check():
 	w.fleet.hp=w.fleet.HP[w.fleet.kind]
 	w.ops.act(w,3)
 	assert(w.xp[4]==work)
+	w.stock.counts.ToolKit=1
 	w.fleet.hp-=12
 	w.ops.act(w,3)
 	assert(w.xp[4]>work)

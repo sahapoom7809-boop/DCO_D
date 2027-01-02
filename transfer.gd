@@ -99,9 +99,10 @@ func valid(s):
 		i += 1
 	var tagged={}
 	var bag = s[24]
-	if not (list(bag,23) or list(bag,24)) or not bag[0] is Dictionary or not bag[1] is Array or not (list(bag[2],28) or list(bag[2],40)) or not bag[3] is Dictionary: return false
+	if not (list(bag,23) or list(bag,24)) or not bag[0] is Dictionary or not bag[1] is Array or not (list(bag[2],28) or list(bag[2],40) or list(bag[2],64)) or not bag[3] is Dictionary: return false
 	if not list(bag[4],5) or not bag[5] is Array or bag[9] not in range(3) or not list(bag[10],5) or not list(bag[11],5): return false
 	if not bag[12] is Dictionary or not list(bag[13],2 if bag[2].size()==28 else 4) or not bag[14] is Array or not bag[15] is Array or not bag[16] is Array: return false
+	if not preload("res://outfitter86.gd").new().valid_worn(bag[1]): return false
 	for id in bag[15]:
 		if id not in range(s[18].size()): return false
 	if bag.size()==24 and not city_data(bag[23],t[9][2]): return false

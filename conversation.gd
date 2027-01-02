@@ -187,6 +187,7 @@ func trade(w,g,i):
 	elif f.state not in ["ally","truce"]: j.line="ช่วยเรื่องของค่ายเราก่อน แล้วค่อยกลับมาคุยเรื่องราคา"
 	elif f.goods<1: j.line="ของหมดแล้ว ต้องรอรถขนเสบียงกลับมาก่อน"
 	elif w.tenure.influence<price(f,i): j.line="ขาดอิทธิพลอีก %d ถึงจะแลกได้"%(price(f,i)-w.tenure.influence)
+	elif w.outfit.fits(w,["Food","Medkit","Parts","Rifle rounds"][i],6 if i==3 else 1)<(6 if i==3 else 1): j.line="กระเป๋าเต็ม ฝากของก่อนแลก"
 	else:
 		f.goods-=1
 		w.tenure.influence-=price(f,i)

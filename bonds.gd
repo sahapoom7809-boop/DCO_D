@@ -122,7 +122,7 @@ func tick(w,dt):
 		if base and w.personal.packs.has(g.id):
 			var bag=w.personal.packs[g.id]
 			for item in ["Vest","Helmet"]:
-				if bag.gear[item]>0 and item not in bag.worn: bag.worn.append(item)
+				if bag.gear[item]>0 and w.outfit.equipped(bag.worn,w.outfit.group(item))=="": bag.worn.append(item)
 		if near: change(b,w.people[0],.65 if danger else .25)
 		for other in members:
 			if g.id==other.id or other.hp<=0 or g.p.distance_to(other.p)>9: continue

@@ -41,7 +41,7 @@ func bite(w,g=null):
 	var armor=0
 	if not g.has("faction") and w.personal.packs.has(g.id):
 		var worn=w.personal.packs[g.id].worn
-		armor=int("Helmet" in worn)+2*int("Vest" in worn)
+		armor=w.outfit.armor(worn)
 	return maxi(1,10-resist-armor-w.skills.block_hit(g)-int(w.skills.unlocked(w,3,g)))
 
 func shot(w,index,dist,g=null,human=false):

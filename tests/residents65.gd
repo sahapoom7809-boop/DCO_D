@@ -80,6 +80,7 @@ func check():
 	w.car_pos=w.gate(w.camp)+Vector2(0,6)
 	w.fleet.hp=w.fleet.HP[w.fleet.kind]-50
 	w.stash.Parts=3
+	w.stash.ToolKit=1
 	assert(w.choose_job(tech)==4)
 	w.begin_shift(tech,4)
 	tech.active=true
@@ -87,7 +88,7 @@ func check():
 	assert(not w.command.repair_car(w,tech))
 	w.patrol.car_away=false
 	assert(w.command.repair_car(w,tech))
-	assert(w.stash.Parts==2 and not w.command.repair_car(w,tech))
+	assert(w.stash.Parts==3 and not w.stash.has("ToolKit") and not w.command.repair_car(w,tech))
 	w.end_shift(tech)
 	print("PASS doctor, medicine, alarms, mechanic and resource reserve")
 	var ids=x.active.duplicate()

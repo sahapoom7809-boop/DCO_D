@@ -13,14 +13,14 @@ var hatch_time=0.
 func mass(w):
 	var result=0.
 	var bag=w.carried()
-	for item in bag: result+=maxi(0,int(bag[item]))*KG.get(item,.35)
+	for item in bag: result+=maxi(0,int(bag[item]))*w.outfit.kg(w,item)
 	for i in w.rounds.size(): result+=w.rounds[i]*(.012 if i==0 else .023)
 	for i in w.stock.cylinders.size(): result+=w.stock.cylinders[i]*[.012,.04,.012,.023][i]
 	return result
 
 func strain(w):
 	var allowance=16. if w.skills.unlocked(w,1) else 12.
-	return clampf((mass(w)-allowance)/18.,0.,1.)
+	return clampf((mass(w)-allowance)/18.,0.,1.)*(.7 if "Hikers" in w.worn else 1.)
 
 func trunk(w):
 	if w.driving: return -2
