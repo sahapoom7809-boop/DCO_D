@@ -6,7 +6,7 @@ const PLUS=["ลดเวลารอยิง 10%","ช่วยคุ้มก
 const MINUS=["เดินช้าลง 5%","เสียขวัญเมื่อเพื่อนบาดเจ็บ","ใช้แรงวิ่งเพิ่ม 20%","ถอยเร็วเมื่อศัตรูเข้าประชิด","รอยิงนานขึ้น 12%","ใช้แรงวิ่งเพิ่ม 15%"]
 
 func temperament(b):
-	return posmod(int(b.roll/5)+b.perk,6)
+	return preload("res://character79.gd").nature(b)
 
 func name_of(b):
 	return NAMES[temperament(b)]
@@ -36,13 +36,13 @@ func team_spirit(w,g,dt):
 	g.life.mood=clampf(g.life.mood+dt*clampf(offset,-.5,.4),0.,100.)
 
 func bite(w,g=null):
-	if g==null: return maxi(1,10-w.protection()-(5 if w.inherited(2) else 2 if w.talent(3) else 0)-w.skills.block_hit())
+	if g==null: return maxi(1,10-w.protection()-(5 if w.inherited(2) else 2 if w.talent(3) else 0)-w.skills.block_hit()-int(w.skills.unlocked(w,3)))
 	var resist=2 if g.bio.get("founder",false) and g.bio.perk==3 else 5 if not g.bio.get("founder",false) and g.bio.perk==2 else 0
 	var armor=0
 	if not g.has("faction") and w.personal.packs.has(g.id):
 		var worn=w.personal.packs[g.id].worn
 		armor=int("Helmet" in worn)+2*int("Vest" in worn)
-	return maxi(1,10-resist-armor-w.skills.block_hit(g))
+	return maxi(1,10-resist-armor-w.skills.block_hit(g)-int(w.skills.unlocked(w,3,g)))
 
 func shot(w,index,dist,g=null,human=false):
 	var profile=w.people[0] if g==null else g.bio

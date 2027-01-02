@@ -385,15 +385,15 @@ func valid_practice(b):
 	if not b.get("roll") is int or b.get("keen") not in range(5) or b.get("weak") not in range(5): return false
 	var scores=b.get("practice57",{})
 	var jobs=b.get("jobs57",{})
-	if not scores is Dictionary or scores.size()>4 or not jobs is Dictionary or jobs.size()>10: return false
+	if not scores is Dictionary or scores.size()>5 or not jobs is Dictionary or jobs.size()>10: return false
 	for key in scores:
-		if not key is int or key not in range(4) or not list(scores[key],4): return false
+		if not key is int or key not in range(5) or not list(scores[key],4): return false
 		for v in scores[key]:
 			if not practice_value(v,56.01): return false
 	for key in jobs:
 		if not key is int or key not in range(10) or not practice_value(jobs[key],56.): return false
 	for key in ["driver_m","stealth_m"]:
-		var limit=750. if key=="driver_m" else 180.
+		var limit=1500. if key=="driver_m" else 360.
 		if not practice_value(b.get(key,0),limit) or b.get(key,0)>=limit: return false
 	return true
 

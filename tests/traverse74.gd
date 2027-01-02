@@ -62,6 +62,7 @@ func go():
   w.player=approach
   assert(w.nearby_action().contains("ชั้น"))
   w.interact()
+  for step in 105: w.traverse.stair_tick(w,.02)
   assert(w.city.room(w.player)==f.to)
   changed=true
   break

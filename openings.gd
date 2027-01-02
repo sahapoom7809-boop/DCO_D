@@ -6,6 +6,7 @@ var entries = {}
 var changed = {}
 var vault = {}
 var moving = {}
+var sweep_cells={}
 
 func add(w,p,window):
 	if p in entries: return
@@ -19,15 +20,32 @@ func add(w,p,window):
 	var h = 1.26 if window else 2.12
 	var width = 1.62 if window else 1.43
 	var mid = Vector3(0,y,.411 if window else .145)
-	w.block(leaf,mid,Vector3(width,h,.079),wood)
-	w.block(leaf,mid+Vector3(0,.0 if window else .49,.066),Vector3(width-.18,h-.16 if window else .84,.06),"354a4a" if window else "41372a")
+	if window:
+		for x in [-.77,.77]:
+			w.block(leaf,mid+Vector3(x,0,0),Vector3(.08,h,.079),wood)
+		for y_edge in [-.59,.59]:
+			w.block(leaf,mid+Vector3(0,y_edge,0),Vector3(width,.08,.079),wood)
+	else:
+		w.block(leaf,mid,Vector3(width,h,.079),wood)
+		for x in range(-2,3):
+			for z in range(-2,3):
+				var cell=Vector2i(p)+Vector2i(x,z)
+				if not sweep_cells.has(cell): sweep_cells[cell]=[]
+				sweep_cells[cell].append(p)
+	var inset=w.block(leaf,mid+Vector3(0,.0 if window else .49,.066),Vector3(width-.18,h-.16 if window else .84,.06),"354a4a" if window else "41372a")
+	if window:
+		var glass=StandardMaterial3D.new()
+		glass.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+		glass.albedo_color=Color(.37,.64,.69,.46)
+		glass.roughness=.19
+		inset.material_override=glass
 	w.block(leaf,mid+Vector3(0,0,.113),Vector3(.064,h,.049),"d5bc94")
 	if not window:
 		w.block(leaf,mid+Vector3(.48,-.14,.114),Vector3(.218,.056,.092),"cfaa65")
 		w.block(leaf,mid+Vector3(0,-.54,.059),Vector3(1.17,.65,.055),"663b2b")
 	else:
 		w.block(leaf,mid+Vector3(0,0,.124),Vector3(width,.058,.049),"d5bc94")
-	# Pocket door folds into its jamb, away from the path and the adjacent wall.
+	# Rotate the leaf about its outer jamb. Paired leaves have opposite hinges.
 	entries[p] = {"node":leaf,"window":window,"at":p,"open":false,"t":0.}
 	pose(entries[p])
 
@@ -35,8 +53,21 @@ func pose(e):
 	if e.window:
 		e.node.position.y = .77*e.t
 	else:
-		e.node.scale.x = maxf(.062,1.-e.t)
-		e.node.position.x = -.695*e.t
+		var side=e.get("hinge",-1)
+		var pivot=Vector3(side*.712,0,.145)
+		e.node.rotation.y=side*PI*.5*smoothstep(0.,1.,e.t)
+		e.node.position=pivot-e.node.basis*pivot
+
+func blocks_camera(w,p,height):
+	if height>2.29: return false
+	var cell=Vector2i(p.round())
+	if not sweep_cells.has(cell): return false
+	for pt in sweep_cells[cell]:
+		var leaf=entries[pt].node
+		if not leaf.visible: continue
+		var local=leaf.to_local(w.pos(p,height))
+		if absf(local.x)<.8 and absf(local.z-.145)<.18: return true
+	return false
 
 func prepare(w,save,modern=false):
 	for p in w.roofs:

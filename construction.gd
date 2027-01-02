@@ -378,6 +378,9 @@ func watch(w,g,dt):
 	if g.fire<=0 and g.ammo>0:
 		g.fire = (.94-.04*w.rank_of(g.life.shots))*w.instincts.cadence(g.bio)
 		g.ammo -= 1
+		if randf()>w.skills.accuracy(w,g,g.p.distance_to(target.p)):
+			w.blast(g.body,target.p+dir.orthogonal()*1.4,false,true)
+			return true
 		w.blast(g.body,target.p,true,true)
 		w.skills.shot(w,g.p.distance_to(target.p),"Rifle",g)
 		target.hp -= w.instincts.shot(w,1,g.p.distance_to(target.p),g)

@@ -33,6 +33,7 @@ static func assign(people,run_seed,legacy=false):
 		bio.roll = posmod(run_seed*31+i*43+role*17,997)
 		bio.keen = bio.roll%5
 		bio.weak = (bio.keen+1+int(bio.roll/5)%4)%5
+		preload("res://character79.gd").reconcile(bio,role==0 or role>=8)
 		bio.height = SHAPE[i][0]
 		var available = names[int(i in WOMEN)]
 		bio.name = available.pop_at(rng.randi_range(0,available.size()-1))

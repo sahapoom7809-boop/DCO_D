@@ -99,6 +99,17 @@ func interior(w,p,k,x,z,floor_id,n):
 	if home:
 		var desk_x = (-1 if floor_id>0 else -2) if x>4 else -1
 		ledger(desk_x+.23,2.11,.943,tint,.07)
+		if floor_id==0:
+			# Upper kitchen cabinets, pulls and a rail above the existing counter.
+			var cabinet=1-x if x<=4 else 2-x
+			for side in [-1,1]:
+				part(cabinet+.255*side,1.99,.37,.5,.81,.45,"78583d")
+				part(cabinet+.255*side,1.99,.61,.46,.74,.04,"a8815d")
+				part(cabinet+.085*side,1.88,.65,.037,.23,.061,INK)
+			part(cabinet,1.46,.38,.97,.044,.08,INK)
+		else:
+			for j in 4:
+				part(-.8+.126*j,1.12,2.24,.095,.33,.22,CLOTH[(j+v)%4])
 		# Mirror above sink and toiletries on the rim.
 		part(x-1,1.62,back,.78,.91,.072,INK)
 		part(x-1,1.62,back+.045,.704,.834,.026,"98b2b2")
@@ -107,7 +118,7 @@ func interior(w,p,k,x,z,floor_id,n):
 		runner(1.69,2,2.77,2.27,.128,tint)
 		for j in 3:
 			part(1-x,.765,1-z+.43+j*.089,1.14,.023,.045,tint if j!=1 else PAPER)
-		var sx = 3 if x>5 else 2
+		var sx = 1 if x==4 and floor_id==0 and w.city.levels[p].height>1 else 3 if x>5 else 2
 		part(sx-.045,.82,2.21,.41,.32,.52,CLOTH[(v+2)%4],.18,.2)
 		if k==0:
 			for j in 3:

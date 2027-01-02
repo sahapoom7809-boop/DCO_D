@@ -133,7 +133,7 @@ func street(w,site,j):
 	w.prop(w.pos(lamp+Vector2(0,1.13),3.65),Vector3(.39,.15,.64),"f6d9a0")
 	for i in 5: w.prop(w.pos(curb+Vector2(0,1.1+i*.54),.079),Vector3(1.7,.018,.28),"dbd2b3")
 
-func build(w,site,kind,n,annex=false,storeys=0):
+func build(w,site,kind,n,annex=false,storeys=0,extra_floor=null):
 	var form = FORM[kind]
 	var high = storeys if storeys>0 else form[2] if not annex else 1
 	var x = form[0]
@@ -150,6 +150,9 @@ func build(w,site,kind,n,annex=false,storeys=0):
 	for i in range(1,high):
 		# Each upper floor is a sealed simulation space in the unreachable
 		# corners beyond the coastline. Its address remains stable on reload.
+		if extra_floor!=null:
+			data.floors.append(extra_floor)
+			continue
 		assert(upper_serial<36)
 		var corner = int(upper_serial/9)
 		var pt = Vector2((225+upper_serial%3*31)*(1 if corner%2 else -1),(225+int(upper_serial/3)%3*31)*(1 if corner<2 else -1))
@@ -178,7 +181,7 @@ func build(w,site,kind,n,annex=false,storeys=0):
 			w.block(ceiling,Vector3(0,2.85,0),Vector3(x*2+.32,.18,z*2+.32),"8a8172")
 			w.block(ceiling,Vector3(0,1.61,z),Vector3(x*2,2.56,.32),PAINT[kind])
 			w.block(ceiling,Vector3(x,1.61,0),Vector3(.32,2.56,z*2),PAINT[kind])
-		if i>0: w.prop(w.pos(p,.008),Vector3(30.9,.014,30.9),"171c1e")
+		if i>0: w.prop(w.pos(p,.027),Vector3(30.9,.014,30.9),"171c1e")
 		for row in range(-z,z):
 			var boards = ["956d4c","896145"] if kind<3 or kind==7 else ["969586","8c8e84"]
 			w.prop(w.pos(p+Vector2(0,row+.5),.058),Vector3(x*2.+.04,.07,1.002),boards[posmod(row,2)])
@@ -232,6 +235,9 @@ func stairs(p):
 	return null
 
 func climb(w,flight_data):
+	w.traverse.stairs_begin(w,flight_data)
+
+func arrive(w,flight_data):
 	var dest = flight_data.to
 	var base_flight=flight_data.has("exit")
 	var level=levels.get(dest,{})
@@ -483,7 +489,7 @@ func decorate(w,p,kind,x,z,storey,n):
 		else: desk(w,p+Vector2(-1,2),false)
 		w.prop(w.pos(p+Vector2(1.7,2),.107),Vector3(2.94,.02,2.43),"944936" if (n+storey)%2 else "406156")
 		for j in [2,3]:
-			var q = p+Vector2(3 if x>5 else 2,j)
+			var q = p+Vector2(1 if x==4 and storey==0 and levels[p].height>1 else 3 if x>5 else 2,j)
 			w.grid.set_point_solid(Vector2i(q))
 			w.prop(w.pos(q,.39),Vector3(.88,.56,.99),"4c665c")
 			w.prop(w.pos(q+Vector2(.37,0),.77),Vector3(.21,.84,1.),"375549")

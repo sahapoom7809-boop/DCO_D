@@ -19,7 +19,8 @@ func mass(w):
 	return result
 
 func strain(w):
-	return clampf((mass(w)-12.)/18.,0.,1.)
+	var allowance=16. if w.skills.unlocked(w,1) else 12.
+	return clampf((mass(w)-allowance)/18.,0.,1.)
 
 func trunk(w):
 	if w.driving: return -2

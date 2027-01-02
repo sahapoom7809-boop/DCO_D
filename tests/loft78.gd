@@ -26,6 +26,7 @@ func test():
 		g.p=outside+Vector2.LEFT*2.
 		g.next=g.p
 		w.interact()
+		for step in 105: w.traverse.stair_tick(w,.02)
 		assert(w.city.room(w.player)==p and w.city.surface(w.player)==site)
 		w.player=p
 		w.ops.plan.power=true
@@ -51,6 +52,7 @@ func test():
 		w.player=p+Vector2.LEFT*2
 		if site==w.SITES[11]: break
 		w.interact()
+		for step in 105: w.traverse.stair_tick(w,.02)
 		assert(w.player.distance_to(outside)<1.)
 		w.player=outside+Vector2.LEFT*2
 		for j in 60:
@@ -68,6 +70,7 @@ func test():
 	while w.boot_step>0 and not w.launch_error: w.load_next()
 	assert(w.game_ready and w.city.room(w.player)==w.loft.rooms[w.camp])
 	w.interact()
+	for step in 105: w.traverse.stair_tick(w,.02)
 	assert(w.player.distance_to(w.camp)<8.)
 	print("PASS 78 dormitories, follower path, sleeping, reload and exit")
 	w.free()

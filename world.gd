@@ -426,6 +426,7 @@ func begin_world(resume):
 	for i in expansion.get("climbs53",{}):
 		if i<enemies.size() and enemies[i] in defense.horde: enemies[i].cross=expansion.climbs53[i]
 	daily.refresh(self)
+	skills.restore_profiles(self)
 	outskirts.populate(self,expansion.get("district63",{}))
 	daily.decorate(self)
 	relay_online=true
@@ -479,11 +480,13 @@ func follow():
 			for row in interior_walls: row[1].visible=true
 	if shoulder:
 		rig.place(self)
+		if not traverse.flight.is_empty(): camera.position+=hero.position-pos(player)
 		return
 	for row in interior_walls:
 		var offset = player-Geometry2D.get_closest_point_to_segment(player,row[0],row[2])
 		row[1].visible = (row.size()>3 and forts[row[3]].roof.visible) or not (offset.length_squared()<5.4 and offset.dot(Vector2(.49,.87))<.18)
 	camera.position = pos(player,.85 if view_mode==1 else .52)+camera.basis.z*28+camera.basis.y*kick
+	if not traverse.flight.is_empty(): camera.position+=hero.position-pos(player)
 
 var aftermath
 var instincts
@@ -804,7 +807,7 @@ func _input(e):
 	if opened!=null or pack:
 		bag_input(e)
 		return
-	if not openings.vault.is_empty() or traverse.burst>0.: return
+	if not traverse.flight.is_empty() or not openings.vault.is_empty() or traverse.burst>0.: return
 	if not traverse.route.is_empty():
 		if (e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_E) or ((e is InputEventScreenTouch or e is InputEventMouseButton) and e.pressed and action_button().has_point(e.position)): traverse.route.clear()
 		return
@@ -1023,7 +1026,7 @@ func _physics_process(dt):
 	traverse.rest=maxf(0.,traverse.rest-dt)
 	var on_steps=not traverse.route.is_empty()
 	var leaping=traverse.burst>0.
-	var climbing = not openings.vault.is_empty() or frontier.climb>=0 or on_steps or leaping
+	var climbing = not traverse.flight.is_empty() or not openings.vault.is_empty() or frontier.climb>=0 or on_steps or leaping
 	openings.tick(self,dt)
 	update_fx(dt)
 	mixer.tick(self,dt)
@@ -1055,7 +1058,8 @@ func _physics_process(dt):
 		else:
 			advance_search(dt)
 			if opened!=null: return
-	if on_steps: traverse.advance(self,dt)
+	if not traverse.flight.is_empty(): traverse.stair_tick(self,dt)
+	elif on_steps: traverse.advance(self,dt)
 	elif leaping: traverse.move(self,dt)
 	elif not climbing:
 		travel(walk.limit_length(),dt)
@@ -1187,7 +1191,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.78.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.79.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -2558,7 +2562,6 @@ func defend(dt):
 			if g.fire<=0:
 				g.fire = (.84 if g.bio.job!=2 else 1.25)*(1.0-.05*rank_of(g.life.shots))*(.72 if g.bio.perk==0 else 1.0)
 				g.fire *= (1.-.04*skills.effect(0,1,g))*instincts.cadence(g.bio)
-				skills.shot(self,reach,"Rifle",g)
 				g.beam = .115
 				g.aim = foe.p
 				g.ammo -= 1
@@ -2566,6 +2569,7 @@ func defend(dt):
 					g.aim+=aim.orthogonal()*(1. if randf()<.5 else -1.)*randf_range(.76,1.71)
 					blast(g.body,g.aim,false,true)
 					continue
+				skills.shot(self,reach,"Rifle",g)
 				blast(g.body,foe.p,true,true)
 				foe.stagger = .1+.06*skills.effect(0,2,g)
 				skills.follow_through(self,g,foe,g.p,true)
@@ -5433,7 +5437,7 @@ func swing_cost(stats):
 	return maxf(1.,stats[3]*(.7 if talent(2) else 1.0)*(1.-.06*rank_of(xp[3])))
 
 func reload_seconds():
-	return [1.1,1.6,1.85,2.1,1.45,2.35][gun_index()]*(.7 if talent(4) else 1.0)
+	return [1.1,1.6,1.85,2.1,1.45,2.35][gun_index()]*(.7 if talent(4) else 1.0)*(.8 if skills.unlocked(self,0) else 1.)
 
 func pace(g):
 	return (1.12 if g.get("order","")=="scout" and bonds.role(g.bio)==5 else 1.)*instincts.pace(g.bio)*(1.22 if g.bio.perk==1 else 1.0)*(1.+.02*rank_of(g.life.run))*(1.+.02*skills.effect(2,0,g))
@@ -5642,6 +5646,7 @@ func partitions(i):
 				var entry=openings.entries[cell]
 				entry.node.get_parent().rotation.y=turn.y
 				entry.vertical=axis.x==0
+				entry.hinge=1 if cell==site+door and shift.dot(axis)<0. or cell!=site+door and shift.dot(axis)>0. else -1
 				entry.node.get_parent().scale.x=.71
 		if run[1]==2: f.front=top
 		interior_walls.append([site+start,top,site+end,site])

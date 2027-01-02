@@ -50,6 +50,7 @@ func add(w,row,at):
 	bio.work = [36,42][i]
 	bio.shots = [15,6][i]
 	bio.mission = i
+	preload("res://character79.gd").reconcile(bio,false)
 	w.people.append(bio)
 	w.add_guard(at,bio.name)
 	var g = survivor(w)

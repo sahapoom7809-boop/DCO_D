@@ -126,7 +126,7 @@ func over_wall(w):
 		w.notice_time=1.6
 		return true
 	w.openings.vault={"from":w.player,"to":dest,"t":0.,"wall":true}
-	w.energy-=14.
+	w.energy-=10. if w.skills.unlocked(w,2) else 14.
 	return true
 
 func button(w,i):
@@ -144,8 +144,9 @@ func handle(w,e):
 	for i in 2:
 		if key!=[KEY_O,KEY_ALT][i] and not (tap and button(w,i).has_point(e.position)): continue
 		if rest>0.: return true
-		if w.energy<14.:
-			w.notice="ต้องใช้แรง 14 หน่วย"
+		var cost=10 if w.skills.unlocked(w,2) else 14
+		if w.energy<cost:
+			w.notice="ต้องใช้แรง %d หน่วย"%cost
 			w.notice_time=1.4
 			return true
 		w.activities.stop(w)
@@ -155,7 +156,7 @@ func handle(w,e):
 		direction=w.walking.normalized() if w.walking.length()>.1 else Vector2.UP.rotated(-w.hero.rotation.y)*(-1 if dodge else 1)
 		burst=.32 if dodge else .5
 		rest=.88
-		w.energy-=14.
+		w.energy-=10. if w.skills.unlocked(w,2) else 14.
 		return true
 	return false
 
@@ -199,3 +200,56 @@ func behind(w,e):
 	if not w.senses.quiet or e.has("faction") or e.get("variant",0)==5 or e.has("over"): return false
 	var forward=Vector2.UP.rotated(-e.body.rotation.y)
 	return e.p.distance_to(w.player)<1.32 and forward.dot(e.p.direction_to(w.player))<-.72
+
+# During the crossing the simulation stays on a valid landing. Save files
+# never contain a position in the stair collider or between floor maps.
+var flight={}
+var rise=0.
+
+func stairs_begin(w,f):
+	if not flight.is_empty() or w.driving: return
+	var outside=f.has("exit")
+	var down=f.dir<0
+	var at=f.at
+	if outside and down:
+		w.city.arrive(w,f)
+		if w.city.upstairs(w.player): return
+		at=w.loft.up[f.to].at
+	var bottom=at+Vector2.DOWN*(1.62 if outside else .85)
+	var top=at+Vector2.UP*(1.22 if outside else .85)
+	var height=3.67 if outside else 1.2
+	if down and not outside:
+		bottom=at+Vector2.UP*.85
+		top=at+Vector2.DOWN*.85
+	w.fingers.clear()
+	w.shooting=false
+	w.aim_time=0.
+	w.activities.stop(w)
+	flight={"f":f,"start":w.player,"bottom":bottom,"top":top,"height":height,
+		"reverse":outside and down,"time":0.,"duration":1.85 if outside else 1.04}
+	w.hero.rotation.y=PI if down else 0.
+
+func stair_tick(w,dt):
+	if flight.is_empty(): return
+	var a=flight
+	a.time+=dt
+	var t=clampf(a.time/a.duration,0.,1.)
+	if a.reverse: t=1.-t
+	var u=clampf((t-.27)/.73,0.,1.)
+	var pt=a.start.lerp(a.bottom,minf(1.,t/.27)) if t<.27 else a.bottom.lerp(a.top,u)
+	var before=Vector2(w.hero.position.x,w.hero.position.z)
+	var delta=pt-before
+	w.hero.set_meta("travel_delta",delta)
+	if delta.length_squared()>.00001: w.hero.rotation.y=atan2(-delta.x,-delta.y)
+	w.hero.position=w.pos(pt)
+	w.stride(w.hero,dt,.84)
+	w.animate_player(dt,.84)
+	rise=a.height*u
+	w.hero.position.y+=rise
+	if a.time<a.duration: return
+	flight={}
+	rise=0.
+	w.hero.position=w.pos(w.player)
+	if not a.reverse: w.city.arrive(w,a.f)
+	w.defense.landing=a.f.to
+	w.stride(w.hero,dt,0.)

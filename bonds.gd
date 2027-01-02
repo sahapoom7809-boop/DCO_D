@@ -15,7 +15,7 @@ func key(b):
 	return int(b.roll)*32+b.face
 
 func traits(b):
-	return [posmod(b.roll,6),6+posmod(int(b.roll/6)+b.face,6)]
+	return preload("res://character79.gd").traits(b)
 
 func role(b):
 	return posmod(int(b.roll/13)+b.face*5,6)
@@ -147,6 +147,8 @@ func tick(w,dt):
 		if 2 in t and w.night(): stress+=1.5
 		if 3 in t and danger: stress-=1.7
 		if 5 in t and g.hp<60: stress+=1.8
+		if 6 in t and not danger: s.mood=minf(100.,s.mood+.45)
+		if 4 in t and s.job==6 and g.active: s.energy=minf(w.skills.max_energy(w,g),s.energy+1.5)
 		m[0]=clampf(m[0]+stress,0.,100.)
 		m[1]=maxf(0.,m[1]-2.)
 		m[2]=maxf(0.,m[2]-2.)

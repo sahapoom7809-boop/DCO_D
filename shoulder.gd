@@ -50,6 +50,7 @@ func blocked(w,p,height):
 	var cell=Vector2i(p.round())
 	if not w.grid.region.has_point(cell): return true
 	if w.grid.is_point_solid(cell) and height<low.get(cell,INF)+.12: return true
+	if w.openings.blocks_camera(w,p,height): return true
 	return w.homes.hits(p,.11) or w.terrain.hits(p,.11) or (not w.driving and w.inside_car(p,.11))
 
 func place(w):

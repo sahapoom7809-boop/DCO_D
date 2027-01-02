@@ -51,7 +51,11 @@ func extend(w):
 				var site=path[j]+Vector2(0,side*(12+j))
 				var kind=0 if side<0 else [2,6,0][j-1]
 				if site.length()>w.shore(site.angle())-13 or not w.city.vacant(w,site,7 if kind==6 else 6): continue
-				w.city.build(w,site,kind,n,true)
+				# Reserve one address per approach road independently of the town floor list.
+				if j==1 and side==(1 if branch%2==0 else -1):
+					var upstairs=Vector2(330 if branch<4 else -330,[224,268,-224,-268][n])
+					w.city.build(w,site,kind,n,true,2,upstairs)
+				else: w.city.build(w,site,kind,n,true)
 				streets.append(site)
 				var entry=site+Vector2(0,w.city.FORM[kind][1]+1)
 				var lane=site+Vector2(9,0)
@@ -69,6 +73,7 @@ func newcomers(w):
 		b.job=[1,4,2][j]
 		b.roll=(w.run_seed+157*j)%997
 		b.erase("origin_id")
+		preload("res://character79.gd").reconcile(b,false)
 		w.people.append(b)
 		var p=w.city.HUBS[j]+Vector2(0,10)
 		for site in streets:

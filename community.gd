@@ -36,8 +36,7 @@ func back(w):
 	elif w.bonds.shown: w.bonds.shown=false
 	elif w.supply.shown: w.supply.shown=false
 	elif w.skills.shown:
-		if w.skills.preview>=0: w.skills.preview=-1
-		elif w.skills.studying or w.skills.history:
+		if w.skills.studying or w.skills.history:
 			w.skills.studying=false
 			w.skills.history=false
 		else:

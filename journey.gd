@@ -144,6 +144,7 @@ func reroll(w):
 		"look":picker.randi_range(0,3),"coat":w.choose_unused(coats,picker),"perk":perk,
 		"job":[5,4,1,2,3,0][perk],"roll":roll,"keen":roll%5,"weak":(roll%5+picker.randi_range(1,4))%5,
 		"memory":picker.randi_range(0,1)},true)
+	preload("res://character79.gd").reconcile(bio,true)
 	show_person(w,bio)
 
 func choose(w,i):

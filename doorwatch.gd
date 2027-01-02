@@ -70,8 +70,10 @@ func refresh(w,d):
 		if d.plank<=2: panel.get_child(0).rotation.z-=.32
 	for j in WOOD-d.wood:
 		for s in [-1,1]:
-			var cut=w.block(panel,Vector3(.19-j*.172,1.23-j*.14,.142+.146*s),Vector3(.034,.41,.015),"392925")
+			var cut=w.block(panel,Vector3(.19-j*.172,1.67-j*.14,.477+.048*s) if d.window else Vector3(.19-j*.172,1.23-j*.14,.142+.146*s),Vector3(.034,.41,.015),"392925")
 			cut.rotation.z=.53-.165*j
+			if d.window:
+				w.block(cut,Vector3(.061,-.05,0),Vector3(.018,.18,.01),"b7e0dc").rotation.z=.85
 
 func tell(w,msg):
 	w.notice=msg

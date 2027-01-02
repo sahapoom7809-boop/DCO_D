@@ -36,8 +36,6 @@ var mastery = [0.,0.,0.,0.,0.]
 var shown = false
 var history = false
 var studying=false
-var choice=-1
-var feedback=""
 var page = 0
 var focus = 2
 
@@ -70,27 +68,39 @@ func ranks_of(g):
 func points_of(w,g,i):
 	return w.xp[i] if g==null else g.life[FIELDS[i]]
 
-# Classify the actions that actually earned the first seven ranks. The
-# second option follows temperament, even when two people train together.
-const NATURE=[
-	[0,2,1,0,3,2],
-	[3,2,1,0,3,1],
-	[2,3,0,1,2,1],
-	[1,3,0,2,1,3]]
+# XP keeps its old save format. Each rank costs more actual practice.
+const MILESTONES=["เปลี่ยนแม็กเร็วขึ้น 20%","รับน้ำหนักเพิ่ม 4 กก. ก่อนเริ่มล้า","กระโดดและหลบใช้แรง 10 หน่วย","ลดความเสียหายจากการกัดอีก 1","เพิ่มโบนัสอาชีพเป็นสองเท่า"]
+func unlocked(w,i,g=null):
+	if g!=null and (not g.has("life") or not g.life.has(FIELDS[i])): return false
+	return w.rank_of(points_of(w,g,i))>=4
+
+const RATES=[.39,.45,.45,.40,.5]
 const HOW=["ยิงให้โดนเป้าหมาย","ค้นตู้ใหม่หรือเคลื่อนที่เงียบ","เดินหรือวิ่งให้ได้ระยะทาง","ใช้อาวุธประชิดโจมตีให้โดน","ลงมือสร้าง ซ่อม หรือผลิตของ"]
 const EXTRA_NAMES=["ขับรถ","ลอบเร้น"]
 const EXTRA_KEYS=["driver","stealth"]
-const DISTANCES=[750.,180.]
-var preview=-1
+const DISTANCES=[1500.,360.]
 
-func path(bio,i,slot):
-	if i==4: return slot
-	var nature=NATURE[i][posmod(int(bio.roll/5)+bio.perk,6)]
+func automatic_path(bio,i):
 	var scores=bio.get("practice57",{}).get(i,[])
-	var first=posmod(bio.roll+7*i+bio.perk,4)
-	if not scores.is_empty(): first=scores.find(scores.max())
-	if slot==0: return first
-	return nature if nature!=first else (nature+1+posmod(bio.keen+i,3))%4
+	var count=2 if i==4 else 4
+	var start=posmod(bio.roll+i+bio.perk,count)
+	if scores.is_empty(): return start
+	for offset in count:
+		var index=(offset+start)%count
+		if scores[index]==scores.max(): return index
+	return start
+
+func specialize(w,g,i):
+	if paths_of(g)[i]!=0 or points_of(w,g,i)<56.: return
+	var bio=w.people[0] if g==null else g.bio
+	paths_of(g)[i]=automatic_path(bio,i)+1
+	ranks_of(g)[i]=0.
+
+func restore_profiles(w):
+	for g in [null]+w.guards:
+		var bio=w.people[0] if g==null else g.bio
+		preload("res://character79.gd").reconcile(bio,bio.get("founder",g==null and not bio.has("origin_id")))
+		for i in 5: specialize(w,g,i)
 
 func manual(w,g,index):
 	var book=w.stock.ALL_MANUALS[index]
@@ -141,7 +151,10 @@ func search_style(items):
 
 func work(w,station,points,g=null):
 	var b=w.people[0] if g==null else g.bio
-	award(w,4,points*(1.5 if station==JOB_OUTPUT[b.job] else 1.),g)
+	var primary=station==JOB_OUTPUT[b.job]
+	var second=TRADES[b.job][1][1]
+	var style=1 if station==second and (not primary or station in [0,1,5] and b.keen in [1,2]) else 0
+	award(w,4,points*(1.5 if primary else .55),g,style)
 
 func strength(i,g=null):
 	return 0 if paths_of(g)[i]==0 else 1+mini(7,int(ranks_of(g)[i]/8))
@@ -164,8 +177,11 @@ func award(w,i,points,g=null,style=-1):
 	var rate = 1.35 if i==bio.keen else .75 if i==bio.weak else 1.
 	if i==4 and w.instincts.temperament(bio)==5: rate*=1.25
 	if manual(w,g,i): rate*=1.25
+	rate*=RATES[i]/(1.+.23*w.rank_of(old))
+	if specialized: rate*=.5
 	var added = minf(56.,old+points*rate)
-	if not specialized and i<4 and style>=0:
+	if i==4 and style<0: style=1
+	if not specialized and style>=0:
 		if not bio.has("practice57"): bio.practice57={}
 		if not bio.practice57.has(i): bio.practice57[i]=[0.,0.,0.,0.]
 		bio.practice57[i][style]+=added-old
@@ -174,18 +190,13 @@ func award(w,i,points,g=null,style=-1):
 	elif g==null: w.xp[i] = added
 	else: g.life[FIELDS[i]] = added
 	var n = w.rank_of(added)
-	if w.rank_of(old)==n or g!=null and not g.joined: return
-	var title = title_of(bio,i,paths_of(g)[i])
-	w.notice = bio.name+"  •  "+title+"  %d/7"%n+("   เลือกสายที่ชุมชน" if n==7 and not specialized else "")
-	w.notice_time = 3
-
-func choose(w,g,i,slot):
-	var selected = paths_of(g)
-	if slot not in [0,1] or i not in range(5) or selected[i]!=0 or points_of(w,g,i)<56 or (g!=null and not g.joined): return
-	var bio = w.people[0] if g==null else g.bio
-	selected[i] = path(bio,i,slot)+1
-	ranks_of(g)[i] = 0.
-	if w.auto_save: w.checkpoint()
+	if w.rank_of(old)==n: return
+	if n==7 and not specialized:
+		specialize(w,g,i)
+		w.notice=bio.name+" • เชี่ยวชาญ "+title_of(bio,i,paths_of(g)[i])
+	else:
+		w.notice=bio.name+" • "+title_of(bio,i,paths_of(g)[i])+"  %d/7"%n
+	w.notice_time=3.
 
 func title_of(bio,i,id):
 	if id==0: return TITLES[i] if i!=4 else profession(bio)
@@ -210,17 +221,6 @@ func batch_bonus(w,k,g=null):
 
 func output_bonus(w,g=null):
 	var bio = w.people[0] if g==null else g.bio
-	var job = JOB_OUTPUT[bio.job]
-	if w.level(job)>0:
-		var rank = w.rank_of(points_of(w,g,4))
-		if rank>=3:
-			var extra = 1+int(rank==7)
-			match job:
-				1: w.supply.store(w,"Food",extra)
-				2,3: pass
-				4: w.supply.store(w,"Parts",extra)
-				0: w.supply.store(w,"Medkit",extra)
-				5: w.radio_delay = maxf(0.,w.radio_delay-6.*extra)
 	var id = paths_of(g)[4]
 	if id==0: return
 	var trade = TRADES[bio.job][id-1]
@@ -238,11 +238,50 @@ func output_bonus(w,g=null):
 			for person in w.members():
 				person.life.energy = minf(max_energy(w,person),person.life.energy+15*amount)
 
+# A shift needs one present worker and a functioning facility. Count only
+# the best qualified member per profession to avoid unlimited stacking.
+const BENEFITS=["อาหาร +%d","อะไหล่ +%d","ผ้าพันแผล +%d","กระสุนไรเฟิล +%d","ลดเวลารอวิทยุ %d วิ.","ฟื้นแรงทีม +%d","อะไหล่ +%d","ลดเวลารอวิทยุ %d วิ.","น้ำสะอาด +%d","ขวัญทีม +%d"]
+const UNITS=[2,2,1,4,12,8,3,8,2,3]
+
+func contribution(b,rank):
+	return UNITS[b.job]*(1+int(rank>=4)+int(rank==7))
+
+func shift_bonus(w):
+	if w.camp==w.HOME: return
+	var best={}
+	var workers={}
+	for g in [null]+w.members():
+		if g==null:
+			if not w.homestead.inside(w,w.camp,w.city.surface(w.player)): continue
+		elif not w.supply.on_site(w,g) or w.recovery_team.resting(g) or g.life.job==6: continue
+		var b=w.people[0] if g==null else g.bio
+		if w.level(JOB_OUTPUT[b.job])==0: continue
+		var score=points_of(w,g,4)+ranks_of(g)[4]
+		if not best.has(b.job) or best[b.job]<score:
+			best[b.job]=score
+			workers[b.job]=g
+	for job in best:
+		var worker=workers[job]
+		var profile=w.people[0] if worker==null else worker.bio
+		var amount=contribution(profile,w.rank_of(points_of(w,worker,4)))
+		output_bonus(w,worker)
+		match job:
+			0: w.supply.store(w,"Food",amount)
+			1,6: w.supply.store(w,"Parts",amount)
+			2: w.supply.store(w,"Bandage",amount)
+			3: w.supply.store(w,"Rifle rounds",amount)
+			4,7: w.radio_delay=maxf(0.,w.radio_delay-amount)
+			8: w.supply.store(w,"Water",amount)
+			5,9:
+				if job==5 and w.homestead.inside(w,w.camp,w.city.surface(w.player)):
+					w.energy=minf(max_energy(w),w.energy+amount)
+				for member in w.members():
+					if not w.supply.on_site(w,member): continue
+					if job==5: member.life.energy=minf(max_energy(w,member),member.life.energy+amount)
+					else: member.life.mood=minf(100.,member.life.mood+amount)
+
 func tick_base(w):
-	output_bonus(w)
-	for g in w.guards:
-		if not g.joined or g.hp<=0 or w.recovery_team.resting(g): continue
-		output_bonus(w,g)
+	shift_bonus(w)
 
 func toggle_rect(w):
 	if not shown: return w.hub.tab(w,4)
@@ -250,9 +289,6 @@ func toggle_rect(w):
 
 func row(w,i):
 	return Rect2(w.hud.size/2+Vector2(-126,-236+70*ORDER.find(i)),Vector2(666,65))
-
-func select_rect(w,i):
-	return Rect2(w.hud.size/2+Vector2(-130+342*i,209),Vector2(330,83))
 
 func change_rect(w,i):
 	return Rect2(w.hud.size/2+Vector2(-542+198*i,232),Vector2(180,60))
@@ -263,45 +299,21 @@ func view_rect(w,i):
 func story_rect(w):
 	return Rect2(w.hud.size/2+Vector2(-149,-308),Vector2(146,55))
 
-func school(w,i):
-	var mid=w.hud.size*.5
-	if i==-1: return Rect2(mid+Vector2(6,-308),Vector2(167,55))
-	if i==-2: return Rect2(mid+Vector2(-105,218),Vector2(612,58))
-	return Rect2(mid+Vector2(-107+(i%2)*319,-159+int(i/2)*60),Vector2(298,51))
-
-func train(w,g,i):
-	if i not in range(JOBS.size()): return "เลือกวิชาชีพที่ต้องการ"
-	var b=w.people[0] if g==null else g.bio
-	if b.job==i: return "มีวิชาชีพนี้แล้ว"
-	if paths_of(g)[4]!=0: return "เลือกสายเชี่ยวชาญแล้ว • ยังคงอาชีพเดิม"
-	if w.stock.counts.get("WorkBook",0)<1: return "ต้องมีคู่มืออาชีพในกระเป๋าผู้เล่น 1 เล่ม"
-	w.stock.counts.WorkBook-=1
-	if not b.has("jobs57"): b.jobs57={}
-	b.jobs57[b.job]=minf(56.,points_of(w,g,4))
-	if g==null: w.xp[4]=b.jobs57.get(i,0.)
-	else: g.life.work=b.jobs57.get(i,0.)
-	b.job=i
-	if g!=null: w.recovery_team.changed[g.id]=true
-	if w.auto_save: w.checkpoint()
-	return "เปลี่ยนเป็น"+JOBS[i]+"แล้ว • ฝึกจากการทำงาน"
+func school(w,_i):
+	return Rect2(w.hud.size*.5+Vector2(6,-308),Vector2(167,55))
 
 func handle(w,e,key,tap):
 	if shown and (key==KEY_U or tap and school(w,-1).has_point(e.position)):
-		preview=-1
 		studying=not studying
-		choice=-1
-		feedback=""
 		history=false
 		w.hud.queue_redraw()
 		return true
 	if shown and (key==KEY_J or tap and story_rect(w).has_point(e.position)):
 		studying=false
-		preview=-1
 		history = not history
 		w.hud.queue_redraw()
 		return true
 	if key==KEY_K or (tap and toggle_rect(w).has_point(e.position)):
-		preview=-1
 		shown = not shown
 		studying=false
 		history = false
@@ -313,38 +325,19 @@ func handle(w,e,key,tap):
 	if not shown: return false
 	var roster = w.members()
 	var g = null if page==0 else roster[page-1]
-	if studying:
-		for id in JOBS.size():
-			if tap and school(w,id).has_point(e.position):
-				choice=id
-				feedback=""
-		if key==KEY_ENTER or tap and school(w,-2).has_point(e.position):
-			feedback=train(w,g,choice)
 	for i in 3:
 		if key==[KEY_A,KEY_V,KEY_D][i] or tap and view_rect(w,i).has_point(e.position):
 			w.fitting.turn_view(i-1)
 	for i in 2:
 		if key==[KEY_LEFT,KEY_RIGHT][i] or (tap and change_rect(w,i).has_point(e.position)):
-			choice=-1
-			feedback=""
-			preview=-1
 			page = posmod(page+2*i-1,roster.size()+1)
 			w.fitting.reset(w,null if page==0 else roster[page-1])
-		elif not studying and not history and (key==[KEY_Q,KEY_E][i] or tap and select_rect(w,i).has_point(e.position)):
-			if paths_of(g)[focus]==0 and points_of(w,g,focus)>=56:
-				if preview<0: preview=i
-				else:
-					if i==1: choose(w,g,focus,preview)
-					preview=-1
-				w.hud.queue_redraw()
-				return true
 	if studying:
 		w.hud.queue_redraw()
 		return true
 	for i in 5:
 		if not history and (key==KEY_1+i or (tap and row(w,ORDER[i]).has_point(e.position))):
 			focus=ORDER[i]
-			preview=-1
 	w.hud.queue_redraw()
 	return true
 
@@ -393,19 +386,22 @@ func draw(w):
 		w.label_at(at+Vector2(283,0),"%d / %d"%[int(stats[i]),limits[i]],16,Color.WHITE)
 	for i in 2: w.chip(change_rect(w,i),["ก่อนหน้า  [←]","ถัดไป  [→]"][i])
 	w.chip(story_rect(w),"ดูทักษะ  [J]" if history else "ประวัติ / นิสัย")
-	w.chip(school(w,-1),"กลับ" if studying else "เปลี่ยนอาชีพ")
+	w.chip(school(w,-1),"กลับ" if studying else "ผลของอาชีพ")
 	if studying:
 		ui.draw_rect(Rect2(p+Vector2(-126,-236),Vector2(666,528)),Color("182c30"))
-		w.label_at(p+Vector2(-106,-200),bio.name+"  •  วิชาชีพปัจจุบัน   "+profession(bio),22,GOLD)
-		w.label_at(p+Vector2(-106,-173),"เปลี่ยนได้ก่อนเลือกสายเชี่ยวชาญ  •  คู่มือในกระเป๋า %d เล่ม"%w.stock.counts.WorkBook,17,MUTED)
-		for id in JOBS.size():
-			var rect=school(w,id)
-			w.chip(rect,JOBS[id])
-			if choice==id or choice<0 and id==bio.job: ui.draw_rect(rect,GOLD,false,2.)
-		var j=choice if choice>=0 else bio.job
-		w.label_at(p+Vector2(-103,162),FACILITIES[JOB_OUTPUT[j]]+"   •   "+TRADES[j][0][0]+" / "+TRADES[j][1][0],18,MINT)
-		w.label_at(p+Vector2(-103,196),feedback if feedback!="" else "แต่ละอาชีพฝึกแยกกัน • เก็บระดับเดิมไว้เมื่อเปลี่ยนอาชีพ",17,GOLD)
-		w.chip(school(w,-2),"เปลี่ยนเป็น"+JOBS[j]+" • ใช้คู่มืออาชีพ 1 เล่ม" if choice>=0 else "เลือกวิชาชีพด้านบน")
+		var rank=w.rank_of(points_of(w,g,4))
+		var station=JOB_OUTPUT[bio.job]
+		var lines=[
+			profession(bio)+"  •  ระดับ %d / 7"%rank,
+			"อาชีพติดตัวมาตั้งแต่ก่อนเกิดเหตุ เปลี่ยนอาชีพไม่ได้",
+			"ผลต่อรอบเมื่อประจำฐาน  •  "+BENEFITS[bio.job]%contribution(bio,rank),
+			"ต้องมี"+FACILITIES[station]+("  •  สร้างแล้ว" if w.level(station)>0 else "  •  ยังไม่ได้สร้าง"),
+			"ใช้คนที่เก่งที่สุดในอาชีพเดียวกันหนึ่งคนต่อรอบ",
+			"โบนัสเพิ่มที่ระดับ 4 และ 7   •   คู่มือช่วยให้ฝึกเร็วขึ้น 25%",
+			"สายเชี่ยวชาญเกิดเองจากงานและความถนัดเมื่อครบ 7 ระดับ",
+			"แนวโน้มตอนนี้  •  "+title_of(bio,4,paths_of(g)[4] if paths_of(g)[4] else automatic_path(bio,4)+1)]
+		for j in lines.size():
+			w.journey.chat.fit(w,p+Vector2(-98,-179+j*57),lines[j],604,24 if j==0 else 20,GOLD if j in [0,7] else MINT if j==2 else UI.CREAM)
 		return
 	if history:
 		var lines = w.journey.story(bio,-1 if own else g.id)
@@ -441,7 +437,7 @@ func draw(w):
 		if i==4: title="วิชาชีพ • "+title
 		elif spec: title=TITLES[i]+" • "+title
 		UI.label(ui,w.ui_font,Rect2(r.position+Vector2(16,0),Vector2(312,42)),title,21,UI.CREAM,HORIZONTAL_ALIGNMENT_LEFT)
-		var info="เลือกสายได้" if ready else "ชำนาญสูงสุด" if spec and n==7 else "เชี่ยวชาญ" if spec else bonus(i,n,own)
+		var info="ฝึกครบ" if ready else "ชำนาญสูงสุด" if spec and n==7 else "เชี่ยวชาญ" if spec else bonus(i,n,own)
 		UI.label(ui,w.ui_font,Rect2(r.position+Vector2(324,0),Vector2(237,42)),info,18,tint,HORIZONTAL_ALIGNMENT_RIGHT)
 		UI.label(ui,w.ui_font,Rect2(r.position+Vector2(573,0),Vector2(78,42)),"%d / 7"%n,20,UI.CREAM)
 		for j in 7:
@@ -463,32 +459,14 @@ func draw(w):
 	var rate="   •   ถนัด +35%" if focus==bio.keen else "   •   ฝึกช้า 25%" if focus==bio.weak else ""
 	if manual(w,g,focus): rate+="   •   คู่มือ +25%"
 	w.journey.chat.fit(w,p+Vector2(-120,145),"วิธีฝึก   "+training+rate,658,20,UI.CREAM)
-	if not spec and n==7:
-		if preview<0:
-			w.journey.chat.fit(w,p+Vector2(-120,185),"เลือกความเชี่ยวชาญ 1 สายตามนิสัยและสิ่งที่ฝึก",654,19,GOLD)
-			for i in 2:
-				var id=path(bio,focus,i)
-				var r=select_rect(w,i)
-				UI.box(ui,r,Color("28494b"))
-				w.journey.chat.fit(w,r.position+Vector2(16,32),title_of(bio,focus,id+1),302,21,UI.GOLD)
-				w.journey.chat.fit(w,r.position+Vector2(16,64),describe(bio,focus,id,1),302,17,UI.MINT)
-		else:
-			var id=path(bio,focus,preview)
-			w.journey.chat.fit(w,p+Vector2(-120,185),"ยืนยันสาย "+title_of(bio,focus,id+1)+"  •  เปลี่ยนภายหลังไม่ได้",656,19,UI.GOLD)
-			UI.keycap(ui,w.ui_font,select_rect(w,0),"ย้อนกลับ")
-			UI.keycap(ui,w.ui_font,select_rect(w,1),"ยืนยันเลือกสาย",true)
-	else:
-		var prog="ชำนาญสูงสุดแล้ว" if n==7 else "อีก %d%% จะถึงระดับ %d"%[ceili((8.-fmod(float(value),8.))*12.5),n+1]
-		w.journey.chat.fit(w,p+Vector2(-120,189),prog,655,21,GOLD)
-		if spec:
-			w.journey.chat.fit(w,p+Vector2(-120,235),title_of(bio,focus,spec)+"    •    "+describe(bio,focus,spec-1,strength(focus,g)),655,20,MINT)
-			var top="ยังได้ผลของทักษะพื้นฐานระดับ 7"
-			if focus in [0,3]: top+="   •   ขั้นสูงสุด"+("ยิงทะลุ" if focus==0 else "ทำให้ศัตรูรอบตัวชะงัก")
-			w.journey.chat.fit(w,p+Vector2(-120,277),top,655,18,MUTED)
-		else:
-			var hint="ทำงานที่"+FACILITIES[JOB_OUTPUT[bio.job]]+" ฝึกได้เร็วขึ้น" if focus==4 else "ยิ่งทำบ่อยยิ่งเก่งขึ้น • เลือกสายได้เมื่อถึงระดับ 7"
-			w.journey.chat.fit(w,p+Vector2(-120,235),hint,655,19,MINT)
-			w.journey.chat.fit(w,p+Vector2(-120,277),"พกคู่มือที่ตรงกับทักษะเพื่อฝึกเร็วขึ้น 25%",655,17,MUTED)
+	var prog="ชำนาญสูงสุดแล้ว" if n==7 else "อีก %d%% จะถึงระดับ %d"%[ceili((8.-fmod(float(value),8.))*12.5),n+1]
+	w.journey.chat.fit(w,p+Vector2(-120,189),prog,655,21,GOLD)
+	var index=spec-1 if spec else automatic_path(bio,focus)
+	var hint=("เชี่ยวชาญ  " if spec else  "อัตโนมัติเมื่อถึง 7  •  ")+title_of(bio,focus,index+1)+"  •  "+describe(bio,focus,index,strength(focus,g) if spec else 1)
+	w.journey.chat.fit(w,p+Vector2(-120,235),hint,655,19,MINT)
+	var tip=("ใช้งานแล้ว  •  " if unlocked(w,focus,g) else "ระดับ 4  •  ")+MILESTONES[focus]
+	if not own and focus<3: tip+=" เมื่อควบคุมเอง"
+	w.journey.chat.fit(w,p+Vector2(-120,277),tip,655,17,MUTED)
 
 func hit_bonus(i,g=null):
 	var power = effect(i,3 if i==0 else 0,g)
