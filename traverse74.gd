@@ -82,8 +82,8 @@ func label(w):
 	if not route.is_empty(): return "หยุดปีน"
 	var a=stairs(w)
 	if a==null: return ""
-	if a.high: return "ลงชั้นล่าง" if elevation(w)>1.1 else "ขึ้นชั้นสอง"
-	return "ลงบันได" if elevation(w)>1.1 else "ปีนขึ้นจุดยิง"
+	if elevation(w)>1.1: return ""
+	return "ขึ้นชั้นสอง" if a.high else "ปีนขึ้นจุดยิง"
 
 func start(w):
 	if not route.is_empty():

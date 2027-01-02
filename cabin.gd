@@ -57,7 +57,7 @@ func build(w,crew):
 		w.block(root,Vector3(s*.65,height,z),Vector3(.058,.076,depth+.04),w.fleet.PAINT[model])
 		w.block(root,Vector3(0,height,z+s*depth*.5),Vector3(1.31,.079,.062),w.fleet.PAINT[model])
 	w.block(root,Vector3(0,waist+.026,.21),Vector3(1.44,.055,1.86),"1a2428")
-	for door_index in 4:
+	for door_index in (2 if k==0 else 4):
 		var s=1 if door_index%2 else -1
 		var hinge=Node3D.new()
 		root.add_child(hinge)
@@ -71,14 +71,18 @@ func build(w,crew):
 		doors.append(hinge)
 	for i in 4:
 		var seat=Vector3(.34 if i%2==0 else -.34,waist+.06,-.22 if i<2 else .57)
+		var bed=k==0 and i>=2
+		if bed: seat=Vector3(.51 if i==2 else -.51,1.06,1.02)
 		seats.append(seat)
-		w.block(root,seat+Vector3(0,.14,.157),Vector3(.49,.32,.103),"364045")
+		if bed: w.block(root,seat-Vector3(0,.068,0),Vector3(.32,.106,.72),"554838")
+		else: w.block(root,seat+Vector3(0,.14,.157),Vector3(.49,.32,.103),"364045")
 		if i>=crew.size(): continue
 		var body=crew[i]
 		var rider=Node3D.new()
 		root.add_child(rider)
 		riders.append(rider)
 		rider.position=seat
+		if bed: rider.rotation.y=PI*.5 if i==2 else -PI*.5
 		rider.scale=Vector3.ONE*.74
 		for part in ["Coat","Head"]:
 			var src=body.get_node(part)
@@ -113,6 +117,11 @@ func tick(w,dt):
 			var sign_x=1 if seat%2==0 else -1
 			rider.position=seats[seat]+Vector3(sign_x*.94,.12,0)
 			var tween=rider.create_tween()
+			if seat>=2 and doors.size()==2:
+				rider.position=Vector3(sign_x*1.43,.89,1.34)
+				tween.tween_property(rider,"position",Vector3(sign_x*.86,1.33,1.2),.3)
+				tween.tween_property(rider,"position",seats[seat],.28)
+				return
 			tween.tween_property(rider,"position",seats[seat],.32)
 			var door=doors[[1,0,3,2][seat]]
 			door.rotation.y=sign_x*.98
@@ -128,14 +137,14 @@ func tick(w,dt):
 	var door=doors[1 if side>0 else 0]
 	door.rotation.y=side*opening*1.12
 	var rider=riders[0]
-	rider.position=at.lerp(seats[0],t)+Vector3(0,-.115*sin(PI*t),0)
+	rider.position=at.lerp(seats[0],t)+Vector3(0,(.19 if doors.size()==2 else -.115)*sin(PI*t),0)
 	rider.rotation.y=side*(1.-t)*PI*.5
 	rider.rotation.x=-.32*sin(PI*t)
 	w.hero.visible=t<.36
 	rider.visible=not w.hero.visible
 	if w.hero.visible:
 		w.hero.position=w.pos(outside).lerp(w.pos(w.car_pos),t*.67)
-		w.hero.position.y=-.27*t
+		w.hero.position.y=.24*sin(PI*t) if doors.size()==2 else -.27*t
 		w.hero.get_node("Coat").rotation.x=-.41*t
 		w.motion.stance(w.hero,0,Vector3(-.12,.13+.4*t,-.55*t),-.28*t,0.,-.12)
 		w.motion.stance(w.hero,1,Vector3(.12,.13+.22*t,.18*t),0.,0.,.12)
@@ -173,7 +182,7 @@ func seating(w):
 	for i in 4:
 		var point=base+Vector2(134 if i%2==0 else 0,33 if i>=2 else 0)
 		w.hud.draw_rect(Rect2(point,Vector2(132,31)),Color("0c1b23ed"))
-		var title=(["ขับ","หน้า","หลัง","หลัง"][i]+" • "+labels[i]) if i<labels.size() else "ว่าง"
+		var title=(("กระบะ" if doors.size()==2 and i>=2 else ["ขับ","หน้า","หลัง","หลัง"][i])+" • "+labels[i]) if i<labels.size() else "ว่าง"
 		w.journey.chat.fit(w,point+Vector2(7,22),title,118,16,Color("ffd189") if i==0 else Color("bde5de"))
 
 var approach=[]

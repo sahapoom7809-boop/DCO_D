@@ -21,9 +21,8 @@ func go():
    for j in 65:
     if not t.route.is_empty(): t.advance(w,.02)
    assert(t.elevation(w)>1.3 and t.route.is_empty())
-   w.interact()
-   for j in 65:
-    if not t.route.is_empty(): t.advance(w,.02)
+   assert(t.label(w)=="")
+   for j in 34: w.travel(Vector2.UP,.02)
    assert(t.elevation(w)==0. and w.floor_clear(w.player))
  var key=InputEventKey.new()
  key.keycode=KEY_E

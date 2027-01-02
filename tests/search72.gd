@@ -78,7 +78,7 @@ func test():
 	print(p.launch(w,[0],2,true,0,false,-1,site))
 	assert(p.car_away)
 	var cost=g.life.trip.fuel_cost
-	p.tick(w,g,g.life.trip.leg*.5)
+	p.tick(w,g,g.life.trip.leg*.5/w.GAME_MINUTES_PER_SECOND)
 	p.recall(w,g.life.trip)
 	p.tick(w,g,200.)
 	assert(not p.car_away and is_equal_approx(w.ops.car[0],100.-cost*.5))
@@ -95,7 +95,7 @@ func test():
 	await process_frame
 	await process_frame
 	w.map_open=false
-	p.tick(w,g,t.leg+path.search.get_baked_length()/3.+2.)
+	p.tick(w,g,(t.leg+path.search.get_baked_length()/3.+2.)/w.GAME_MINUTES_PER_SECOND)
 	print("At cabinet ",g.p," ",t)
 	assert(g.body.visible and w.room_at(g.p)==site and t.load==0)
 	w.spawn(g.p+Vector2(.8,0),0,0,true)

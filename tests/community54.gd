@@ -143,9 +143,9 @@ func test():
 	assert(w.patrol.eligible(w,g))
 	w.patrol.send(w,g,2,false)
 	var meals=w.stash.Food
-	w.patrol.tick(w,g,359.)
+	w.patrol.tick(w,g,359./w.GAME_MINUTES_PER_SECOND)
 	assert(g.in_car and g.life.trip.load==4)
-	w.patrol.tick(w,g,1.)
+	w.patrol.tick(w,g,1./w.GAME_MINUTES_PER_SECOND)
 	assert(not g.in_car and w.stash.Food==meals+4)
 	print("Timeout with partial cargo OK")
 	var p=w.caches.keys()[0]

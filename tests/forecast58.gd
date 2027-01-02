@@ -27,7 +27,7 @@ func check():
 	p.launch(w,[1,0],1,false,0,false)
 	var leader=w.guards[1]
 	p.viewing=1
-	p.tick(w,leader,360.-p.duration(w,0,false)-.01)
+	p.tick(w,leader,(360.-p.duration(w,0,false)-.01)/w.GAME_MINUTES_PER_SECOND)
 	var members=p.crew(w,1)
 	assert(members.size()==2)
 	assert(members[0].life.trip.load+members[1].life.trip.load==expected[0])

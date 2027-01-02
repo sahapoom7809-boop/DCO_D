@@ -142,10 +142,12 @@ func board(w,g,dt):
 	if seat>3: return false
 	var side=1 if seat==2 else -1
 	var target=Vector2(side*1.43,-.22 if seat==1 else .61)
+	var bed=seat>=2 and SHAPE[w.fleet.kind]==0
+	if bed: target.y=1.34
 	var yaw=w.truck.rotation.y
 	var local=(g.p-w.car_pos).rotated(yaw)
 	var point=w.car_pos+target.rotated(-yaw)
-	g.task="ขึ้นรถ • "+["คนขับ","หน้าซ้าย","หลังขวา","หลังซ้าย"][seat]
+	g.task="ปีนขึ้นกระบะ" if bed else "ขึ้นรถ • "+["คนขับ","หน้าซ้าย","หลังขวา","หลังซ้าย"][seat]
 	if g.p.distance_to(point)<.24 and w.can_board(g.p):
 		g.in_car=true
 		g.body.visible=false

@@ -113,7 +113,7 @@ func test():
 	print("prior ammo ",ammo)
 	move(w,w.pad_at(site,3)+Vector2.DOWN*1.31)
 	action(w,3)
-	b.tick(w,5.)
+	b.tick(w,5./w.GAME_MINUTES_PER_SECOND)
 	assert(is_equal_approx(b.batches[3],175.-5.*w.skills.expertise(w,3)))
 	tap(w,a.rect(w,0))
 	assert(a.active== -2)

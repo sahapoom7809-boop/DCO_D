@@ -95,9 +95,12 @@ func obstacle(w,p,pad):
 	return false
 
 func collides(w,at,angle,skip=-1):
-	for i in range(-1 if skip>=0 else 0,parked.size()):
+	var mission=w.patrol.active_truck() if skip<0 else null
+	for i in range(-1 if skip>=0 else 0,parked.size()+int(mission!=null)):
 		if i==skip or w.patrol.away(i): continue
-		var c = parked[i] if i>=0 else {"p":w.car_pos,"yaw":w.truck.rotation.y}
+		var c
+		if i==parked.size(): c={"p":Vector2(mission.position.x,mission.position.z),"yaw":mission.rotation.y}
+		else: c=parked[i] if i>=0 else {"p":w.car_pos,"yaw":w.truck.rotation.y}
 		var d = c.p-at
 		if d.length_squared()>15.: continue
 		var clear = false

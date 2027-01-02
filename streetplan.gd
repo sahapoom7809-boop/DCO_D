@@ -43,11 +43,14 @@ func detour(a,b):
 	return result
 
 func flush(w):
-	for p in w.roofs: reserve(p,3,3)
+	for p in w.roofs: reserve(p,4,4)
 	for p in w.city.buildings:
 		var b=w.city.buildings[p]
-		reserve(p,b.x,b.z)
-	for p in w.forts: reserve(p,w.forts[p].r,w.forts[p].r)
+		reserve(p,b.x+1,b.z+1)
+	for p in w.forts:
+		var edge=Vector2.ZERO
+		for v in w.forts[p].outline: edge=edge.max(v.abs())
+		reserve(p,ceili(edge.x)+1,ceili(edge.y)+1)
 	for raw in pending:
 		var line=PackedVector2Array()
 		for pt in raw:

@@ -106,7 +106,8 @@ func interior(w,p):
 		w.block(t,Vector3(0,.11,.38+side*.59),Vector3(2.57,.015,.048),"c5a776")
 	var bed=Node3D.new()
 	t.add_child(bed)
-	bed.position=Vector3(2,.09,-1)
+	bed.position=Vector3(2.86,.09,-1)
+	bed.rotation.y=PI
 	for n in [1,2]: w.rooms.bunk(w,bed,n,0.,false)
 	for x in [-.9,.9]:
 		for z in [-.36,.36]: w.block(bed,Vector3(x,.91,z),Vector3(.07,1.8,.07),"394243")
@@ -142,7 +143,7 @@ func stairs(p):
 	return null
 
 func at_bed(w,p):
-	return rooms.has(w.camp) and p.distance_to(rooms[w.camp]+Vector2(2,0))<.89
+	return rooms.has(w.camp) and p.distance_to(rooms[w.camp]+Vector2(2.5,0))<1.05
 
 func escort(w,g,dt):
 	if g.in_car or g.hp<=0 or g.order=="wait" or g.life.has("trip"): return false

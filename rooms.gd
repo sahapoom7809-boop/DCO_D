@@ -15,7 +15,7 @@ func style(i):
 
 func extents(i):
 	i=style(i)
-	return [6,8,8,7,6,8][i]
+	return [7,8,8,7,6,8][i]
 
 func anchor(w,site,k):
 	return position(w,site,w.forts[site].layout.find(k))
@@ -301,7 +301,7 @@ func fit(w,site,k,t,n):
 			for x in ([0.] if n==3 else [-.96,.96]):
 				var frame=Node3D.new()
 				t.add_child(frame)
-				frame.rotation.y=PI*.5
+				frame.rotation.y=-PI*.5
 				frame.position.x=x
 				if n!=2: bunk(w,frame,1,0.,false)
 				if n==1: continue
@@ -439,8 +439,8 @@ func lie_down(w,g,medical):
 		if b==w.hero and hero_up or number>=lower or g.get("upstairs_rest",false):
 			upstairs=true
 			var slot=0 if b==w.hero and hero_up else 1 if hero_up else maxi(0,number-lower)
-			center=w.pos(w.loft.rooms[w.camp]+Vector2(2,-1),.78+1.12*slot)
-			yaw=0.
+			center=w.pos(w.loft.rooms[w.camp]+Vector2(2.86,-1),.78+1.12*slot)
+			yaw=PI*.5
 	if not upstairs and w.camp!=w.HOME and k in w.forts[w.camp].models:
 		var model=w.forts[w.camp].models[k]
 		var capacity=w.level(k)*(1 if medical else 2)
@@ -458,7 +458,7 @@ func lie_down(w,g,medical):
 			center=model.position+Vector3(.5,.865 if number==0 else .73+.69*number,-.05)
 		else:
 			center=model.position+Vector3([-.96,.96,-.96,.96,0.,0.][number]*model.scale.x,.735+1.12*int(number in [2,3,5]),0)
-			yaw=0.
+			yaw=PI
 	b.rotation=Vector3(PI*.5,yaw,0)
 	b.position=center-b.basis*Vector3(0,.9,0)
 	b.get_node("Contact").hide()

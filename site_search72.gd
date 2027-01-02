@@ -316,6 +316,7 @@ func place(w,t,r,team,dt):
 			idx+=1
 			i=idx
 		var pt=curve.sample_baked(maxf(0.,minf(curve.get_baked_length(),distance-i*.84)))
+		if inside and t.car: pt=p.disembark(w,r.truck,pt,i)
 		if inside: w.openings.passage(w,member.p,pt)
 		var motion=pt-member.p
 		member.p=pt

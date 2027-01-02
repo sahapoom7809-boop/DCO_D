@@ -905,6 +905,7 @@ func display_trip(w,team,t,dt):
 			walking=true
 		elif not t.car:
 			pt=point_on(r.route,fraction+(-1. if t.back<0 else 1.)*i*1.1/maxf(1.,r.route.get_baked_length()))
+		if walking and t.car: pt=disembark(w,r.truck,pt,i)
 		g.p=pt
 		g.body.visible=walking
 		if not walking: continue
@@ -919,3 +920,28 @@ func display_trip(w,team,t,dt):
 			g.body.get_node("Coat").rotation.x=-.23
 			w.bend_arm(g.body,1,Vector3(.26,1.12,-.22),Vector3(.1,.95+.07*sin(elapsed*5.),-.48))
 		if i==0 and walking: r.at=pt
+
+# Mission vehicles replace the hidden parking-slot mesh while dispatched.
+func active_truck():
+	if car_away:
+		for r in travel_paths.values():
+			if r.has("truck") and is_instance_valid(r.truck) and r.truck.visible: return r.truck
+	return null
+
+func blocks(w,p,pad):
+	var node=active_truck()
+	if node==null: return false
+	return w.vehicle_gap(p,Vector2(node.position.x,node.position.z),node.rotation.y)<pad
+
+func disembark(w,node,pt,i):
+	var center=Vector2(node.position.x,node.position.z)
+	var yaw=node.rotation.y
+	if w.vehicle_gap(pt,center,yaw)>=w.RADIUS: return pt
+	var q=(pt-center).rotated(yaw)
+	var side=1 if q.x>0 or (q.x==0 and i%2==0) else -1
+	var choices=[Vector2(side*1.43,q.y),Vector2(q.x,2.07),Vector2(q.x,-2.07),Vector2(-side*1.43,q.y)]
+	choices.sort_custom(func(a,b):return a.distance_squared_to(q)<b.distance_squared_to(q))
+	for p in choices:
+		var dest=center+p.rotated(-yaw)
+		if w.floor_clear(dest): return dest
+	return center+choices[0].rotated(-yaw)

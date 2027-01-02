@@ -280,7 +280,7 @@ func stairs(w,axis):
 	if flight==null:
 		landing = null
 		return
-	if landing==flight.room:
+	if landing==flight.room and flight.dir>0:
 		if w.player.distance_to(flight.at)>1.65: landing = null
 		return
 	if axis.length()<.15 or w.player.distance_to(flight.at)>1.44: return

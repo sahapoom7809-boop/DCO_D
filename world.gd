@@ -662,7 +662,12 @@ func bump(at,yaw):
 			if vehicle_gap(e.p,at,yaw)<RADIUS: return false
 	return true
 
-func door_point(body):
+func door_point(body,seat=0):
+	if seat>0:
+		var rear=1.34 if fleet.motor.SHAPE[fleet.kind]==0 else .61
+		var local=Vector2(1.43 if seat==2 else -1.43,-.22 if seat==1 else rear)
+		var preferred=car_pos+local.rotated(-truck.rotation.y)
+		if floor_clear(preferred) and not occupied_by_actor(preferred,body): return preferred
 	for y in [0.,.68,-.68,1.36,-1.36]:
 		for x in [1.34,-1.34]:
 			var q = car_pos+Vector2(x,y).rotated(-truck.rotation.y)
@@ -670,6 +675,18 @@ func door_point(body):
 	for y in [2.,-2.]:
 		var q = car_pos+Vector2(0,y).rotated(-truck.rotation.y)
 		if floor_clear(q) and not occupied_by_actor(q,body): return q
+	if seat>0:
+		for radius in [2.3,3.,3.7,4.4]:
+			for i in 24:
+				var dest=car_pos+Vector2.RIGHT.rotated(i*TAU/24.)*radius
+				if not floor_clear(dest) or occupied_by_actor(dest,body): continue
+				var clear=true
+				for j in range(1,21):
+					var sample=car_pos.lerp(dest,j*.05)
+					if car_distance(sample)>.01 and not clear_at(sample):
+						clear=false
+						break
+				if clear: return dest
 	return null
 
 func can_board(p):
@@ -1191,7 +1208,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.81.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.82.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1348,7 +1365,8 @@ func nearby_action():
 	var p = nearest_loot()
 	if searching!=null: return "CANCEL SEARCH"
 	var flight=city.stairs(player)
-	if flight!=null and flight.has("exit"): return "ขึ้นห้องนอนชั้น 2" if flight.dir>0 else "ลงลานฐาน"
+	if flight!=null and flight.dir<0: return ""
+	if flight!=null and flight.has("exit"): return "ขึ้นห้องนอนชั้น 2"
 	if flight!=null: return "ไปชั้น %d ด้วยบันได"%(city.levels[flight.to].storey+1)
 	var step=traverse.label(self)
 	if step!="": return step
@@ -1594,7 +1612,7 @@ var sun
 var lamp = OmniLight3D.new()
 # Save time in legacy units (240 ticks per day). Drive all daylight systems
 # with that same phase, regardless of the speed of the simulation.
-const GAME_MINUTES_PER_SECOND = 1.0
+const GAME_MINUTES_PER_SECOND = 1.25
 const MINUTES_PER_TICK = 6.0
 const CLOCK_SPEED = GAME_MINUTES_PER_SECOND/MINUTES_PER_TICK
 var clock = 160.0
@@ -1832,7 +1850,7 @@ func sync_car():
 		motion.reset()
 	for g in guards:
 		if not driving and g.in_car and not g.life.has("trip"):
-			var exit_point = door_point(g.body)
+			var exit_point = door_point(g.body,g.get("seat75",1))
 			if exit_point==null: continue
 			g.in_car = false
 			g.p = exit_point
@@ -1846,6 +1864,7 @@ func stride(body,dt,speed):
 	else:
 		infected.pose(self,body,dt,0.,false)
 
+var winded=false
 var walking = Vector2.ZERO
 
 func move_member(g,d):
@@ -1881,7 +1900,7 @@ func pause_yield(g,dt):
 func make_way(g,dt):
 	var to = g.p-player
 	var dir = walking.normalized()
-	var hero_first = not driving and walking.length_squared()>.01 and to.length_squared()<=3.61 and to.dot(dir)>=-.06 and absf(dir.cross(to))<.79 and clear_line(g.p,player)
+	var hero_first = not driving and walking.length_squared()>.01 and to.length_squared()<=5.29 and to.dot(dir)>=-.06 and absf(dir.cross(to))<.88 and clear_line(g.p,player)
 	var request = g.get("request_way",Vector2.ZERO)
 	if request!=Vector2.ZERO: g.request_way = Vector2.ZERO
 	if not hero_first:
@@ -1896,7 +1915,7 @@ func make_way(g,dt):
 	# should turn aside, not keep backing down the centre of the hall.
 	var vectors = [side,(dir+side).normalized(),dir,(dir-side).normalized(),-side]
 	if absf(to.dot(side))<.07: vectors = [side,-side,(dir+side).normalized(),(dir-side).normalized(),dir]
-	var span = minf(.38,dt*5.6) if hero_first else minf(.26,dt*3.85)
+	var span = minf(.43,dt*6.6) if hero_first else minf(.26,dt*3.85)
 	for v in vectors:
 		var safe = true
 		var lateral = v.dot(side)
@@ -1918,7 +1937,7 @@ func make_way(g,dt):
 		g.body.rotation.y = atan2(-v.x,-v.y)
 		g.repath = 0
 		g.task = "หลบทาง"
-		g.sidestep = .24 if hero_first else .07
+		g.sidestep = .14 if hero_first else .07
 		if g.get("order","")=="wait": g.watch = g.p
 		stride(g.body,dt,.82)
 		combat_pose(g.body,false,dt)
@@ -1962,9 +1981,11 @@ func travel(axis,dt):
 	else:
 		if axis.length()<=.1 and swing_time<=0:
 			energy = minf(skills.max_energy(self),energy+dt*(15 if player.distance_to(camp)<3 else 7)*(1.4 if talent(5) else 1.0)*(1.+.1*skills.effect(2,2))*(1.25 if instincts.temperament(people[0])==4 else 1.))
-		var speed = (5.0 if energy>10 and food>0 else 3.1)*(1.22 if inherited(1) else 1.16 if talent(0) else 1.0)
-		if frontier.stance==0: speed=2.95
-		if senses.quiet: speed = 1.72
+		if energy<=10.: winded=true
+		elif energy>=34.: winded=false
+		var speed = (5.5 if not winded and food>0 else 3.35)*(1.22 if inherited(1) else 1.16 if talent(0) else 1.0)
+		if frontier.stance==0: speed=3.65
+		if senses.quiet: speed = 2.05
 		speed *= (1.+.02*skills.effect(2,0))*instincts.pace(people[0])
 		var strain=field.strain(self) if axis.length()>.1 else 0.
 		if not senses.quiet and frontier.stance!=0: speed*=1.-.32*strain
@@ -1981,8 +2002,8 @@ func travel(axis,dt):
 				senses.steps = 0.
 				senses.noise(self,player,(1.1 if senses.quiet else 2.7 if frontier.stance==0 else 5.8)*(1.-.12*people[0].get("stealth",0))*instincts.steps(people[0]))
 			skills.on_foot(self,meters,senses.quiet,frontier.stance==1 and not senses.quiet and speed>=4.)
-			if senses.quiet or frontier.stance==0: energy=minf(skills.max_energy(self),energy+dt*3.)
-			else: energy = maxf(0,energy-(.55 if inherited(3) else 1.)*(1.-.1*skills.effect(2,1))*dt*(2 if food<25 else .9)*(1.0-.07*rank_of(xp[2]))*instincts.stamina(people[0])*(1.+strain*1.6))
+			if senses.quiet or frontier.stance==0 or winded or food<=0: energy=minf(skills.max_energy(self),energy+dt*4.5)
+			else: energy = maxf(0,energy-(.55 if inherited(3) else 1.)*(1.-.1*skills.effect(2,1))*dt*(12. if food<25 else 8.5)*(1.0-.07*rank_of(xp[2]))*instincts.stamina(people[0])*(1.+strain*1.6))
 		stride(hero,dt,axis.length()*(.48 if swing_time>0 else 1.) if meters>.001 else 0.)
 
 func road_clear(point):
@@ -2075,7 +2096,7 @@ func draw_extras():
 		fleet.cabin.seating(self)
 	hud.draw_rect(Rect2(24,309,186,64),ink)
 	label_at(Vector2(34,334),"อาหาร     %d"%food,19,mint if food>25 else Color.SALMON)
-	label_at(Vector2(34,359),"กำลัง  %d"%energy,19,mint if energy>10 else Color.SALMON)
+	label_at(Vector2(34,359),("เหนื่อย  %d" if winded else "กำลัง  %d")%energy,19,Color.SALMON if winded or energy<=10 else mint)
 	draw_island_map()
 	if not map_open: draw_county()
 
@@ -2743,7 +2764,7 @@ func car_distance(p):
 	return vehicle_gap(p,car_pos,truck.rotation.y)
 
 func inside_car(p,padding=RADIUS):
-	return car_distance(p)<padding or fleet.obstacle(self,p,padding)
+	return car_distance(p)<padding or fleet.obstacle(self,p,padding) or patrol.blocks(self,p,padding)
 
 func outside_car(p):
 	var v = (p-car_pos).rotated(truck.rotation.y)
@@ -3146,6 +3167,7 @@ func build_island():
 		if skip: continue
 		var v = randf_range(.7,1.52)
 		if i%3==0:
+			if i%9!=0: continue
 			rocks.append([p,.8*v])
 			prop(pos(p,.16),Vector3(1.6,.65,1.3)*v,"71735f",Vector3(.13,p.x,.1),true)
 		elif i%3==1 or p.y<0:
@@ -3580,7 +3602,7 @@ func build_fort(i):
 					prop(pos(panel,h*y),Vector3(length+.02,.16,.18),paint,turn)
 				for k in 4:
 					var q = point+axis*(k+.5)/(count*4)
-					prop(pos(q,h*.48),Vector3(length*.21 if i==0 else .075,h*.96,.12),paint,turn)
+					prop(pos(q,h*.48),Vector3(length*.258,h*.96,.12),paint,turn)
 			else:
 				prop(pos(panel,h*.5),Vector3(length,h,.24),paint,turn)
 				prop(pos(panel,.25),Vector3(length,.5,.48),"545148",turn)
@@ -3593,6 +3615,9 @@ func build_fort(i):
 	for x in [-.86,.86]: prop(pos(f.rear+Vector2(x,0),1.22),Vector3(.27,2.44,.46),"4e453a")
 	prop(pos(f.rear,2.33),Vector3(2.,.24,.46),"65533d")
 	for side in [-1,1]:
+		if i!=2 or side>0:
+			for x in [1.68,4.73]:
+				prop(pos(gate(site)+Vector2(side*x,0),1.),Vector3(.59,2.,.28),paint)
 		var deck=gate(site)+Vector2(3*side,-1.32)
 		for j in 4:
 			prop(pos(deck+Vector2(0,.30*(j-4)),.18*(j+1)),Vector3(2.24,.20,.32),"87613d")
