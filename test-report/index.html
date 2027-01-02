@@ -24,8 +24,13 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.79.0 · Android ARM64</h2>
-<p>อาชีพติดตัวผู้รอดชีวิตแต่ละคน เปิดชุมชนแล้วดูแฟ้มทักษะเพื่อเช็กผลของอาชีพทั้ง 10 แบบ ฝึกจากการลงมือทำ ระดับ 4 รับโบนัสเพิ่ม ระดับ 7 พัฒนาสายเชี่ยวชาญอัตโนมัติ คู่มือช่วยให้ฝึกเร็วขึ้น 25%</p>
+<h2>Last Frontier 0.80.0 · Android ARM64</h2>
+<p>สมาชิกป้องกันแนวรั้วทุกด้านและหามุมยิงจากในฐาน เลือกปืนหรืออาวุธประชิดที่รายละเอียดเพื่อนร่วมทาง เมื่อกดพักหรือรักษาจะเปลี่ยนไปเล่นคนที่พร้อมทันที</p>
+<details><summary>ชุมชนและการเดินทาง 0.80.0</summary><ul>
+<li>อาชีพช่วยลดเวลาทำงานตามระดับผู้ลงมือ แพทย์ช่วยให้หายเร็ว ช่างซ่อมรถคุ้มอะไหล่</li>
+<li>เตียงเดี่ยวสองตัว อัปเกรดเป็นเตียงสองชั้นและเพิ่มเต็นท์ในลานได้ แบ่งฐานเป็นสี่ขนาด ขยายห้องด้านข้างและเพิ่มบ้านสองชั้น</li>
+<li>ประตูปิดเองเมื่อทางโล่ง รถสำรวจเลือกถนนก่อนทางลัด วิทยุค้นหาไกลขึ้นและเรียกคนมาที่ฐานได้ ระวังโจรดักฟัง</li>
+</ul></details>
 <details><summary>บ้านและการสำรวจ 0.79.0</summary><ul>
 <li>เพิ่มบ้านสองชั้นตามถนนรอบนอก เดินขึ้นลงบันไดพร้อมท่าก้าว ประตูหมุนตามบานพับและเห็นรอยร้าวบนกระจก</li>
 <li>ยามบนหอยิงพลาดได้ ความแม่นขึ้นกับทักษะ ระยะและสภาพร่างกาย ยิงโดนถึงได้ค่าฝึก</li>
@@ -68,7 +73,7 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <li>เดินไปด้านหลังรถเพื่อเปิดท้ายรถ ดูน้ำหนักที่หน้าเป้ เกิน 12 กก. จะวิ่งช้าลงและใช้แรงเพิ่ม</li>
 </ul></details>
 <a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.5 MiB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.79.0-source.zip">ซอร์สโค้ด ZIP</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.80.0-source.zip">ซอร์สโค้ด ZIP</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
@@ -222,7 +227,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.79.0.apk';
+ const name='Last-Frontier-0.80.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -233,7 +238,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='f242132c995da25cd0809b2741c337b8e9ec6738839219b710e1b66f20ac29d9')throw Error();
+  if(hash!=='7bf06d9438e7d1fc139e01f54f371b98f290e282d152dd12de64c451115f535c')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';
