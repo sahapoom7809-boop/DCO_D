@@ -28,7 +28,7 @@ func add(w,p,window):
 	else:
 		w.block(leaf,mid+Vector3(0,0,.124),Vector3(width,.058,.049),"d5bc94")
 	# Pocket door folds into its jamb, away from the path and the adjacent wall.
-	entries[p] = {"node":leaf,"window":window,"at":p,"open":not window,"t":0. if window else 1.}
+	entries[p] = {"node":leaf,"window":window,"at":p,"open":false,"t":0.}
 	pose(entries[p])
 
 func pose(e):
@@ -38,7 +38,7 @@ func pose(e):
 		e.node.scale.x = maxf(.062,1.-e.t)
 		e.node.position.x = -.695*e.t
 
-func prepare(w,save):
+func prepare(w,save,modern=false):
 	for p in w.roofs:
 		add(w,p+Vector2(0,3),false)
 		w.doors.register(w,p+Vector2(0,3))
@@ -52,8 +52,23 @@ func prepare(w,save):
 		w.doors.register(w,pt)
 	for pt in entries:
 		if entries[pt].window: w.doors.register(w,pt)
-	for p in save:
-		if p in entries: flip(w,entries[p],true)
+	# Navigation can route survivors through a door. Body sweeps and shots still
+	# use the solid grid until the leaf is opened. Legacy saves stored closures.
+	for p in entries:
+		var d=entries[p]
+		if not d.window:
+			w.grid.set_point_solid(Vector2i(p),true)
+			if w.nav.region.has_point(Vector2i(p)): w.nav.set_point_solid(Vector2i(p),false)
+		if p in save and (d.window or modern): flip(w,d,true)
+
+var pending={}
+func passage(w,p,goal):
+	var at=(p+p.direction_to(goal)*.94).round()
+	var door=entries.get(at)
+	if door==null or door.window or p.distance_to(at)>1.58: return
+	if not door.open and flip(w,door): pending[at]=2.
+	elif pending.has(at): pending[at]=2.
+
 
 func flip(w,e,instant=false):
 	var p = e.at
@@ -69,7 +84,7 @@ func flip(w,e,instant=false):
 	else: changed[p] = true
 	if not e.window:
 		w.grid.set_point_solid(Vector2i(p),not e.open)
-		if w.nav.region.has_point(Vector2i(p)): w.nav.set_point_solid(Vector2i(p),not e.open)
+		if w.nav.region.has_point(Vector2i(p)): w.nav.set_point_solid(Vector2i(p),false)
 		w.blocked_paths.clear()
 	if instant:
 		e.t = float(e.open)
@@ -137,6 +152,11 @@ func use(w,event):
 	return true
 
 func tick(w,dt):
+	for p in pending.keys():
+		pending[p]-=dt
+		if pending[p]>0.: continue
+		if not entries[p].open or flip(w,entries[p]): pending.erase(p)
+		else: pending[p]=.5
 	for p in moving.keys():
 		var e = moving[p]
 		e.t = move_toward(e.t,float(e.open),dt*4.5)
@@ -154,7 +174,7 @@ func tick(w,dt):
 	var rise=1.03*up
 	if vault.has("wall"): rise=1.36*(1.-t)+1.64*up
 	w.hero.position = w.pos(vault.from.lerp(vault.to,smoothstep(0.,1.,t)),rise)
-	w.hero.rotation.y = PI if vault.to.y>vault.from.y else 0.
+	w.hero.rotation.y = atan2(vault.from.x-vault.to.x,vault.from.y-vault.to.y)
 	for i in 2:
 		var leg = w.hero.get_child(i)
 		leg.rotation.x = up*(.89+.29*i)

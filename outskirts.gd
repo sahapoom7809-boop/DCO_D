@@ -115,10 +115,11 @@ func spread(w,initial=false):
 	var day=w.defense.day
 	if not initial and day<=last_day: return
 	last_day=day
+	if day<4: return
 	var pool=homes.keys().filter(func(p):return eligible(w,p))
 	var rng=RandomNumberGenerator.new()
 	rng.seed=int(w.run_seed)*7919+day*313
-	var count=4 if initial else mini(1+int(day/5),4)
+	var count=2 if active.is_empty() else mini(1+int(day/5),4)
 	var added=0
 	var sources=active.duplicate()
 	while not pool.is_empty() and added<count and active.size()<18:
@@ -134,6 +135,7 @@ func populate(w,data):
 	cleared=data.get("cleared",[]).duplicate()
 	discovered=data.get("discovered",[]).duplicate()
 	last_day=w.defense.day
+	if last_day<4: return
 	if data.has("active65"):
 		safe_until=data.get("safe65",{}).duplicate()
 		for p in data.active65: infect(w,p)
@@ -161,8 +163,17 @@ func tick(w):
 			w.bonds.news(w,"พบ "+(w.shelters[p] if p in w.SITES else w.city.avenues.GROUPS[w.city.avenues.camps.find(p)]))
 	for p in w.tenure.nests:
 		if p in w.forts or p in alerted or w.player.distance_to(p)>11.: continue
+		if w.daily.buffer(w,p): continue
+		var count=mini(12,6+int(w.defense.day/3))
+		if w.enemies.size()+count>128: continue
+		var placed=0
+		for i in count*3:
+			var q=w.free_place(p+Vector2.from_angle(2.4*i)*(1.6 if i<4 else 4.))
+			if q==null or q.distance_to(w.player)<2.2 or w.daily.buffer(w,q): continue
+			w.spawn(q,0,3 if placed==0 else -1,true)
+			placed+=1
+			if placed>=count: break
+		if placed==0: continue
 		alerted.append(p)
-		w.notice="บ้านติดเชื้อ • กำจัดซอมบี้แล้วทำลายรังใกล้ประตู"
+		w.notice="บ้านติดเชื้อ • ระวังปากหวีด ทุบหรือยิงรังให้พัง"
 		w.notice_time=5.
-		for i in mini(4,1+int(w.defense.day/4)):
-			w.spawn(p+Vector2(0,-i))

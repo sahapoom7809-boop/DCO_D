@@ -14,15 +14,19 @@ func test():
 	for day in [1,2]:
 		w.defense.day=day
 		for i in 50: assert(o.roll(w,w.player)==0)
-	w.defense.day=2
+	assert(x.active.is_empty())
+	w.defense.day=4
+	x.spread(w)
+	assert(x.active.size()==2)
+	w.defense.day=5
 	var original=x.active.duplicate()
 	var pool=x.homes.keys().filter(func(p):return x.eligible(w,p))
 	var expected=c.neighbour(pool,original)
 	assert(expected!=null)
 	x.spread(w)
-	assert(x.active.back()==expected)
+	assert(x.active[2]==expected)
 	x.spread(w)
-	assert(x.active.size()==5)
+	assert(x.active.size()==4)
 	print("PASS early days, neighbour infection and daily limit")
 	w.defense.day=3
 	w.clock=fposmod(25.-76.-74.,240.)

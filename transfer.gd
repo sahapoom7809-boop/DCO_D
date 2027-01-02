@@ -79,7 +79,7 @@ func valid(s):
 				if not teams.has(trip.lead): teams[trip.lead]=[]
 				teams[trip.lead].append(index)
 			if trip.car and trip.get("lead",index)==index: trips+=1
-			if trips>1 or (trip.car and t[3]): return false
+			if trips>1: return false
 		if not list(g[6].branches,5) or not list(g[6].mastery,5): return false
 	for leader in teams:
 		if leader not in teams[leader] or teams[leader].size()>4: return false
@@ -105,8 +105,12 @@ func valid(s):
 	for id in bag[15]:
 		if id not in range(s[18].size()): return false
 	if bag.size()==24 and not city_data(bag[23],t[9][2]): return false
+	if trips==1 and t[3] and (bag.size()!=24 or not bag[23].has("ops")): return false
 	if bag.size()==24 and bag[23].has("ops"):
 		var loads=bag[23].ops
+		var slot=loads[0].get("reserved77",-1)
+		if not slot is int or slot not in range(-1,t[9][2].size()): return false
+		if (trips==1 and t[3] and slot<0) or (trips==0 and slot>=0): return false
 		var kinds=[t[9][0]]+t[9][2].map(func(v):return v[0])
 		var tanks=[loads[1]]+loads[2]
 		for j in kinds.size():

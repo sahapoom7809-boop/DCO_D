@@ -20,7 +20,7 @@ func check():
 			var entrance=site+Vector2(0,w.city.buildings[site].z-1)
 			print("Path to ",site)
 			assert(w.room_at(entrance)==site)
-			assert(not w.grid.get_point_path(start,Vector2i(entrance)).is_empty())
+			assert(not w.nav.get_point_path(start,Vector2i(entrance)).is_empty())
 		assert(w.city.title(p)==coast.NAMES[i])
 		w.player=p
 		w.city.target=null

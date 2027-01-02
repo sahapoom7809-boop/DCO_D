@@ -16,10 +16,11 @@ func test():
 		var exit=fort.rear
 		for offset in [-1,0,1]:
 			var pos=exit+Vector2(0,offset)
-			assert(w.clear_at(pos))
+			assert(w.clear_at(pos)==(offset!=0))
+		assert(w.openings.flip(w,w.openings.entries[exit],true))
+		assert(w.clear_at(exit))
 		assert(w.openings.flip(w,w.openings.entries[exit],true))
 		assert(not w.clear_at(exit))
-		assert(w.openings.flip(w,w.openings.entries[exit],true))
 		for door in fort.doors: assert(door in w.openings.entries)
 	print("PASS six rear exits and interior doors")
 	var site=w.SITES[2]

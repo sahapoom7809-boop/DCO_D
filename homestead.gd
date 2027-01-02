@@ -150,15 +150,20 @@ func house(w,i):
 			var h=rise*(1.-(j+.5)/10.)
 			w.block(roof,Vector3(s*width,2.17+h*.5,(j+.5)*.234),Vector3(.14,h+.1,.245),w.rooms.WALL[i])
 			w.block(roof,Vector3(s*width,2.17+h*.5,-(j+.5)*.234),Vector3(.14,h+.1,.245),w.rooms.WALL[i])
-	w.block(roof,Vector3(4,1.52,-6),Vector3(4.18,1.47,.22),w.rooms.WALL[i])
-	for a in [-1,1]:
-		var edge=w.rooms.extents(i)
-		w.block(roof,Vector3(0,1.49,a*2),Vector3(edge*2,1.28,.16),w.rooms.WALL[i])
-		w.block(roof,Vector3(a*edge,1.49,0),Vector3(.16,1.28,4.1),w.rooms.WALL[i])
-	for rect in [[0.,-3.5,2.,1.5],[4.,-4.,2.,2.]]:
-		for a in [-1,1]:
-			w.block(roof,Vector3(rect[0]+a*rect[2],1.49,rect[1]),Vector3(.16,1.3,2*rect[3]),w.rooms.WALL[i])
-		w.block(roof,Vector3(rect[0],1.49,rect[1]-rect[3]),Vector3(2*rect[2],1.3,.16),w.rooms.WALL[i])
+	# Use the exact same wall plan on both sides of the cutaway seam.
+	for run in f.runs77:
+		var mid=(run[0]+run[1])*.5
+		var length=run[0].distance_to(run[1])+.25
+		w.block(roof,Vector3(mid.x,1.47,mid.y),Vector3(length,1.49,.24),w.rooms.WALL[i]).rotation=run[2]
+		w.block(roof,Vector3(mid.x,.794,mid.y),Vector3(length,.14,.28),"504638").rotation=run[2]
+	for x in [-2,2,6]:
+		w.block(roof,Vector3(x,2.145,-2.),Vector3(.31,.38,.31),"504638")
+	for section in [[4.,-6.,4.25,.29],[0.,-5.,4.25,.28]]:
+		w.block(roof,Vector3(section[0],2.27,section[1]),Vector3(section[2],section[3],.24),w.rooms.WALL[i])
+	for x in [-2,2,6]:
+		var depth=4. if x>0 else 3.
+		var trim=w.block(roof,Vector3(x,2.212,-2.-depth*.5),Vector3(.242,.33,depth+.18),w.rooms.WALL[i])
+		trim.rotation.x=.08
 
 func roofs(w):
 	for site in w.forts: w.rooms.expose(w,site)

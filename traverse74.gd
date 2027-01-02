@@ -6,6 +6,55 @@ var dodge=false
 var direction=Vector2.ZERO
 var rest=0.
 
+var decks=[]
+
+func build(w):
+	for site in w.SITES:
+		for axis in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP]:
+			var best=null
+			var score=-INF
+			for n in range(-8,9):
+				var side=axis.orthogonal()
+				for depth in range(20,7,-1):
+					var panel=site+axis*depth+side*n
+					if w.daily.boundary.get(Vector2i(panel))!=site: continue
+					if panel.distance_to(w.forts[site].rear)<2.6: break
+					var room=true
+					for k in 9:
+						if not w.floor_clear(panel-axis*(1.+k*.25)): room=false
+					if not room: break
+					var value=-absf(n-4.)*.1
+					if w.floor_clear(panel+axis*1.2): value+=3.
+					for sign_side in [-1,1]:
+						for offset in [1.,2.,3.]:
+							if w.floor_clear(panel-axis*offset+side*sign_side*.79): value+=1.
+					if value>score:
+						best=panel
+						score=value
+					break
+			if best==null: continue
+			var high=axis==Vector2.UP and w.rooms.style(w.SITES.find(site))==3
+			var deck={"panel":best,"axis":axis,"high":high}
+			decks.append(deck)
+			var root=Node3D.new()
+			w.add_child(root)
+			root.position=w.pos(best)
+			root.rotation.y=atan2(axis.x,axis.y)
+			var height=3.24 if high else 1.36
+			var width=3.4 if high else 2.1
+			var steps=10 if high else 6
+			for j in steps:
+				var t=float(j+1)/steps
+				w.block(root,Vector3(0,height*t-.082,-2.77+1.45*t),Vector3(1.56,.16,1.45/steps+.025),"926c48")
+			w.block(root,Vector3(0,height-.105,-.86),Vector3(width,.21,1.04),"71583e")
+			for sign_side in [-1,1]:
+				for z in [-.44,-1.29]:
+					w.block(root,Vector3(sign_side*(width*.5-.08),height*.5+.43,z),Vector3(.14,height+.86,.14),"484e47")
+				w.block(root,Vector3(sign_side*(width*.5-.08),height+.86,-.86),Vector3(.1,.1,1.),"aa9166")
+			if high:
+				for y in [.46,.87]:
+					w.block(root,Vector3(0,height+y,-.44),Vector3(width,.08,.08),"977353")
+
 # Local coordinates relative to the centre of a wall panel.
 func stairs(w):
 	if w.driving: return null
@@ -14,19 +63,26 @@ func stairs(w):
 		var delta=w.player-w.gate(site)
 		if delta.y< -4.35 or delta.y>-.6 or absf(absf(delta.x)-3.)>1.84: continue
 		var panel=w.gate(site)+Vector2(3*signf(delta.x),0)
-		return {"panel":panel,"local":w.player-panel}
+		return {"panel":panel,"local":w.player-panel,"axis":Vector2.DOWN,"high":false}
+	for d in decks:
+		var v=w.player-d.panel
+		var q=Vector2(v.dot(d.axis.orthogonal()),v.dot(d.axis))
+		if q.y>=-3.6 and q.y<=-.58 and absf(q.x)<1.84:
+			return {"panel":d.panel,"local":q,"axis":d.axis,"high":d.high}
 	return null
 
 func elevation(w):
 	var a=stairs(w)
 	if a==null: return 0.
 	var v=a.local
+	if a.high: return (1.-smoothstep(1.4,1.84,absf(v.x)))*clampf((v.y+2.77)*2.235,0.,3.24)
 	return (1.-smoothstep(.84,1.22,absf(v.x)))*clampf((v.y+2.77)*.94,0.,1.36)
 
 func label(w):
 	if not route.is_empty(): return "หยุดปีน"
 	var a=stairs(w)
 	if a==null: return ""
+	if a.high: return "ลงชั้นล่าง" if elevation(w)>1.1 else "ขึ้นชั้นสอง"
 	return "ลงบันได" if elevation(w)>1.1 else "ปีนขึ้นจุดยิง"
 
 func start(w):
@@ -36,10 +92,10 @@ func start(w):
 	var a=stairs(w)
 	if a==null or burst>0.: return
 	if elevation(w)>1.1:
-		route=[a.panel+Vector2(0,-2.98)]
+		route=[a.panel-a.axis*2.98]
 	else:
-		if absf(a.local.x)>.86: route.append(a.panel+Vector2(0,-2.9))
-		route.append(a.panel+Vector2(0,-1.08))
+		if absf(a.local.x)>.86: route.append(a.panel-a.axis*2.9)
+		route.append(a.panel-a.axis*1.08)
 	w.fingers.clear()
 	w.shooting=false
 	w.aim_time=0.
@@ -63,8 +119,8 @@ func advance(w,dt):
 
 func over_wall(w):
 	var a=stairs(w)
-	if a==null or elevation(w)<1.24 or absf(a.local.x)>.86: return false
-	var dest=a.panel+Vector2(0,1.2)
+	if a==null or a.high or elevation(w)<1.24 or absf(a.local.x)>.86: return false
+	var dest=a.panel+a.axis*1.2
 	if not w.floor_clear(dest) or w.occupied_by_actor(dest,w.hero):
 		w.notice="ไม่มีที่ลงนอกรั้ว"
 		w.notice_time=1.6
@@ -78,7 +134,7 @@ func button(w,i):
 
 func draw(w):
 	if w.driving or not route.is_empty(): return
-	w.chip(button(w,0),"ข้ามรั้ว" if elevation(w)>=1.24 else "กระโดด")
+	w.chip(button(w,0),"ข้ามรั้ว" if elevation(w)>=1.24 and not stairs(w).high else "กระโดด")
 	w.chip(button(w,1),"หลบ")
 
 func handle(w,e):
@@ -113,12 +169,31 @@ func move(w,dt):
 	w.hero.set_meta("travel_delta",w.player-old)
 	w.stride(w.hero,dt,1.)
 	w.animate_player(dt,1.)
-	w.hero.position.y+=(-.24 if dodge else .83)*arc
-	w.hero.get_node("Coat").rotation.x-=arc*(.62 if dodge else .22)
+	if burst<=0.: return
+	var body=w.hero
+	body.get_node("Gun").hide()
+	for item in w.hand_models.values(): item.hide()
+	w.sling_weapon()
+	var travel=direction.rotated(body.rotation.y)
+	var side_lean=travel.x if dodge else .12
+	var lift=arc*(.76 if not dodge else -.245)
+	body.position.y+=lift
+	var coat=body.get_node("Coat")
+	coat.rotation=Vector3(-arc*(.78 if dodge else .43),-.28*arc,-side_lean*arc*.48)
+	var pivot=Vector3(0,.921,0)
+	coat.position=pivot-coat.basis*pivot
+	var head=body.get_node("Head")
+	head.position=coat.transform*Vector3(0,1.624,-.052)
+	head.rotation=coat.rotation*.6
 	for i in 2:
-		var leg=w.hero.get_child(i)
-		leg.rotation.x+=arc*(.52 if dodge else .63+i*.25)
-		leg.get_child(1).rotation.x-=arc*.79
+		var sign_side=i*2-1
+		var lead=1. if i==0 else -1.
+		var foot=Vector3(sign_side*(.12+.11*arc),.116+arc*(.245 if dodge else .28+.1*lead),-.31*lead*arc)
+		if dodge: foot+=Vector3(travel.x,0,travel.y)*lead*arc*.34
+		w.motion.stance(body,i,foot,.39*arc,-sign_side*.13,sign_side*.14)
+		var elbow=coat.transform*Vector3(sign_side*(.25+.17*arc),1.12,-.08+lead*.2*arc)
+		var hand=coat.transform*Vector3(sign_side*(.24+.21*arc),.91+.36*arc,-.21+lead*.28*arc)
+		w.bend_arm(body,i,elbow,hand)
 
 func behind(w,e):
 	if not w.senses.quiet or e.has("faction") or e.get("variant",0)==5 or e.has("over"): return false

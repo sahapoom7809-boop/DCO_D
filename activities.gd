@@ -14,7 +14,7 @@ func near(w,p):
 	return d<=1.28 or w.clear_line(w.player,w.player.move_toward(p,d-1.28))
 
 func allowed(w):
-	return not w.driving and not w.homestead.alarm and w.hp>0 and w.searching==null and w.frontier.climb<0 and w.openings.vault.is_empty() and not w.danger(w.player) and w.swing_time<=0 and w.loading<=0 and not w.shooting and w.tenure.burning==null
+	return not w.driving and not w.homestead.alarm and w.hp>0 and w.searching==null and w.frontier.climb<0 and w.openings.vault.is_empty() and not w.danger(w.player) and w.swing_time<=0 and w.loading<=0 and not w.shooting
 
 func options(w):
 	var choices=[]

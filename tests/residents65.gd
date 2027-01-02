@@ -9,7 +9,10 @@ func check():
 	w.set_physics_process(false)
 	w.journey.choose(w,0)
 	var x=w.outskirts
-	assert(x.active.size()==4)
+	assert(x.active.is_empty())
+	w.defense.day=4
+	x.spread(w)
+	assert(x.active.size()==2)
 	for p in w.roofs: assert((p in x.homes)==w.residential(p))
 	for p in w.city.buildings:
 		assert((p in x.homes)==(w.city.buildings[p].kind in [0,1,2,7] and p not in w.city.landmarks))
@@ -26,14 +29,14 @@ func check():
 	w.tenure.purge(w,site)
 	assert(site not in x.active and site not in x.alerted)
 	w.player=w.SITES[2]
-	for i in [2,3]:
+	for i in [5,6]:
 		w.defense.day=i
 		x.spread(w)
 		assert(not x.eligible(w,site))
 		var n=x.active.size()
 		x.spread(w)
 		assert(x.active.size()==n)
-	w.defense.day=4
+	w.defense.day=7
 	assert(x.eligible(w,site) and x.infect(w,site))
 	assert(not x.infect(w,site))
 	w.player=x.homes[site]

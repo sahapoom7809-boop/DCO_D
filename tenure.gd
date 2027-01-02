@@ -10,9 +10,6 @@ var focus = null
 var panel = null
 var remote = false
 var confirm = false
-var burning = null
-var remaining = 0.
-var last_health = 0.
 var reward_time = 0.
 var reward = 0
 const GOLD = Color("ffd183")
@@ -73,7 +70,7 @@ func build_nest(w,site,indoor=null):
 			at = q
 			break
 	root.position = w.pos(at,.055)
-	nests[site] = {"root":root,"at":at}
+	nests[site] = {"root":root,"at":at,"hp":12}
 	for j in 13:
 		var v = Vector2.from_angle(j*2.4)*sqrt(j)*.23
 		var a = w.oval(root,Vector3(v.x,.11,v.y),Vector3(.46,.55-.029*j,.42),"762d2b" if j%2 else "4d2029")
@@ -93,16 +90,33 @@ func near_nest(w):
 		if w.player.distance_squared_to(at)<3.24 and w.clear_line(w.player,at): return site
 	return null
 
-func ignite(w):
-	if burning!=null:
-		burning=null
+func target(w,dir,distance,width):
+	var best=null
+	for site in nests:
+		var v=nests[site].at-w.player
+		if v.length()>distance or (not dir.is_zero_approx() and (dir.dot(v)<0. or absf(dir.cross(v))>width)): continue
+		if not w.clear_line(w.player,nests[site].at): continue
+		distance=v.length()
+		best=site
+	return best
+
+func smash(w):
+	var site=near_nest(w)
+	if site!=null and w.cooldown<=0. and w.swing_time<=0.:
+		w.begin_swing(w.player.direction_to(nests[site].at),w.selected if w.selected in w.CLOSE else "Fists")
+
+func hit(w,site,damage):
+	if not nests.has(site): return
+	var n=nests[site]
+	n.hp-=damage
+	w.mixer.play(w,"pound",n.at,-4.,17.,.8,3)
+	w.senses.noise(w,n.at,12.)
+	if n.hp<=0:
+		purge(w,site)
 		return
-	burning=near_nest(w)
-	if burning==null: return
-	remaining=2.4
-	last_health=w.hp
-	w.mixer.play(w,"bench",w.player,-7.,12.,.83)
-	w.senses.noise(w,w.player,10.)
+	n.root.scale.y=.52+.04*n.hp
+	w.notice="รังเชื้อ • %d / 12"%n.hp
+	w.notice_time=1.4
 
 func purge(w,site):
 	if not nests.has(site): return
@@ -111,7 +125,6 @@ func purge(w,site):
 	nests.erase(site)
 	if site in w.forts: cleansed.append(site)
 	else: w.outskirts.clean(w,site)
-	burning=null
 	earn(150)
 	w.mixer.play(w,"slam",at,-4.,19.,.69)
 	w.senses.noise(w,at,18.)
@@ -147,16 +160,8 @@ func left(w,site):
 		if (checked.get(site,0)&(1<<i))==0: n+=1
 	return n
 
-func tick(w,dt,moving):
+func tick(w,dt,_moving):
 	reward_time=maxf(0.,reward_time-dt)
-	if burning!=null:
-		if moving or w.hp<last_health or near_nest(w)!=burning or w.swing_time>0. or w.shooting:
-			burning=null
-			w.notice="หยุดทำลายรัง"
-			w.notice_time=1.4
-		else:
-			remaining-=dt
-			if remaining<=0.: purge(w,burning)
 	if w.driving: return
 	for site in w.SITES:
 		if site==w.camp or not w.forts[site].fixed or not w.homestead.inside(w,site,w.player): continue
@@ -440,8 +445,3 @@ func markers(w,site):
 func hud(w):
 	if reward_time>0.:
 		w.label_at(Vector2(29,391),"อิทธิพล +%d  •  %d"%[reward,influence],18,GOLD)
-	if burning!=null:
-		var at=w.hud.size*.5+Vector2(-174,156)
-		w.hud.draw_rect(Rect2(at,Vector2(348,45)),INK)
-		w.hud.draw_rect(Rect2(at+Vector2(0,40),Vector2(348*(1.-remaining/2.4),5)),WARN)
-		w.label_at(at+Vector2(35,29),"กำลังทำลายรัง   •   %.1f วิ"%remaining,20,WARN)

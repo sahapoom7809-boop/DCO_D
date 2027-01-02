@@ -123,6 +123,12 @@ func on_foot(w,meters,quiet,sprint,g=null):
 		travel_extra(w,1,meters,g)
 		award(w,1,meters*.012,g,0)
 
+func accuracy(w,g,distance):
+	var rank=w.rank_of(g.life.shots)
+	var base=.55+.068*rank+.024*effect(0,0,g)
+	var fatigue=.12 if g.life.energy<20. or g.hp<35 else 0.
+	return clampf(base-.034*maxf(0.,distance-2.)-fatigue,.12,.96)
+
 func shot(w,distance,gun,g=null):
 	var style=0 if distance>=7. else 1 if gun in ["Pistol","SMG"] else 2 if gun=="Shotgun" else 3
 	award(w,0,1.,g,style)

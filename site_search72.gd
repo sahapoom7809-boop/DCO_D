@@ -258,12 +258,12 @@ func attach(w,t,r):
 	r.at=t.start
 	r.timer=.5
 	r.at_truck=t.start
-	if t.car: r.truck=w.fleet.body(w,w.fleet.kind,w.car_pos,w.truck.rotation.y)
+	if t.car: r.truck=w.fleet.body(w,w.patrol.mission(w).kind,w.patrol.mission(w).p,w.patrol.mission(w).yaw)
 	w.patrol.travel_paths[t.lead]=r
 
 func rebuild(w,t):
 	if t.site not in w.cache_rooms or t.stop not in w.cache_rooms[t.site]: return null
-	var r=plan(w,t.site,t.car,-1).duplicate()
+	var r=plan(w,t.site,t.car,w.patrol.reserved).duplicate()
 	if r.cost<0: return null
 	r.search=access(w,t.site,t.stop,r.route.get_point_position(r.route.point_count-1))
 	if r.search==null: return null
@@ -290,6 +290,7 @@ func place(w,t,r,team,dt):
 			idx+=1
 			i=idx
 		var pt=curve.sample_baked(maxf(0.,minf(curve.get_baked_length(),distance-i*.84)))
+		if inside: w.openings.passage(w,member.p,pt)
 		var motion=pt-member.p
 		member.p=pt
 		member.body.position=w.pos(pt)

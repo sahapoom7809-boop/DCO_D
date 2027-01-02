@@ -124,7 +124,7 @@ func geometry(w,i):
 		w.prop(w.pos(site+offset,.099),Vector3(1.38,.018,1.28),col)
 		for x in [-.6,.6]: w.prop(w.pos(site+offset+Vector2(x,0),.111),Vector3(.037,.006,1.24),"bf9d70")
 
-	domestic(w,i)
+	domestic(w,w.SITES.find(site))
 
 func table(w,t,x,z,width,wood):
 	w.block(t,Vector3(x,.769,z),Vector3(width,.084,.72),wood)

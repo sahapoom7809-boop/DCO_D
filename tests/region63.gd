@@ -19,9 +19,12 @@ func check():
 	w.set_physics_process(false)
 	w.journey.choose(w,0)
 	var ext=w.outskirts
+	assert(ext.active.is_empty())
+	w.defense.day=4
+	ext.spread(w)
 	var houses=w.tenure.nests.keys().filter(func(site):return not w.forts.has(site))
 	print("Extensions ",ext.streets," nests ",houses," guards ",w.guards.size())
-	assert(ext.streets.size()>=12 and houses.size()==4 and w.guards.size()==10)
+	assert(ext.streets.size()>=12 and houses.size()==2 and w.guards.size()==10)
 	for site in w.city.buildings:
 		if w.city.buildings[site].kind==3:
 			for pt in w.cache_rooms.get(site,[]):
@@ -45,10 +48,22 @@ func check():
 	w.city.mark(w,w.hud.size*.5+w.player*w.frontier.SCALE)
 	assert(w.city.target==null)
 	var house=houses[0]
+	var before_nest=w.enemies.size()
 	w.player=w.tenure.nests[house].at
 	ext.tick(w)
 	assert(house in ext.alerted)
-	w.tenure.ignite(w)
+	assert(w.enemies.size()>=before_nest+7 and w.enemies[before_nest].variant==3)
+	w.selected="Pistol"
+	w.rounds[0]=5
+	w.fire(Vector2.RIGHT)
+	assert(w.tenure.nests[house].hp==10 and w.rounds[0]==4)
+	w.cooldown=0.
+	w.selected="Hammer"
+	w.tenure.smash(w)
+	w.resolve_swing()
+	assert(w.tenure.nests[house].hp==6)
+	w.swing_time=0.
+	w.tenure.hit(w,house,6)
 	w.tenure.tick(w,3.,false)
 	assert(house in ext.cleared)
 	w.player=f

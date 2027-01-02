@@ -8,6 +8,43 @@ var panel=false
 var vehicle=false
 var note=""
 var car_away=false
+# The mission initially takes the current car. On a swap its identity follows
+# the parked slot, not the player's new vehicle.
+var reserved=-1
+
+func away(i=-1):
+	return car_away and i==reserved
+
+func mission(w):
+	if reserved>=0: return w.fleet.parked[reserved]
+	return {"p":w.car_pos,"yaw":w.truck.rotation.y,"node":w.truck,"cargo":w.ops.car,"kind":w.fleet.kind}
+
+func restore_vehicle(w):
+	reserved=w.ops.plan.get("reserved77",-1) if car_away else -1
+	if reserved>=w.fleet.parked.size() or (reserved>=0 and w.fleet.parked[reserved].has("owner")): reserved=-1
+	w.truck.visible=not away()
+	if reserved>=0: w.fleet.parked[reserved].node.hide()
+
+func unload(w):
+	var v=mission(w)
+	var slot=reserved
+	car_away=false
+	reserved=-1
+	var dest=v.p
+	if not w.truck_clear(dest,v.yaw,true,true,slot) or w.vehicle_gap(w.player,dest,v.yaw)<w.RADIUS:
+		for j in range(1,801):
+			var q=v.p+Vector2.from_angle(j*2.4)*sqrt(j)*.55
+			if w.vehicle_gap(w.player,q,v.yaw)<w.RADIUS or not w.truck_clear(q,v.yaw,true,true,slot): continue
+			dest=q
+			break
+	if slot<0: w.car_pos=dest
+	else: v.p=dest
+	v.node.position=w.pos(dest)
+	v.node.show()
+	w.parked_stamp=-1
+	w.refresh_vehicle()
+	return dest
+
 
 func following(g):
 	return g.joined and g.hp>0 and g.order=="follow" and not g.in_car
@@ -105,7 +142,8 @@ func mealtime(w,g):
 	return int(w.clock/10.) in [7,12,18] and g.life.food<70.
 
 func eligible(w,g):
-	return w.supply.on_site(w,g) and not w.recovery_team.infected(g.bio) and g.hp>=40 and not g.life.has("trip") and not w.homestead.alarm and w.bonds.partner(w,g)==null and not w.recovery_team.coma(g)
+	var at_lot=w.camp!=w.HOME and g.joined and not g.in_car and g.order=="base" and w.tenure.parking(w,w.camp).any(func(p):return p.distance_to(g.p)<3.8)
+	return (w.supply.on_site(w,g) or at_lot) and not w.recovery_team.infected(g.bio) and g.hp>=40 and not g.life.has("trip") and not w.homestead.alarm and w.bonds.partner(w,g)==null and not w.recovery_team.coma(g)
 
 func destination(w,z):
 	return w.camp if z<0 else w.city.HUBS[z]
@@ -174,6 +212,7 @@ func launch(w,ids,k,car,z,equip,slot=-1,site=null):
 			if c.hp<=0 or cargo[1]: return "รถไม่พร้อม • ตรวจสภาพรถและยาง"
 			w.fleet.swap(w,slot)
 		if w.fleet.hp<=0 or w.ops.car[1]: return "ซ่อมรถและยางก่อน"
+		reserved=-1
 		car_away=true
 		w.truck.hide()
 		w.refresh_vehicle()
@@ -358,8 +397,9 @@ func expedition_move(w,team,t,minutes):
 	if minutes<=0. or t.leg<=0.: return
 	# Only the leader ticks. Legacy trips were dispatched under the old rules.
 	if t.car and t.has("fuel_cost"):
-		var left=maxf(0.,w.ops.car[0]-t.fuel_cost*minutes/(2.*t.leg))
-		w.ops.car[0]=roundf(left) if absf(left-roundf(left))<0.0000001 else left
+		var tank=mission(w).cargo
+		var left=maxf(0.,tank[0]-t.fuel_cost*minutes/(2.*t.leg))
+		tank[0]=roundf(left) if absf(left-roundf(left))<0.0000001 else left
 	if t.zone<0: return
 	var meters=t.start.distance_to(t.get("site",destination(w,t.zone)))*minutes/t.leg
 	if t.car:
@@ -431,8 +471,6 @@ func tick(w,g,dt):
 	else: display_trip(w,team,t,dt)
 
 func deliver(w,team):
-	var spot=w.free_place(w.camp+Vector2(0,2),team[0].body)
-	if spot==null: return
 	var first=team[0]
 	var leader=w.guards[first.life.trip.get("lead",first.id)]
 	var t=leader.life.trip
@@ -440,12 +478,15 @@ func deliver(w,team):
 		var visual=travel_paths[leader.id]
 		if visual.has("truck"): visual.truck.queue_free()
 		travel_paths.erase(leader.id)
+	var spot=unload(w) if t.car else w.camp+Vector2(0,2)
 	var items=cargo(w,team,t.kind)
 	for key in items: w.supply.store(w,key,items[key])
 	for g in team:
 		var slots=pickups(g.life.trip)
 		var q=w.free_place(spot,g.body)
-		g.p=spot if q==null else q
+		if q==null: q=w.free_place(w.gate(w.camp)+Vector2.DOWN*2 if w.camp in w.forts else w.camp,g.body)
+		if q==null: q=w.free_place(w.camp,g.body)
+		g.p=w.safe_tile(w.camp) if q==null else q
 		g.body.position=w.pos(g.p)
 		g.body.show()
 		g.in_car=false
@@ -456,10 +497,6 @@ func deliver(w,team):
 		g.task="ส่งของเข้าคลัง"
 		g.life.erase("trip")
 		for k in 3: w.skills.award(w,1,float(slots.count(k)),g,[1,3,2][k])
-	if t.car:
-		car_away=false
-		w.truck.show()
-		w.refresh_vehicle()
 	if viewing==leader.id:
 		viewing=-1
 		overview=from_list
@@ -788,7 +825,7 @@ func point_on(path,fraction):
 func display_trip(w,team,t,dt):
 	var id=t.lead
 	var local=t.zone<0
-	var home=w.car_pos if t.car else t.start
+	var home=mission(w).p if t.car else t.start
 	var target=route_target(w,t.zone)
 	if not travel_paths.has(id):
 		var route=make_path(w,home,target) if t.car else w.field.road(w,home,target)
@@ -806,7 +843,7 @@ func display_trip(w,team,t,dt):
 		var record={"stash":stash,"route":route,"search":search,"entry":{},"at":home}
 		for g in team:
 			record.entry[g.id]=make_path(w,g.p,home)
-		if t.car: record.truck=w.fleet.body(w,w.fleet.kind,home,w.truck.rotation.y)
+		if t.car: record.truck=w.fleet.body(w,mission(w).kind,home,mission(w).yaw)
 		travel_paths[id]=record
 	var r=travel_paths[id]
 	var elapsed=time_limit(t.car)-t.time
@@ -822,7 +859,7 @@ func display_trip(w,team,t,dt):
 	if t.car:
 		if heading.length_squared()>.00001:
 			r.truck.rotation.y=atan2(-heading.x,-heading.y)
-			for wheel in r.truck.get_children(): wheel.rotation.x-=heading.length()/.319
+			for axle in 2: r.truck.get_child(axle).rotation.x-=heading.length()/.319
 		r.truck.position=w.pos(center)
 	var searching=fraction>=.9999 and t.back<0
 	for i in team.size():

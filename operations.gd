@@ -51,6 +51,7 @@ func expand(w):
 
 func save(w):
 	var snapshot=plan.duplicate()
+	snapshot["reserved77"]=w.patrol.reserved
 	snapshot["services73"]=w.facilities.connections
 	snapshot["outposts67"]=outposts.save()
 	return [snapshot,car,w.fleet.parked.map(func(c):return c.get("cargo",[70.,false,false,0,0,0])),event,outage]
@@ -88,6 +89,8 @@ func valid(x,count):
 		for i in range(3,6):
 			if not c[i] is int or c[i]<0 or c[i]>48: return false
 	var p=x[0]
+	var slot=p.get("reserved77",-1)
+	if not slot is int or slot< -1 or slot>=count: return false
 	var fuel=p.get("can75",0.)
 	if not fuel is float or not (fuel>=0. and fuel<=25.): return false
 	var services=p.get("services73",{})
@@ -180,11 +183,9 @@ func at_base(w):
 	return w.camp!=w.HOME and w.homestead.inside(w,w.camp,w.player)
 
 func local_car(w):
-	if w.patrol.car_away: return -2
 	return -1 if w.driving else w.fleet.nearest(w)
 
 func act(w,i):
-	if (i<=9 or i>=22) and w.patrol.car_away: return "ทีมกำลังใช้รถออกหาเสบียง"
 	if i<=9 or i>=22:
 		var slot=local_car(w)
 		if slot==-2: return "เดินไปข้างรถก่อน"

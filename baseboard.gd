@@ -415,7 +415,7 @@ func doctor(w):
 	return null
 
 func can_repair(w,g):
-	return g.bio.job==1 and ready_worker(w,g) and w.level(4)>0 and not batches.has(4) and not w.driving and not w.patrol.car_away and w.car_pos.distance_to(w.camp)<=28. and w.fleet.hp<w.fleet.HP[w.fleet.kind] and w.stash.get("Parts",0)>2
+	return g.bio.job==1 and ready_worker(w,g) and w.level(4)>0 and not batches.has(4) and not w.driving and not w.patrol.away() and w.car_pos.distance_to(w.camp)<=28. and w.fleet.hp<w.fleet.HP[w.fleet.kind] and w.stash.get("Parts",0)>2
 
 func repair_car(w,g):
 	if not can_repair(w,g) or not g.active or g.life.job!=4: return false

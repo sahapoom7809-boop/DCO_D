@@ -93,6 +93,7 @@ func check():
 	assert(s.branches[0]==0)
 	for e in w.enemies: e.body.queue_free()
 	w.enemies.clear()
+	w.player=w.camp+Vector2(-1,4)
 	w.selected="Pistol"
 	w.rounds[0]=6
 	w.fire(Vector2.RIGHT)
