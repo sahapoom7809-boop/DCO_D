@@ -71,6 +71,9 @@ jobs:
           set -eo pipefail
           mkdir -p build
           godot --headless --import
+          for module in catalog personal stock outfitter86 world; do
+            godot --headless --check-only --script "$module.gd"
+          done
           if [[ "$GITHUB_REF_NAME" == "release/coastal-search-072" && -f tests/search72.gd ]]; then
             timeout 65 godot --headless --script tests/search72.gd 2>&1 | tee "$RUNNER_TEMP/search.log"
             grep -q '^PASS 72' "$RUNNER_TEMP/search.log"

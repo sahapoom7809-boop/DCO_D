@@ -2,7 +2,7 @@ extends RefCounted
 
 # Only inactive survivors live here. The active bag stays in the legacy save fields.
 var catalog=preload("res://catalog.gd").new()
-const TOOLS=["Knife","Bat","Crowbar","Axe","Machete","Hammer","Pipe","Spade"]+preload("res://outfitter86.gd").MELEE
+var TOOLS=["Knife","Bat","Crowbar","Axe","Machete","Hammer","Pipe","Spade"]+preload("res://outfitter86.gd").MELEE
 const SLOTS=["Pistol","Rifle","Medkit","Food","Pistol rounds","Rifle rounds","Parts","Power cell","Helmet","Vest","","Knife","Bat","Crowbar","Axe",""]
 var packs={}
 var locker={}
