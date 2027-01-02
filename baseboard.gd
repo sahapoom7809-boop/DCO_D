@@ -59,8 +59,30 @@ func yield_count(w,k):
 	value+=(w.level(k)-1)*2
 	return value
 
+# Charge a recipe only once, when the operator actually reaches the station.
+func start_staffed(w):
+	for g in w.members():
+		var k=g.life.job
+		if not g.active or k not in [0,1,3,4,5] or k in batches: continue
+		if w.level(k)<1 or g.order!="base" or not w.supply.on_site(w,g): continue
+		if w.recovery_team.resting(g) or w.recovery_team.coma(g) or g.hp<84: continue
+		if not w.rooms.at_station(w,g.p,k): continue
+		if k==5:
+			if w.radio_delay<=0. and not w.managing:
+				w.scan_radio(g)
+				w.radio_delay=maxf(10.,w.radio_delay)
+			continue
+		if k==4 and can_repair(w,g): continue
+		var r=RECIPES[k]
+		var reserve=24 if k==4 else w.members().size()+1 if k==0 else 0
+		if w.stash.get(r[0],0)<r[1]+reserve: continue
+		w.supply.withdraw(w,r[0],r[1])
+		batches[k]=float(r[4])
+
 func tick(w,dt):
-	if batches.is_empty() or w.homestead.alarm: return
+	if w.homestead.alarm or dt<=0.: return
+	start_staffed(w)
+	if batches.is_empty(): return
 	var done=[]
 	for k in batches.keys():
 		batches[k]-=dt*w.GAME_MINUTES_PER_SECOND*speed(w,k)
@@ -331,7 +353,7 @@ func details(w):
 		chip(w,"staff","เลือกอาคารอื่น [Space]")
 		return
 	var active=worker(w,k)
-	var now="กำลังทำงาน • "+active.title if active!=null else "ยังไม่มีคนประจำจุด"
+	var now="ทำงานอัตโนมัติ • "+active.title if active!=null else "ยังไม่มีคนประจำจุด"
 	if active==null:
 		for member in w.members():
 			if member.life.preference==k and member.order=="base":
@@ -359,7 +381,7 @@ func details(w):
 			var pace=speed(w,k)
 			var state="รอคนงาน • ไปที่จุดผลิตแล้วกดช่วย" if pace<=0 else "กำลังผลิต • เหลือ "+c.duration_text(batches[k]/pace)
 			chip(w,"start","หยุดการผลิตระหว่างถูกบุก" if w.homestead.alarm else state,false)
-		else: chip(w,"start","สั่งผลิต [F]",w.stash.get(r[0],0)>=r[1] and not w.homestead.alarm)
+		else: chip(w,"start","สั่งผลิตเอง [F]" if active==null else "รอวัตถุดิบ • ผลิตเอง [F]",w.stash.get(r[0],0)>=r[1] and not w.homestead.alarm)
 	var crew=staff(w)
 	if crew.is_empty():
 		title(w,33,135,"ยังไม่มีสมาชิกคนอื่นอยู่ในฐาน",19,GREY)

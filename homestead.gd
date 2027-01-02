@@ -70,7 +70,7 @@ func deploy(w):
 			sectors[sector(e.p-w.camp)]+=1
 			waiting.append(e)
 	if waiting.is_empty() or not intruders.is_empty(): return
-	var available=w.members().filter(func(g):return g.order=="base" and w.supply.on_site(w,g) and not g.life.has("trip") and not g.get("tower",false) and w.supply.ready(w,g))
+	var available=w.members().filter(func(g):return g.order=="base" and w.supply.on_site(w,g) and not g.life.has("trip") and not g.get("tower",false) and not w.recovery_team.coma(g))
 	var assigned=[0,0,0,0]
 	var covered=[]
 	while not available.is_empty():
@@ -82,7 +82,7 @@ func deploy(w):
 			var priority=(100. if assigned[side]>0 else 0.)+50.*assigned[side]/sectors[side]+e.p.distance_to(w.camp)
 			if e.get("variant",0)==3: priority-=4.
 			for g in available:
-				var cost=priority+g.p.distance_to(e.p)+12.*int(e in covered)
+				var cost=priority+g.p.distance_to(e.p)+12.*int(e in covered)+30.*int(not w.supply.ready(w,g))
 				if cost<score:
 					score=cost
 					guard=g
@@ -254,3 +254,50 @@ func house(w,i):
 
 func roofs(w):
 	for site in w.forts: w.rooms.expose(w,site)
+
+# The post belongs to the threatened side, not to a particular NPC.
+func position_guard(w,g,dt):
+	var enemy=posts.get(g.id)
+	if enemy==null or enemy.hp<=0 or not intruders.is_empty(): return false
+	var armed=w.patrol.can_shoot(g)
+	var facing=sector(enemy.p-w.camp)
+	var key=[facing,armed]
+	var seat=g.get("ramp83",{})
+	if seat.is_empty() or seat.key!=key or not w.floor_clear(seat.goal):
+		var options=[]
+		for deck in w.traverse.decks:
+			if deck.panel.distance_to(w.camp)<22. and sector(deck.axis)==facing: options.append(deck)
+		if facing==2:
+			for sign_x in [-1,1]:
+				options.append({"panel":w.gate(w.camp)+Vector2(3*sign_x,0),"axis":Vector2.DOWN,"high":false})
+		var best=INF
+		seat={}
+		for deck in options:
+			for offset in [0.,-.77,.77]:
+				var q=deck.panel-deck.axis*(1.14 if armed else 3.08)+deck.axis.orthogonal()*offset
+				if not inside(w,w.camp,q) or not w.floor_clear(q): continue
+				var reserved=false
+				for peer in w.members():
+					if peer==g or not posts.has(peer.id) or not peer.has("ramp83"): continue
+					if peer.ramp83.goal.distance_to(q)<.72: reserved=true
+				if reserved: continue
+				var cost=q.distance_to(enemy.p)+absf(offset)+.05*g.p.distance_to(q)
+				if armed and not w.daily.shot(w,q,enemy.p): cost+=12.
+				if cost<best:
+					best=cost
+					seat={"key":key,"goal":q,"deck":deck}
+		if seat.is_empty(): return false
+		g.ramp83=seat
+		g.cover_at=seat.goal
+	var d=seat.deck
+	g.task="ขึ้นจุดยิง • "+DIRECTIONS[facing] if armed else "รอสกัด • "+DIRECTIONS[facing]
+	var arrived=w.townsfolk.travel(w,g,seat.goal,dt,4.45,.32)
+	var delta=g.p-d.panel
+	var rise=0.
+	if armed and absf(delta.dot(d.axis.orthogonal()))<1.1 and delta.dot(d.axis)<0.:
+		rise=clampf((delta.dot(d.axis)+2.77)/1.45,0.,1.)*(3.24 if d.high else 1.36)
+	g.body.position=w.pos(g.p,rise)
+	if arrived:
+		g.body.rotation.y=atan2(g.p.x-enemy.p.x,g.p.y-enemy.p.y)
+		w.combat_pose(g.body,armed,dt)
+	return true

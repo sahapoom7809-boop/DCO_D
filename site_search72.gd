@@ -321,7 +321,9 @@ func place(w,t,r,team,dt):
 		var motion=pt-member.p
 		member.p=pt
 		member.body.position=w.pos(pt)
+		member.in_car=t.car and not inside
 		member.body.visible=inside or not t.car
+		if inside and t.car: member.task="เดินกลับรถ" if t.leaving or t.back>=0. else "ลงรถค้นหา • "+p.GOODS[t.kind]
 		if i==0: r.at=pt
 		if not member.body.visible: continue
 		if motion.length()>.001: member.body.rotation.y=atan2(-motion.x,-motion.y)

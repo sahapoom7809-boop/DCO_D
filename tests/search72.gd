@@ -83,6 +83,23 @@ func test():
 	p.tick(w,g,200.)
 	assert(not p.car_away and is_equal_approx(w.ops.car[0],100.-cost*.5))
 	g.p=w.camp+Vector2.RIGHT
+	w.ops.car[0]=100.
+	p.launch(w,[0],2,true,0,false,-1,site)
+	assert(p.car_away and g.in_car)
+	var route83=p.travel_paths[0]
+	p.tick(w,g,(g.life.trip.leg+.01)/w.GAME_MINUTES_PER_SECOND)
+	assert(not g.in_car and g.body.visible and not w.inside_car(g.p))
+	var parked83=route83.truck.position
+	p.tick(w,g,(route83.search.get_baked_length()/3.+.15)/w.GAME_MINUTES_PER_SECOND)
+	assert(w.room_at(g.p)==site and g.body.visible and not g.in_car)
+	assert(route83.truck.position==parked83)
+	w.checkpoint()
+	assert(w.transfer.valid(w.read_run()))
+	p.recall(w,g.life.trip)
+	p.tick(w,g,300.)
+	assert(not p.car_away and not g.in_car)
+	print("PASS car team exits, walks inside, saves and returns")
+	g.p=w.camp+Vector2.RIGHT
 	var result=p.launch(w,[0],2,false,0,false,-1,site)
 	print(result)
 	assert(g.life.has("trip"))

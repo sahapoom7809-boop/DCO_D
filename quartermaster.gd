@@ -17,7 +17,7 @@ func stored(w):
 	return maxi(0,int(w.stash.get(AMMO,0)))+maxi(0,int(w.stash.get("Pistol rounds",0)))
 
 func on_site(w,g):
-	return w.camp!=w.HOME and g.joined and g.hp>0 and not g.in_car and Geometry2D.is_point_in_polygon(g.p-w.camp,w.forts[w.camp].outline)
+	return w.camp!=w.HOME and g.joined and g.hp>0 and not g.in_car and not g.life.has("trip") and Geometry2D.is_point_in_polygon(g.p-w.camp,w.forts[w.camp].outline)
 
 func ready(w,g):
 	return g.ammo>0 or (automatic and stored(w)>0)

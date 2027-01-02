@@ -279,3 +279,25 @@ func siege(w,e,dt):
 				w.notice_time=4.
 				if w.auto_save: w.checkpoint()
 	return true
+
+# Ordinary zombies that reach a fence can also attack it between raids.
+func assault(w,e,dt,contact):
+	if w.camp==w.HOME or e.p.distance_squared_to(w.camp)>625.: return false
+	if w.homestead.inside(w,w.camp,e.p): return false
+	var raid=e in w.defense.horde
+	if not raid and contact!=null and not w.homestead.inside(w,w.camp,contact[0]): return false
+	if not raid and not w.homestead.near_wall(w,e.p,3.25): return false
+	if siege(w,e,dt): return true
+	if not w.homestead.near_wall(w,e.p,3.25): return false
+	e.probe83=e.get("probe83",0.)-dt
+	if e.probe83>0.: return false
+	e.probe83=1.
+	var side=w.homestead.sector(e.p-w.camp)
+	var axis=[Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT][side]
+	var pair=w.daily.crossing(w,axis,roundi((e.p-w.camp).dot(axis.orthogonal())))
+	if pair.is_empty() or pair[0].distance_to(e.p)>5.5: return false
+	var mid=pair[0].lerp(pair[1],.5)
+	if mid in w.openings.entries and w.openings.entries[mid].open: return false
+	e.cross=pair
+	e.climbing=0.
+	return w.daily.attack(w,e,dt)

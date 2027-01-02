@@ -47,7 +47,7 @@ func perceive(w,e,dt):
 		focus = w.player
 		best = e.p.distance_squared_to(focus)
 	for g in w.guards+w.townsfolk.people:
-		if g.hp<=0 or g.in_car or not g.body.visible or (g.active and g.get("tower",false)): continue
+		if g.hp<=0 or g.in_car or g.life.has("trip") or not g.body.visible or (g.active and g.get("tower",false)): continue
 		var d = e.p.distance_squared_to(g.p)
 		if d<best and sees(w,e,g.p):
 			focus = g.p

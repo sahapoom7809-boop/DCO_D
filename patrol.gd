@@ -47,7 +47,7 @@ func unload(w):
 
 
 func melee(g):
-	return g.joined and g.order=="follow" and g.bio.get("weapon80",0)==2
+	return g.joined and g.order in ["follow","base"] and g.bio.get("weapon80",0)==2
 
 func can_shoot(g):
 	return g.ammo>0 and not melee(g)
@@ -853,7 +853,18 @@ func display_trip(w,team,t,dt):
 	var target=route_target(w,t.zone)
 	if not travel_paths.has(id):
 		var route=w.field.road(w,home,target,t.car)
-		if route.point_count==0: return
+		if route.point_count==0:
+			# The district marker may be inside a sealed block.
+			for ring in range(1,7):
+				for side in [Vector2.DOWN,Vector2.RIGHT,Vector2.LEFT,Vector2.UP]:
+					route=make_path(w,home,target+side*ring)
+					if route.point_count>1: break
+				if route.point_count>1: break
+			if route.point_count<2:
+				w.notice="ไม่มีทางไปจุดค้นหา • ทีมกลับฐาน"
+				w.notice_time=3.
+				deliver(w,team)
+				return
 		var finish=point_on(route,1.)
 		var stash=finish+Vector2(6,5)
 		var distance=42.
@@ -864,6 +875,10 @@ func display_trip(w,team,t,dt):
 				distance=gap
 		var search=w.field.access(w,w.caches[stash].room,stash,finish) if stash in w.caches else null
 		if search==null or search.point_count<2: search=make_path(w,finish,finish+Vector2(6,5))
+		if search.point_count<2:
+			for side in [Vector2.DOWN,Vector2.RIGHT,Vector2.LEFT,Vector2.UP]:
+				search=make_path(w,finish,finish+side*5.)
+				if search.point_count>1: break
 		var record={"stash":stash,"route":route,"search":search,"entry":{},"at":home}
 		for g in team:
 			record.entry[g.id]=make_path(w,g.p,home)
@@ -885,7 +900,7 @@ func display_trip(w,team,t,dt):
 			r.truck.rotation.y=atan2(-heading.x,-heading.y)
 			for axle in 2: r.truck.get_child(axle).rotation.x-=heading.length()/.319
 		r.truck.position=w.pos(center)
-	var searching=fraction>=.9999 and t.back<0
+	var searching=t.out<=0. and t.back<0
 	for i in team.size():
 		var g=team[i]
 		var path=r.entry[g.id]
@@ -905,7 +920,12 @@ func display_trip(w,team,t,dt):
 			walking=true
 		elif not t.car:
 			pt=point_on(r.route,fraction+(-1. if t.back<0 else 1.)*i*1.1/maxf(1.,r.route.get_baked_length()))
-		if walking and t.car: pt=disembark(w,r.truck,pt,i)
+		if searching: walking=true
+		if walking and t.car:
+			pt=disembark(w,r.truck,pt,i)
+			if searching: w.openings.passage(w,g.p,pt)
+		g.in_car=not walking
+		if searching: g.task="ลงรถค้นหา • "+GOODS[t.kind] if t.car else status(t)
 		g.p=pt
 		g.body.visible=walking
 		if not walking: continue
@@ -938,7 +958,9 @@ func disembark(w,node,pt,i):
 	var yaw=node.rotation.y
 	if w.vehicle_gap(pt,center,yaw)>=w.RADIUS: return pt
 	var q=(pt-center).rotated(yaw)
-	var side=1 if q.x>0 or (q.x==0 and i%2==0) else -1
+	if q.length_squared()<.08:
+		q=Vector2(.2 if i%2==0 else -.2,-.44 if i<2 else .64)
+	var side=1 if q.x>0 else -1
 	var choices=[Vector2(side*1.43,q.y),Vector2(q.x,2.07),Vector2(q.x,-2.07),Vector2(-side*1.43,q.y)]
 	choices.sort_custom(func(a,b):return a.distance_squared_to(q)<b.distance_squared_to(q))
 	for p in choices:

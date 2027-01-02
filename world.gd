@@ -424,7 +424,7 @@ func begin_world(resume):
 	for pt in frontier.panels: frontier.reinforce(self,pt)
 	distress.restore(self,expansion.get("distress",[]))
 	for i in expansion.get("climbs53",{}):
-		if i<enemies.size() and enemies[i] in defense.horde: enemies[i].cross=expansion.climbs53[i]
+		if i<enemies.size() and camp!=HOME and homestead.near_wall(self,expansion.climbs53[i][0],3.): enemies[i].cross=expansion.climbs53[i]
 	daily.refresh(self)
 	skills.restore_profiles(self)
 	outskirts.populate(self,expansion.get("district63",{}))
@@ -438,6 +438,11 @@ func begin_world(resume):
 	apply_light()
 	setup_blades()
 	choose_weapon(selected)
+	# Older saves use the passenger flag for every member on a trip.
+	# Recreate actual occupancy and the parked mission vehicle before drawing.
+	for member in guards:
+		if member.life.has("trip") and member.life.trip.get("lead",-1)==member.id:
+			patrol.tick(self,member,0.)
 	follow()
 	game_ready=true
 	camera_hint()
@@ -1150,7 +1155,7 @@ func _physics_process(dt):
 		mixer.enemy(self,e,sense_dt,contact!=null and contact[2])
 		if outbreak.vault(self,e,contact,dt): continue
 		if crossings.attack(self,e,dt): continue
-		if e in defense.horde and frontier.siege(self,e,dt): continue
+		if frontier.assault(self,e,dt,contact): continue
 		if doors.attack(self,e,contact,dt): continue
 		if contact==null:
 			frontier.roam(self,e,sense_dt)
@@ -1208,7 +1213,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.82.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.83.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1673,7 +1678,7 @@ func checkpoint():
 		foes.append([e.p,e.hp])
 	var state = [13,player,hp,kits,parts,clinic,recruited,medic.position,trail,
 		clock,unlocked,rifle,boxes.keys(),caches.keys(),foes,wave,heal_timer,
-		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car,g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"coast64":{"enabled":coastlands.enabled,"found":coastlands.found},"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"doors77":true,"portals":openings.changed.keys().filter(func(pt):return openings.entries[pt].get("wood",1)>0),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"groups66":outbreak.roaming.save(self),"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
+		[rounds,reserve,car_pos,driving,truck.rotation.y,food,energy,meals,stationed,fleet.save()],guards.map(func(g):return [g.p,g.hp,g.down,g.stock,g.ammo,g.visited,g.life,g.home,g.joined,g.order,g.need,g.watch,g.goal,g.wait,g.event_time,g.in_car or g.life.has("trip"),g.encounter]),loot_save(),camp,relay_online,fort_save(),supply_time,[gear,worn,pockets,stash,xp,owned,selected,preferred,view_mode,journey.choice,skills.branches,skills.mastery,stock.counts,stock.cylinders,stock.timers,succession.retired,succession.memorial,city.visited,city.target,people[0],zoom,radio_id,radio_delay,{"coast64":{"enabled":coastlands.enabled,"found":coastlands.found},"district63":outskirts.save(),"orders53":patrol.stance,"climbs53":climbs,"yards53":daily.home_addons,"strains":enemies.map(func(e):return e.get("strain",0)),"groups":townsfolk.save(),"doors77":true,"portals":openings.changed.keys().filter(func(pt):return openings.entries[pt].get("wood",1)>0),"latches":doors.save(),"search_progress":scavenging.save(self),"rescues":rescue.records,"works":construction.save(),"defenses":defense.save(self),"regional":city.regional,"legacy_cast":legacy_cast,"portraits":townsfolk.portraits,"distress":distress.save(self),"relief":relief.save(),"auto_ammo":supply.automatic,"packs":personal.packs,"locker":personal.locker,"avatars":recovery_team.save(self),"layouts":rooms.save(self),"batches":command.batches,"tenure":tenure.save(),"crossings":crossings.save(),"ops":ops.save(self),"social":bonds.data,"elapsed48":outbreak.elapsed,"groups66":outbreak.roaming.save(self),"wave48":outbreak.countdown,"variants":enemies.map(func(e):return e.get("variant",0)),"remains":aftermath.rows,"human_hp":true,"walls":frontier.damage,"paths":tracks.bits,"masts":frontier.surveyed,"surveyed":homestead.surveyed}],run_seed]
 	save_timer = 15.0
 	save_status = "SAVED" if store_run(state) else "SAVE FAILED"
 
@@ -2500,6 +2505,9 @@ func defend(dt):
 
 		supply.prepare(self,g,dt)
 		var mobilized = homestead.called(self,g)
+		if g.has("ramp83") and not homestead.posts.has(g.id):
+			g.erase("ramp83")
+			g.body.position=pos(g.p)
 		if mobilized and g.life.job>=0 and not g.get("tower",false): end_shift(g)
 		if not mobilized and recovery_team.resting(g) and recovery_team.has_ward(self) and not homestead.alarm and not danger(g.p):
 			if make_way(g,dt) or pause_yield(g,dt): continue
@@ -2525,7 +2533,9 @@ func defend(dt):
 		if mobilized and 2 in daily.addons(self): reach+=4.
 		if patrol.following(g) and patrol.stance==0: reach=14.
 		reach+=.75*skills.effect(0,0,g)
+		var on_watch=mobilized and homestead.position_guard(self,g,dt)
 		foe=instincts.target(self,g,mobilized,reach)
+		if on_watch and foe==null: continue
 		if not mobilized and patrol.move_first(self,g,dt,foe): continue
 		if not mobilized and patrol.following(g) and patrol.stance==1 and foe!=null and foe.p.distance_to(player)>6. and foe.p.distance_to(g.p)>3.: foe=null
 		if foe!=null: reach=g.p.distance_to(foe.p)
@@ -2537,7 +2547,7 @@ func defend(dt):
 			combat_pose(g.body,false,0)
 			go_to(g,player,dt,4.8,1.95)
 			continue
-		if not g.active: stride(g.body,0,0)
+		if not g.active and not on_watch: stride(g.body,0,0)
 		if not g.active or g.life.job==8:
 			var draw_gun = patrol.can_shoot(g) and (foe!=null or g.beam>-.46 and g.fire>0 and g.aim!=g.home)
 			combat_pose(g.body,draw_gun,dt)
@@ -2573,7 +2583,7 @@ func defend(dt):
 				if instincts.retreat(self,g,foe.p,dt): continue
 			go_to(g,foe.p,dt,3.8,.91)
 			continue
-		if foe!=null and (reach<instincts.resolve(g.bio) or (g.hp<40 and reach<5.) or (reach<3.6 and instincts.outnumbered(self,g))):
+		if foe!=null and not on_watch and (reach<instincts.resolve(g.bio) or (g.hp<40 and reach<5.) or (reach<3.6 and instincts.outnumbered(self,g))):
 			instincts.retreat(self,g,foe.p,dt)
 			if not daily.shot(self,g.p,foe.p): continue
 		if foe!=null and patrol.can_shoot(g):
@@ -3790,7 +3800,7 @@ func invite_contact():
 		return "มีโจรดักฟังสัญญาณ • ระวังทางเข้าฐาน"
 	return visitor.title+" กำลังเดินทางมาที่ประตูฐาน"
 
-func scan_radio():
+func scan_radio(operator=null):
 	if camp==HOME or level(5)==0 or radio_delay>0: return
 	var list = guards.filter(func(g):return not g.joined and not rescue.special(g) and g.order!="retired" and g.hp>0 and city.surface(g.p).distance_to(camp)<=scan_radius())
 	list.sort_custom(func(a,b):return city.surface(a.p).distance_squared_to(camp)>city.surface(b.p).distance_squared_to(camp))
@@ -3800,14 +3810,16 @@ func scan_radio():
 		return
 	var ids = list.map(func(g):return g.id)
 	radio_id = ids[(ids.find(radio_id)+1)%ids.size()]
-	if people[0].job in [4,7]: skills.work(self,5,1)
+	if operator!=null: skills.work(self,5,1,operator)
+	elif people[0].job in [4,7]: skills.work(self,5,1)
 	var g = guards[radio_id]
 	radio_message = "รับสัญญาณ • "+g.title+"  %d ม."%roundi(city.surface(g.p).distance_to(camp))
 	notice = radio_message+" • ดูแผนที่ [M]"
 	notice_time = 5.
 	radio_delay = [0.,40.,25.,12.][level(5)]/(1.+skills.expertise(self,5))
-	city.target = null
-	managing = false
+	if operator==null:
+		city.target = null
+		managing = false
 	if auto_save: checkpoint()
 	hud.queue_redraw()
 
@@ -4608,7 +4620,7 @@ func choose_job(g):
 	if shift==2: return 8
 	if s.preference in [2,6] and daily.can_sleep(self): return 6
 	if s.preference==7 and stash.get("Food",0)>0: return 7
-	if s.preference==8 or s.preference in [1,3,4,5] and available_job(s.preference,g): return s.preference
+	if s.preference==8 or s.preference in [0,1,3,4,5] and available_job(s.preference,g): return s.preference
 	var priority=command.priority(self,g)
 	if priority>=0: return priority
 	for task in command.batches:
@@ -4616,9 +4628,11 @@ func choose_job(g):
 	if construction.vacant(self,g): return 8
 	if g.bio.job==2 and not recovery_team.infected(g.bio) and available_job(0) and not members().any(func(other):return other.hp>0 and other.hp<84): return 0
 	var specialty=skills.JOB_OUTPUT[g.bio.job]
+	if specialty==3 and stash.get("Parts",0)>0 and available_job(3,g): return 3
 	if specialty>0 and specialty not in [2,3] and available_job(specialty,g): return specialty
 	for offset in 5:
 		var k = 1+posmod(s.cursor-1+offset,5)
+		if k==3 and stash.get("Parts",0)>0 and available_job(3,g): return 3
 		if k not in [2,3] and available_job(k,g): return k
 	return 8
 

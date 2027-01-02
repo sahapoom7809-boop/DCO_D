@@ -24,7 +24,7 @@ func resume(w,bag):
 	for id in retired: retire(w,w.guards[id])
 
 func eligible(w,g):
-	return w.camp!=w.HOME and g.joined and g.hp>0 and not g.in_car and Geometry2D.is_point_in_polygon(g.p-w.camp,w.forts[w.camp].outline)
+	return w.camp!=w.HOME and g.joined and g.hp>0 and not g.in_car and not g.life.has("trip") and Geometry2D.is_point_in_polygon(g.p-w.camp,w.forts[w.camp].outline)
 
 func choose(w):
 	var best = null
