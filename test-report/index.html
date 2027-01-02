@@ -24,8 +24,12 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <h1>Last Frontier</h1>
 <p class="muted">แดชบอร์ดสถานะการทดสอบและสร้าง APK จาก GitHub Actions</p>
 <div class="card">
-<h2>Last Frontier 0.84.0 · Android ARM64</h2>
-<p>เปิดศูนย์บัญชาการแล้วแตะ “ซ่อมรั้วอัตโนมัติ” เพื่อเลือกยอดอะไหล่สำรอง 2, 5, 10 หรือ 0 ชิ้น ค่าเริ่มต้นปิดอยู่</p>
+<h2>Last Frontier 0.85.0 · Android ARM64</h2>
+<p>เปิดศูนย์บัญชาการ › ก่อสร้างและป้องกัน แล้วเลือกปุ่มด้านล่างซ้ายเพื่อติดตั้งแนวเสริมรอบฐาน อัปเกรดแยกจากกำแพงหลักได้ 4 ระดับ</p>
+<details><summary>แนวป้องกัน 0.85.0</summary><ul>
+<li>ลวดหนามชะลอการปีน แผงหนามสร้างความเสียหาย รั้วไฟฟ้าช็อตให้ชะงัก และเหล็กไฟฟ้าทนแรงบุกได้มากที่สุด เมื่อไฟดับยังชะลอซอมบี้ได้</li>
+<li>แผนผังใช้สีส้มแทนช่วงที่ชำรุด สีแดงแทนช่วงที่พัง ซ่อมที่โต๊ะฐานหรือเปิดซ่อมอัตโนมัติได้ กับดักเดิมย้ายเป็นระดับ 1</li>
+</ul></details>
 <details><summary>ซ่อมฐานหลังการบุก 0.84.0</summary><ul>
 <li>เมื่อฐานปลอดภัยและคิวก่อสร้างว่าง สมาชิกที่พร้อมจะใช้ 1 อะไหล่จากคลังเพื่อซ่อมกำแพงและประตู งานหยุดเมื่อมีภัยและทำต่อได้เมื่อปลอดภัย</li>
 <li>การผลิตและซ่อมรถอัตโนมัติจะเหลืออะไหล่ตามยอดสำรอง ผู้เล่นยังสั่งใช้เองได้</li>
@@ -89,7 +93,7 @@ footer{margin-top:30px;color:#aab7cb;font-size:.85rem}
 <li>เดินไปด้านหลังรถเพื่อเปิดท้ายรถ ดูน้ำหนักที่หน้าเป้ เกิน 12 กก. จะวิ่งช้าลงและใช้แรงเพิ่ม</li>
 </ul></details>
 <a class="button" id="apk" href="#progress">ดาวน์โหลด APK · 36.6 MiB</a>
-<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.84.0-source.zip">ซอร์สโค้ด ZIP</a>
+<a class="button" href="https://github.com/sahapoom7809-boop/DCO_D/raw/refs/heads/main/downloads/Last-Frontier-0.85.0-source.zip">ซอร์สโค้ด ZIP</a>
 <p id="progress" aria-live="polite"></p>
 <p class="muted">รุ่นทดสอบ ติดตั้งแยกจากรุ่นเดิม คัดลอกเซฟจากเมนูนาฬิกาในเกมเก่าแล้วนำเข้าในช่องว่างของเกมใหม่</p>
 </div>
@@ -243,7 +247,7 @@ apk.onclick=async function(e){
  e.preventDefault();
  if(apk.dataset.busy)return;
  apk.dataset.busy='1';
- const name='Last-Frontier-0.84.0.apk';
+ const name='Last-Frontier-0.85.0.apk';
  try {
   const parts=[];
   for(let i=1;i<=5;i++){
@@ -254,7 +258,7 @@ apk.onclick=async function(e){
   }
   const b=new Blob(parts,{type:'application/vnd.android.package-archive'});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!=='eb7ec1470dc720087adfd7ae2fe42c52b82494b79c2f73ab0fcb1930dabac084')throw Error();
+  if(hash!=='c907421aa84fc0abcd52f9ba2d6bda4ef20c0f20bde15e177150a8c85e2240cf')throw Error();
   apk.href=URL.createObjectURL(b);
   apk.download=name;
   apk.textContent='บันทึกไฟล์ APK';
