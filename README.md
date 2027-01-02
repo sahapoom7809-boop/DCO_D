@@ -1,4 +1,10 @@
-# DCO_D • Last Frontier 0.77.0
+# DCO_D • Last Frontier 0.78.0
+
+Android ARM64 • com.sahapoom.lastfrontier.v78 • versionCode 82
+
+ปาล์มเบย์ ป้อมศิลา และสนามบินตะวันตก มีบันไดนอกบ้านด้านหลังซ้าย กดขึ้นชั้น 2 แล้วไปข้างเตียงสองชั้นเพื่อนอนฟื้นแรง เพิ่มความจุฐานละ 2 ที่โดยไม่ใช้ช่องลาน เพื่อนที่สั่งติดตามเดินไปใช้บันไดได้ ส่วนคนที่สั่งรอจะอยู่ที่เดิม
+
+## Last Frontier 0.77.0
 
 Android ARM64 • com.sahapoom.lastfrontier.v77 • versionCode 81
 

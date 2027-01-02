@@ -282,4 +282,4 @@ func stairs(w,axis):
 	if axis.length()<.15 or w.player.distance_to(flight.at)>1.44: return
 	if axis.normalized().dot(w.player.direction_to(flight.at))<.38: return
 	w.city.climb(w,flight)
-	if w.city.room(w.player)==flight.to: landing = flight.to
+	if w.city.room(w.player)==flight.to or flight.to in w.forts: landing = flight.to

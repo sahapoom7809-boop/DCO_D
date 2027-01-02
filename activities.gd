@@ -32,7 +32,7 @@ func options(w):
 			id=k
 			best=d
 	if id>=0: choices.insert(0,id)
-	if choices.size()<3 and w.level(2)>0 and w.daily.can_sleep(w) and w.rooms.at_station(w,w.player,2): choices.append(7)
+	if choices.size()<3 and w.daily.can_sleep(w) and w.rooms.at_station(w,w.player,2): choices.append(7)
 	return choices
 
 func rect(w,i):
@@ -69,7 +69,10 @@ func start(w,k):
 	if k in [3,7] and not w.rooms.at_station(w,w.player,2 if k==7 else 3): return
 	active=k
 	started=w.construction.job.kind if k==BUILD else k
-	anchor=w.pad_at(w.camp,2) if k==7 else w.recovery_team.ward(w) if k==6 else w.construction.job.at if k==BUILD else w.pad_at(w.camp,k)
+	if k==7:
+		anchor=w.loft.rooms[w.camp]+Vector2(2,-1) if w.loft.at_bed(w,w.player) else w.pad_at(w.camp,2)
+	else:
+		anchor=w.recovery_team.ward(w) if k==6 else w.construction.job.at if k==BUILD else w.pad_at(w.camp,k)
 	action_time=0.
 	var tool=Node3D.new()
 	var props=Node3D.new()

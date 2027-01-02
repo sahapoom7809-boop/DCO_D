@@ -412,6 +412,7 @@ func bunk(w,t,n,x,medical):
 			w.block(t,Vector3(x+.42,y+.1,.414),size,"cd5146")
 
 func at_station(w,p,k):
+	if k==2 and w.loft.at_bed(w,p): return true
 	if w.camp==w.HOME or w.level(k)<=0: return false
 	var d=p-anchor(w,w.camp,k)
 	return absf(d.x)<=.82 and d.y>=.66 and d.y<=1.54 and w.clear_line(p,p-Vector2.DOWN*maxf(0.,d.y-.85))
@@ -428,7 +429,16 @@ func lie_down(w,g,medical):
 			if a.joined and (a.life.job==0 and (a.hp<84 or w.recovery_team.resting(a)) if medical else a.life.job==6): number+=1
 	var center=w.pos(w.recovery_team.ward(w),.9)
 	var yaw=-PI*.5
-	if w.camp!=w.HOME and k in w.forts[w.camp].models:
+	var upstairs=false
+	if not medical and w.camp in w.loft.rooms:
+		var hero_up=w.activities.active==7 and w.loft.at_bed(w,w.player)
+		var lower=w.daily.beds(w)-2-int(w.activities.active==7 and not hero_up and b!=w.hero)
+		if b==w.hero and hero_up or number>=lower:
+			upstairs=true
+			var slot=0 if b==w.hero and hero_up else 1 if hero_up else number-lower
+			center=w.pos(w.loft.rooms[w.camp]+Vector2(2,-1),.78+1.12*slot)
+			yaw=0.
+	if not upstairs and w.camp!=w.HOME and k in w.forts[w.camp].models:
 		var model=w.forts[w.camp].models[k]
 		var capacity=w.level(k)*(1 if medical else 2)
 		if number>=capacity:

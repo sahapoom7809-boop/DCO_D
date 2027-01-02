@@ -216,7 +216,12 @@ func flight(w,p,x,z,dir,dest):
 	w.grid.set_point_solid(Vector2i(at+Vector2.UP))
 	w.grid.set_point_solid(Vector2i(at+Vector2.DOWN))
 
+var loft=null
+
 func stairs(p):
+	if loft!=null:
+		var outside=loft.stairs(p)
+		if outside!=null: return outside
 	var site = room(p)
 	if site==null: return null
 	var d = levels[site]
@@ -228,17 +233,19 @@ func stairs(p):
 
 func climb(w,flight_data):
 	var dest = flight_data.to
-	var level = levels[dest]
-	var base = dest+Vector2(-flight_data.dir*(level.x-2),level.z-2)
+	var base_flight=flight_data.has("exit")
+	var level=levels.get(dest,{})
+	var base=flight_data.exit if base_flight else dest+Vector2(-flight_data.dir*(level.x-2),level.z-2)
 	var landing = w.free_place(base,w.hero)
-	if landing==null or room(landing)!=dest: return
+	if landing==null or (not dest in w.forts and room(landing)!=dest): return
+	w.activities.stop(w)
 	var from = w.player
 	w.player = landing
 	w.hero.position = w.pos(landing)
 	w.hero.rotation.y = PI/2 if flight_data.dir==1 else -PI/2
 	w.shooting = false
 	w.aim_time = 0.
-	for g in w.members():
+	for g in ([] if base_flight else w.members()):
 		if g.order!="follow" or g.hp<=0 or g.in_car or from.distance_to(g.p)>4.5: continue
 		var q = w.free_place(landing,g.body)
 		if q!=null and room(q)==dest:
@@ -246,17 +253,18 @@ func climb(w,flight_data):
 			g.body.position = w.pos(q)
 			g.next = q
 			g.repath = 0.
-	if level.storey>0 and not visited.has(dest):
+	if not base_flight and level.storey>0 and not visited.has(dest):
 		visited[dest] = true
 		if level.kind>=3: w.spawn(dest+Vector2(0,-1))
 	w.follow()
-	w.notice = title(dest)
+	w.notice = w.shelters[dest] if dest in w.forts else title(dest)
 	w.notice_time = 2.6
 	if w.auto_save: w.checkpoint()
 
 func title(site):
 	if site in landmarks: return preload("res://coastlands.gd").NAMES[landmarks[site]]
 	var d = levels[site]
+	if d.has("loft"): return "ห้องนอนฐาน • ชั้น 2"
 	if d.root in avenues.ruin: return "บ้านร้าง"
 	if d.kind==12: return avenues.GROUPS[buildings[d.root].district]
 	return KINDS[d.kind]+("  •  ชั้น %d/%d"%[d.storey+1,d.height] if d.height>1 else "")

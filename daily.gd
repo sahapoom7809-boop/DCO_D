@@ -99,7 +99,7 @@ func addons(w):
 	return home_addons.get(w.camp,[])
 
 func beds(w):
-	return 2*w.level(2)+2*addons(w).count(BUNK) if w.level(2)>0 else 0
+	return (2 if w.camp in w.loft.rooms else 0)+(2*w.level(2)+2*addons(w).count(BUNK) if w.level(2)>0 else 0)
 
 func salvage(w,k):
 	if w.camp==w.HOME or not w.homestead.inside(w,w.camp,w.player): return "กลับเข้าฐานก่อน"
@@ -191,13 +191,13 @@ func tent(w,t,medical):
 
 func rest(w):
 	if w.homestead.alarm or beds(w)<=sleeping(w):
-		w.notice="ต้องสร้างห้องนอนก่อน" if w.level(2)==0 else "เตียงเต็มหรือฐานยังไม่ปลอดภัย"
+		w.notice="ต้องสร้างห้องนอนก่อน" if beds(w)==0 else "เตียงเต็มหรือฐานยังไม่ปลอดภัย"
 		w.notice_time=3.
 		return
 	if w.rooms.at_station(w,w.player,2) and w.activities.allowed(w):
 		w.activities.start(w,7)
 		return
-	w.notice="ไปที่ปลายเตียงแล้วแตะ นอนพัก [F]"
+	w.notice="ใช้บันไดหลังซ้ายขึ้นชั้น 2 แล้วแตะนอนพักข้างเตียง" if w.camp in w.loft.rooms else "ไปที่ปลายเตียงแล้วแตะ นอนพัก [F]"
 	w.notice_time=2.
 	if w.auto_save: w.checkpoint()
 

@@ -98,6 +98,7 @@ var bonds
 var outbreak
 var daily=preload("res://daily.gd").new()
 var field=preload("res://site_search72.gd").new()
+var loft=preload("res://loft78.gd").new()
 var traverse=preload("res://traverse74.gd").new()
 var facilities=preload("res://facilities73.gd").new()
 var patrol=preload("res://patrol.gd").new()
@@ -470,6 +471,7 @@ func follow():
 	if not shoulder and camera.projection!=Camera3D.PROJECTION_ORTHOGONAL: rig.overhead(self)
 	homestead.roofs(self)
 	update_roofs()
+	loft.light(self)
 	if solid_view!=shoulder:
 		solid_view=shoulder
 		for node in upper_cover: node.visible=shoulder
@@ -1185,7 +1187,7 @@ func draw_hud():
 	if boot_step:
 		var mid=hud.size*.5
 		hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("102326"))
-		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.77.0",25,Color("ffcb7c"))
+		label_at(mid+Vector2(-264,-76),"LAST FRONTIER    /    0.78.0",25,Color("ffcb7c"))
 		var message=["","กำลังเริ่มเกม","กำลังสร้างเกาะและถนน","กำลังจัดอาคารและเสบียง","กำลังเตรียมผู้รอดชีวิต"][boot_step]
 		if launch_error: message="โหลดไม่สำเร็จ ขั้นที่ %d • แตะเพื่อกลับหน้าแรก"%boot_step
 		label_at(mid+Vector2(-264,-6),message,23,Color.WHITE)
@@ -1342,6 +1344,7 @@ func nearby_action():
 	var p = nearest_loot()
 	if searching!=null: return "CANCEL SEARCH"
 	var flight=city.stairs(player)
+	if flight!=null and flight.has("exit"): return "ขึ้นห้องนอนชั้น 2" if flight.dir>0 else "ลงลานฐาน"
 	if flight!=null: return "ไปชั้น %d ด้วยบันได"%(city.levels[flight.to].storey+1)
 	var step=traverse.label(self)
 	if step!="": return step
@@ -1377,7 +1380,7 @@ func interact():
 	var flight = city.stairs(player)
 	if not driving and flight!=null:
 		city.climb(self,flight)
-		if city.room(player)==flight.to: defense.landing=flight.to
+		if city.room(player)==flight.to or flight.to in forts: defense.landing=flight.to
 		return
 	if traverse.label(self)!="":
 		traverse.start(self)
@@ -2432,6 +2435,7 @@ func defend(dt):
 		if rescue.special(g) and g.hp<=0:
 			if g.order!="post": rescue.tick(self)
 			if g.order=="retired": continue
+		if loft.escort(self,g,dt): continue
 		if city.upstairs(g.p) and city.room(g.p)!=city.room(player) and g.order!="wait":
 			var ground = city.surface(g.p)
 			var q = free_place(ground+Vector2(0,city.buildings[ground].z+1),g.body)
@@ -3117,6 +3121,7 @@ func build_island():
 	outskirts.extend(self)
 	coastlands.build(self)
 	frontier.build(self)
+	loft.build(self)
 	for x in [-16,-6,6,16]:
 		for z in [-6,6]: streets.reserve(Vector2(x,z),3,3)
 	streets.flush(self)
@@ -4571,7 +4576,10 @@ func begin_shift(g,k):
 	var s = g.life
 	var origin = camp
 	var focus = camp
-	if k==6 and level(2)>0:
+	if k==6 and camp in loft.rooms and daily.sleeping(self)>=daily.beds(self)-2:
+		focus=loft.up[camp].at
+		origin=focus+Vector2.LEFT
+	elif k==6 and level(2)>0:
 		focus=pad_at(camp,2)
 		origin=focus+Vector2.DOWN
 	elif k<6:
